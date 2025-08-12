@@ -821,6 +821,7 @@ pub const Type = union(enum) {
 
     /// This data structure is used by the Zig language code generation and
     /// therefore must be kept in sync with the compiler implementation.
+    /// `null` is the set of all errors (`@typeInfo(anyerror).error_set`).
     pub const ErrorSet = struct {
         error_names: ?[]const [:0]const u8,
     };
