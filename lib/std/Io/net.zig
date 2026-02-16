@@ -3,6 +3,7 @@ const native_os = builtin.os.tag;
 const std = @import("../std.zig");
 const Io = std.Io;
 const assert = std.debug.assert;
+const os_options: ?type = if (std.os_options.Io) |io| (if (@hasDecl(io, "net")) io.net else null) else null;
 
 pub const HostName = @import("net/HostName.zig");
 
@@ -46,7 +47,7 @@ pub const Protocol = enum(u32) {
 
 /// Windows 10 added support for unix sockets in build 17063, redstone 4 is the
 /// first release to support them.
-pub const has_unix_sockets = switch (native_os) {
+pub const has_unix_sockets = if (os_options) |opts| opts.has_unix_sockets else switch (native_os) {
     .wasi => false,
     else => true,
 };
@@ -1098,7 +1099,7 @@ pub const Socket = struct {
 
     /// Underlying platform-defined type which may or may not be
     /// interchangeable with a file system file descriptor.
-    pub const Handle = if (native_os == .windows) std.os.windows.HANDLE else std.posix.fd_t;
+    pub const Handle = if (os_options) |opts| opts.Socket.Handle else (if (native_os == .windows) std.os.windows.HANDLE else std.posix.fd_t);
 
     /// Leaves `address` in a valid state.
     pub fn close(s: *const Socket, io: Io) void {
@@ -1521,7 +1522,13 @@ pub const Stream = struct {
     }
 };
 
-pub const cmsg_align = if (native_os == .windows or @TypeOf(std.posix.cmsg_align) == void) 1 else std.posix.cmsg_align;
+pub const cmsg_align = if (os_options) |opts|
+    opts.cmsg_align
+else if (native_os == .windows or @TypeOf(std.posix.cmsg_align) == void)
+    1
+else
+    std.posix.cmsg_align;
+
 /// Utility Functions for interacting with POSIX socket control messages.
 /// See also https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/sys_socket.h.html
 pub const cmsg = struct {
