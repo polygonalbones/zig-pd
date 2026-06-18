@@ -245,9 +245,9 @@ pub fn addCases(cases: *tests.LibcContext) void {
     // cases.addLibcTestCase("math/llrint.c", .{});
     // cases.addLibcTestCase("math/llrintf.c", .{});
     // cases.addLibcTestCase("math/llrintl.c", .{});
-    // cases.addLibcTestCase("math/llround.c", .{});
-    // cases.addLibcTestCase("math/llroundf.c", .{});
-    // cases.addLibcTestCase("math/llroundl.c", .{});
+    cases.addLibcTestCase("math/llround.c", .{});
+    cases.addLibcTestCase("math/llroundf.c", .{});
+    cases.addLibcTestCase("math/llroundl.c", .{});
     cases.addLibcTestCase("math/log.c", .{});
     cases.addLibcTestCase("math/log10.c", .{});
     cases.addLibcTestCase("math/log10f.c", .{});
