@@ -1642,6 +1642,14 @@ $ tree zig-out
   computed. This field and <code>url</code> are mutually exclusive.</p>
   {#header_close#}
 
+  {#header_open|no_unpack#}
+  <p>String. Optional.</p>
+  <p>When set, disables unpacking the package and instead saves it as a single file
+  using the given string as its file path.</p>
+  {#header_close#}
+
+
+
   {#header_open|lazy#}
   <p>Boolean. Default is <code>false</code>.</p>
   <p>When this is set to <code>true</code>, a package is declared to be lazily fetched. This

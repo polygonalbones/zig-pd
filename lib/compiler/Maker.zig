@@ -1368,6 +1368,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) ConfigureError!ScannedCon
                     .name = "",
                     .location = .{ .relative_path = phantom_package_root },
                     .lazy_status = .eager,
+                    .no_unpack = null,
                     .remote_package_root = phantom_package_root,
                     .parent_package_root = phantom_package_root,
                     .prog_node = fetch_prog_node,
@@ -2179,6 +2180,10 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
         yes: ?[]const u8,
         exact: ?[]const u8,
     } = .no;
+    var opt_no_unpack: ?union(enum) {
+        url_basename,
+        with_path: []const u8,
+    } = null;
 
     var arg_i: usize = 0;
     while (nextArg(args, &arg_i)) |arg| {
@@ -2202,6 +2207,12 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
                 save = .{ .exact = null };
             } else if (mem.cutPrefix(u8, arg, "--save-exact=")) |rest| {
                 save = .{ .exact = rest };
+            } else if (mem.eql(u8, arg, "--no-unpack")) {
+                opt_no_unpack = .url_basename;
+            } else if (mem.cutPrefix(u8, arg, "--no-unpack=")) |path| {
+                if (Manifest.getNoUnpackProblem(path)) |problem|
+                    fatal("--no-unpack path {s}", .{problem});
+                opt_no_unpack = .{ .with_path = path };
             } else {
                 fatal("unrecognized parameter: {q}", .{arg});
             }
@@ -2213,6 +2224,25 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
     }
 
     const positional_arg = opt_positional_arg orelse fatal("missing url, path, or hash parameter", .{});
+    const no_unpack = if (opt_no_unpack) |n| switch (n) {
+        .url_basename => blk: {
+            const path = if (std.Uri.parse(positional_arg)) |uri|
+                try uri.path.toRawMaybeAlloc(arena)
+            else |_|
+                positional_arg;
+
+            const basename = std.fs.path.basename(path);
+
+            if (Manifest.getNoUnpackProblem(basename)) |problem|
+                fatal("inferred --no-unpack={s} {s} from {s}", .{
+                    basename,
+                    problem,
+                    positional_arg,
+                });
+            break :blk basename;
+        },
+        .with_path => |path| path,
+    } else null;
 
     var http_client: std.http.Client = .{ .allocator = gpa, .io = io };
     defer http_client.deinit();
@@ -2271,6 +2301,7 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
         .name = "",
         .location = .{ .cli_arg = positional_arg },
         .lazy_status = .eager,
+        .no_unpack = no_unpack,
         .remote_package_root = undefined,
         .parent_package_root = if (build_root_initialized) .{ .root_dir = build_root.directory } else .cwd(),
         .prog_node = root_prog_node,
@@ -2376,15 +2407,29 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
         }
     }
 
-    const new_node_init = try arena.print(
-        \\.{{
-        \\            .url = "{f}",
-        \\            .hash = "{f}",
-        \\        }}
-    , .{
-        std.zig.fmtString(saved_path_or_url),
-        std.zig.fmtString(package_hash_slice),
-    });
+    const new_node_init = blk: {
+        var aw: Io.Writer.Allocating = .init(arena);
+
+        aw.writer.print(
+            \\.{{
+            \\            .url = {q},
+            \\            .hash = {q},
+            \\
+        , .{
+            saved_path_or_url,
+            package_hash_slice,
+        }) catch return error.OutOfMemory;
+
+        if (no_unpack) |path| {
+            aw.writer.print(
+                \\            .no_unpack = {q},
+                \\
+            , .{path}) catch return error.OutOfMemory;
+        }
+        aw.writer.writeAll("        }") catch return error.OutOfMemory;
+
+        break :blk try aw.toOwnedSlice();
+    };
 
     const new_node_text = try arena.print(".{f} = {s},\n", .{
         std.zig.fmtIdPU(name), new_node_init,
@@ -2574,6 +2619,7 @@ const usage_fetch =
     \\  --save=[name]                 Add the fetched package to build.zig.zon as name
     \\  --save-exact                  Add the fetched package to build.zig.zon, storing the URL verbatim
     \\  --save-exact=[name]           Add the fetched package to build.zig.zon as name, storing the URL verbatim
+    \\  --no-unpack[=path]            Don't unpack the package, save to path if given
     \\
 ;
 
