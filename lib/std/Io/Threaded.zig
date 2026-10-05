@@ -3,6 +3,7 @@ const Threaded = @This();
 const builtin = @import("builtin");
 const native_os = builtin.os.tag;
 const is_windows = native_os == .windows;
+const is_uefi = native_os == .uefi;
 const is_darwin = native_os.isDarwin();
 const is_debug = builtin.mode == .debug;
 
@@ -18,6 +19,7 @@ const Allocator = std.mem.Allocator;
 const Alignment = std.mem.Alignment;
 const assert = std.debug.assert;
 const posix = std.posix;
+const uefi = std.os.uefi;
 const windows = std.os.windows;
 const ws2_32 = windows.ws2_32;
 
@@ -60,7 +62,7 @@ disable_memory_mapping: bool,
 stderr_writer: File.Writer = .{
     .io = undefined,
     .interface = File.Writer.initInterface(&.{}),
-    .file = if (is_windows) undefined else .stderr(),
+    .file = if (is_windows or is_uefi) undefined else .stderr(),
     .mode = .streaming,
 },
 stderr_mode: Io.Terminal.Mode = .no_color,
@@ -336,13 +338,15 @@ pub const Environ = struct {
                 } else if (std.mem.eql(u8, key, "CLICOLOR_FORCE")) {
                     environ.exist.CLICOLOR_FORCE = true;
                 } else if (std.mem.eql(u8, key, "ZIG_PROGRESS")) {
-                    environ.zig_progress_file = file: {
-                        break :file .{
-                            .handle = std.fmt.parseInt(u31, value, 10) catch
-                                break :file error.UnrecognizedFormat,
-                            .flags = .{ .nonblocking = true },
+                    if (!is_uefi) {
+                        environ.zig_progress_file = file: {
+                            break :file .{
+                                .handle = std.fmt.parseInt(u31, value, 10) catch
+                                    break :file error.UnrecognizedFormat,
+                                .flags = .{ .nonblocking = true },
+                            };
                         };
-                    };
+                    }
                 } else inline for (@typeInfo(String).@"struct".field_names) |field_name| {
                     if (std.mem.eql(u8, key, field_name)) @field(environ.string, field_name) = value;
                 }
@@ -362,7 +366,7 @@ pub const NullFile = switch (native_os) {
             }
         }
     },
-    .wasi, .tvos, .watchos => struct {
+    .wasi, .tvos, .watchos, .uefi => struct {
         fn deinit(this: @This()) void {
             _ = this;
         }
@@ -380,7 +384,7 @@ pub const NullFile = switch (native_os) {
 };
 
 pub const RandomFile = switch (native_os) {
-    .windows => NullFile,
+    .windows, .uefi => NullFile,
     else => if (use_dev_urandom) NullFile else struct {
         fn deinit(this: @This()) void {
             _ = this;
@@ -1859,7 +1863,33 @@ fn worker(t: *Threaded) void {
     }
 }
 
+const uefi_vtable: Io.VTable = v: {
+    var v = Io.failing.vtable.*;
+    v.swapCancelProtection = swapCancelProtection;
+    v.checkCancel = checkCancel;
+    v.operate = operate;
+    v.tryLockStderr = tryLockStderr;
+    v.lockStderr = lockStderr;
+    v.unlockStderr = unlockStderr;
+    v.fileIsTty = fileIsTty;
+    v.fileEnableAnsiEscapeCodes = fileEnableAnsiEscapeCodes;
+    v.fileSupportsAnsiEscapeCodes = fileSupportsAnsiEscapeCodes;
+    v.random = random;
+    v.randomSecure = randomSecure;
+    v.now = now;
+    v.clockResolution = clockResolution;
+    v.sleep = sleep;
+    break :v v;
+};
+
 pub fn io(t: *Threaded) Io {
+    if (is_uefi) {
+        return .{
+            .userdata = t,
+            .vtable = &uefi_vtable,
+        };
+    }
+
     return .{
         .userdata = t,
         .vtable = &.{
@@ -2006,7 +2036,7 @@ pub fn io(t: *Threaded) Io {
 pub const socket_flags_unsupported = is_darwin or native_os == .haiku;
 const have_accept4 = !socket_flags_unsupported;
 const have_flock_open_flags = @hasField(posix.O, "EXLOCK");
-const have_networking = std.options.networking and native_os != .wasi;
+const have_networking = std.options.networking and native_os != .wasi and !is_uefi;
 const have_flock = @TypeOf(posix.system.flock) != void;
 const have_sendmmsg = native_os == .linux;
 const have_futex = switch (builtin.cpu.arch) {
@@ -2586,6 +2616,7 @@ fn futexWake(userdata: ?*anyopaque, ptr: *const u32, max_waiters: u32) void {
 
 fn operate(userdata: ?*anyopaque, operation: Io.Operation) Io.Cancelable!Io.Operation.Result {
     const t: *Threaded = @ptrCast(@alignCast(userdata));
+
     switch (operation) {
         .file_read_streaming => |o| return .{
             .file_read_streaming = fileReadStreaming(t, o.file, o.data) catch |err| switch (err) {
@@ -9049,6 +9080,13 @@ fn isTty(file: File) Io.Cancelable!bool {
         }
     }
 
+    if (is_uefi) {
+        return switch (file.handle) {
+            .text_out, .text_in => true,
+            .file => false,
+        };
+    }
+
     if (builtin.link_libc) {
         const syscall: Syscall = try .start();
         while (true) {
@@ -9184,10 +9222,12 @@ fn supportsAnsiEscapeCodes(t: *Threaded, file: File) Io.Cancelable!bool {
         };
     }
 
-    if (native_os == .wasi) {
+    if (native_os == .wasi or is_uefi) {
         // WASI sanitizes stdout when fd is a tty so ANSI escape codes
         // will not be interpreted as actual cursor commands, and
         // stderr is always sanitized.
+        //
+        // UEFI does not support ANSI escape codes.
 
         return false;
     }
@@ -10054,6 +10094,7 @@ fn fileReadStreaming(userdata: ?*anyopaque, file: File, data: []const []u8) File
     const t: *Threaded = @ptrCast(@alignCast(userdata));
     _ = t;
     if (is_windows) return fileReadStreamingWindows(file, data);
+    if (is_uefi) return error.NotOpenForReading;
     return fileReadStreamingPosix(file, data);
 }
 
@@ -11138,6 +11179,10 @@ fn fileWriteStreaming(
         return fileWriteStreamingWindows(file, buffer);
     }
 
+    if (is_uefi) {
+        return fileWriteStreamingUefi(file, header, data, splat);
+    }
+
     var iovecs: [max_iovecs_len]posix.iovec_const = undefined;
     var iovlen: iovlen_t = 0;
     addBuf(&iovecs, &iovlen, header);
@@ -11243,6 +11288,35 @@ fn fileWriteStreaming(
     }
 }
 
+fn fileWriteStreamingUefi(
+    file: File, 
+    header: []const u8,
+    data: []const []const u8,
+    splat: usize,
+) File.Writer.Error!usize {
+    const out = switch (file.handle) {
+        .text_out => |text_out| text_out,
+        else => return error.NotOpenForWriting,
+    };
+
+    var n: usize = 0;
+    try consoleWriteUefi(out, header);
+    n += header.len;
+    if (data.len == 0) return n;
+
+    for (data[0 .. data.len - 1]) |bytes| {
+        try consoleWriteUefi(out, bytes);
+        n += bytes.len;
+    }
+
+    const pattern = data[data.len - 1];
+    if (pattern.len != 0) for (0..splat) |_| {
+        try consoleWriteUefi(out, pattern);
+        n += pattern.len;
+    };
+    return n;
+}
+
 fn fileWriteStreamingWindows(file: File, buffer: []const u8) File.Writer.Error!usize {
     assert(buffer.len != 0);
     var iosb: windows.IO_STATUS_BLOCK = undefined;
@@ -11299,6 +11373,32 @@ fn fileWriteStreamingWindows(file: File, buffer: []const u8) File.Writer.Error!u
         };
     }
     return ntWriteFileResult(&iosb);
+}
+
+fn consoleWriteUefi(out: *uefi.protocol.SimpleTextOutput, bytes: []const u8) File.Writer.Error!void {
+    var rest = bytes;
+    while (std.mem.indexOfScalar(u8, rest, '\n')) |nl| {
+        try consoleWriteRawUefi(out, rest[0..nl]);
+        try consoleWriteRawUefi(out, "\r\n");
+        rest = rest[nl + 1 ..];
+    }
+    try consoleWriteRawUefi(out, rest);
+}
+
+fn consoleWriteRawUefi(out: *uefi.protocol.SimpleTextOutput, bytes: []const u8) File.Writer.Error!void {
+    const chunk_len = 128;
+    var buf: [chunk_len * 2:0]u16 = undefined;
+    var rest = bytes;
+    while (rest.len != 0) {
+        var take = @min(rest.len, chunk_len);
+        while (take < rest.len and (rest[take] & 0xc0) == 0x80) take -= 1;
+
+        const len = std.unicode.wtf8ToWtf16Le(&buf, rest[0..take]) catch
+            return error.InputOutput;
+        buf[len] = 0;
+        _ = out.outputString(buf[0..len :0]) catch return error.InputOutput;
+        rest = rest[take..];
+    }
 }
 
 fn fileWriteFileStreaming(
@@ -11913,6 +12013,16 @@ fn fileWriteFilePositional(
     return error.Unimplemented;
 }
 
+fn nowUefi(clock: Io.Clock) Io.Timestamp {
+    switch (clock) {
+        .real => {
+            const time, _ = uefi.system_table.runtime_services.getTime() catch return .zero;
+            return .fromNanoseconds(time.toEpoch());
+        },
+        .awake, .boot, .cpu_process, .cpu_thread => return .zero,
+    }
+}
+
 fn nowPosix(clock: Io.Clock) Io.Timestamp {
     const clock_id: posix.clockid_t = clockToPosix(clock);
     var timespec: posix.timespec = undefined;
@@ -11928,6 +12038,7 @@ fn now(userdata: ?*anyopaque, clock: Io.Clock) Io.Timestamp {
     return switch (native_os) {
         .windows => nowWindows(clock),
         .wasi => nowWasi(clock),
+        .uefi => nowUefi(clock),
         else => nowPosix(clock),
     };
 }
@@ -11967,6 +12078,14 @@ fn clockResolution(userdata: ?*anyopaque, clock: Io.Clock) Io.Clock.ResolutionEr
                 .INVAL => return error.ClockUnavailable,
                 else => |err| return posix.unexpectedErrno(err),
             };
+        },
+        .uefi => switch (clock) {
+            .real => {
+                _, const caps = uefi.system_table.runtime_services.getTime() catch return error.ClockUnavailable;
+                if (caps.resolution == 0) return error.ClockUnavailable;
+                return .fromNanoseconds(std.time.ns_per_s / caps.resolution);
+            },
+            .awake, .boot, .cpu_process, .cpu_thread => return error.ClockUnavailable,
         },
         else => return clockResolutionPosix(clock),
     };
@@ -12064,6 +12183,7 @@ fn sleep(userdata: ?*anyopaque, timeout: Io.Timeout) Io.Cancelable!void {
     const t: *Threaded = @ptrCast(@alignCast(userdata));
     if (use_parking_sleep) return parking_sleep.sleep(timeout);
     if (native_os == .wasi) return sleepWasi(t, timeout);
+    if (is_uefi) return sleepUefi(t, timeout);
     if (@TypeOf(posix.system.clock_nanosleep) != void) return sleepPosix(timeout);
     return sleepNanosleep(t, timeout);
 }
@@ -12102,6 +12222,17 @@ fn sleepPosix(timeout: Io.Timeout) Io.Cancelable!void {
             },
         }
     }
+}
+
+fn sleepUefi(t: *Threaded, timeout: Io.Timeout) Io.Cancelable!void {
+    const boot_services = uefi.system_table.boot_services.?;
+
+    const dur_ms: usize = if (timeout.toDurationFromNow(io(t))) |d|
+        std.math.lossyCast(usize, d.raw.toMicroseconds())
+    else
+        std.math.maxInt(usize);
+
+    boot_services.stall(dur_ms) catch {};
 }
 
 fn sleepWasi(t: *Threaded, timeout: Io.Timeout) Io.Cancelable!void {
@@ -14311,12 +14442,15 @@ fn netLookupFallible(
 
 fn lockStderr(userdata: ?*anyopaque, terminal_mode: ?Io.Terminal.Mode) Io.Cancelable!Io.LockedStderr {
     const t: *Threaded = @ptrCast(@alignCast(userdata));
-    const current_thread_id = Thread.currentId();
 
-    if (@atomicLoad(std.Thread.Id, &stderr_mutex_locker, .unordered) != current_thread_id) {
-        try mutexLock(&stderr_mutex);
-        assert(stderr_mutex_lock_count == 0);
-        @atomicStore(std.Thread.Id, &stderr_mutex_locker, current_thread_id, .unordered);
+    if (!builtin.single_threaded) {
+        const current_thread_id = Thread.currentId();
+
+        if (@atomicLoad(std.Thread.Id, &stderr_mutex_locker, .unordered) != current_thread_id) {
+            try mutexLock(&stderr_mutex);
+            assert(stderr_mutex_lock_count == 0);
+            @atomicStore(std.Thread.Id, &stderr_mutex_locker, current_thread_id, .unordered);
+        }
     }
     stderr_mutex_lock_count += 1;
 
@@ -14325,12 +14459,15 @@ fn lockStderr(userdata: ?*anyopaque, terminal_mode: ?Io.Terminal.Mode) Io.Cancel
 
 fn tryLockStderr(userdata: ?*anyopaque, terminal_mode: ?Io.Terminal.Mode) Io.Cancelable!?Io.LockedStderr {
     const t: *Threaded = @ptrCast(@alignCast(userdata));
-    const current_thread_id = Thread.currentId();
 
-    if (@atomicLoad(std.Thread.Id, &stderr_mutex_locker, .unordered) != current_thread_id) {
-        if (!stderr_mutex.tryLock()) return null;
-        assert(stderr_mutex_lock_count == 0);
-        @atomicStore(std.Thread.Id, &stderr_mutex_locker, current_thread_id, .unordered);
+    if (!builtin.single_threaded) {
+        const current_thread_id = Thread.currentId();
+
+        if (@atomicLoad(std.Thread.Id, &stderr_mutex_locker, .unordered) != current_thread_id) {
+            if (!stderr_mutex.tryLock()) return null;
+            assert(stderr_mutex_lock_count == 0);
+            @atomicStore(std.Thread.Id, &stderr_mutex_locker, current_thread_id, .unordered);
+        }
     }
     stderr_mutex_lock_count += 1;
 
@@ -14340,7 +14477,7 @@ fn tryLockStderr(userdata: ?*anyopaque, terminal_mode: ?Io.Terminal.Mode) Io.Can
 fn initLockedStderr(t: *Threaded, terminal_mode: ?Io.Terminal.Mode) Io.Cancelable!Io.LockedStderr {
     if (!t.stderr_writer_initialized) {
         const io_t = io(t);
-        if (is_windows) t.stderr_writer.file = .stderr();
+        if (is_windows or is_uefi) t.stderr_writer.file = .stderr();
         t.stderr_writer.io = io_t;
         t.stderr_writer_initialized = true;
         t.scanEnviron();
@@ -14357,6 +14494,7 @@ fn initLockedStderr(t: *Threaded, terminal_mode: ?Io.Terminal.Mode) Io.Cancelabl
 fn unlockStderr(userdata: ?*anyopaque) void {
     const t: *Threaded = @ptrCast(@alignCast(userdata));
     if (t.stderr_writer.err == null) t.stderr_writer.interface.flush() catch {};
+
     if (t.stderr_writer.err) |err| {
         switch (err) {
             error.Canceled => recancelInner(),
@@ -14364,11 +14502,13 @@ fn unlockStderr(userdata: ?*anyopaque) void {
         }
         t.stderr_writer.err = null;
     }
+
     t.stderr_writer.interface.end = 0;
     t.stderr_writer.interface.buffer = &.{};
 
     stderr_mutex_lock_count -= 1;
-    if (stderr_mutex_lock_count == 0) {
+
+    if (stderr_mutex_lock_count == 0 and !builtin.single_threaded) {
         @atomicStore(std.Thread.Id, &stderr_mutex_locker, Thread.invalid_id, .unordered);
         mutexUnlock(&stderr_mutex);
     }
@@ -18104,6 +18244,7 @@ pub fn fallbackSeed(aslr_addr: ?*anyopaque, seed: *[Csprng.seed_len]u8) void {
     const fallbackSeedImpl = switch (native_os) {
         .windows => fallbackSeedWindows,
         .wasi => if (builtin.link_libc) fallbackSeedPosix else fallbackSeedWasi,
+        .uefi => fallbackSeedUefi,
         else => fallbackSeedPosix,
     };
     fallbackSeedImpl(seed);
@@ -18139,7 +18280,29 @@ fn fallbackSeedWasi(seed: *[Csprng.seed_len]u8) void {
     }
 }
 
+fn fallbackSeedUefi(seed: *[Csprng.seed_len]u8) void {
+    const boot_services = uefi.system_table.boot_services.?;
+
+    var count: u64 = undefined;
+    if (boot_services.getNextMonotonicCount(&count)) |_| {
+        std.mem.writeInt(u64, seed[0..@sizeOf(u64)], count, .native);
+    } else |_| {}
+
+    if (uefi.system_table.runtime_services.getTime()) |result| {
+        const time, _ = result;
+        std.mem.writeInt(u64, seed[@sizeOf(u64)..][0..@sizeOf(u64)], time.toEpoch(), .native);
+    } else |_| {}
+}
+
 fn randomSecure(userdata: ?*anyopaque, buffer: []u8) Io.RandomSecureError!void {
+    if (is_uefi) {
+        const boot_services = uefi.system_table.boot_services.?;
+        const rng_proto = (boot_services.locateProtocol(uefi.protocol.Rng, null) catch unreachable) orelse return error.EntropyUnavailable;
+
+        rng_proto.getRNG(null, buffer) catch return error.EntropyUnavailable;
+        return;
+    }
+
     const t: *Threaded = @ptrCast(@alignCast(userdata));
 
     if (is_windows) {
@@ -19798,6 +19961,8 @@ fn deviceIoControl(o: *const Io.Operation.DeviceIoControl) Io.Cancelable!Io.Oper
             };
         }
         return iosb;
+    } else if (is_uefi) {
+        unreachable;
     } else {
         const syscall: Syscall = try .start();
         while (true) {
