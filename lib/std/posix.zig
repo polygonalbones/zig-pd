@@ -69,6 +69,7 @@ else switch (native_os) {
         pub const SIG = void;
         pub const cmsghdr = void;
         pub const cmsg_align = {};
+        pub const IOV_MAX = {};
     },
 };
 
