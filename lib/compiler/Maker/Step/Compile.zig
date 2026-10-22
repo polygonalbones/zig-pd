@@ -614,6 +614,8 @@ fn lowerZigArgs(
         },
     }
 
+    try addBool(gpa, zig_args, "--test-evented-io", conf_comp.flags3.test_evented_io);
+
     for (graph.debug_log_scopes.items) |log_scope| {
         (try zig_args.addManyAsArray(gpa, 2)).* = .{ "--debug-log", log_scope };
     }
