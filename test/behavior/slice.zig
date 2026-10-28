@@ -1288,3 +1288,15 @@ test "iterate empty slice of uninstantiable types" {
         return error.ReachedUnreachable;
     }
 }
+
+test "runtime slice slicing in function argument" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
+    stub(makeRuntimeSliceZ()[0..]);
+}
+fn makeRuntimeSliceZ() [:0]const u8 {
+    return "asdf";
+}
+fn stub(c: [*:0]const u8) void {
+    _ = c;
+}
