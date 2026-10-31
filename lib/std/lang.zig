@@ -1313,7 +1313,7 @@ pub const CpuMode = switch (builtin.cpu.arch) {
         /// Equivalent to the `.code32` directive in assembly.
         @"32",
     },
-    .mips => enum(u2) {
+    .mips, .mipsel, .mips64, .mips64el => enum(u2) {
         mips,
         /// Equivalent to `.set mips16` directive in assembly.
         mips16,
