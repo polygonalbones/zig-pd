@@ -1,0 +1,30 @@
+#zig build-exe {
+--name test
+-Mroot=test.zig
+#}
+
+#write test.zig {
+pub fn main() !void {
+    for (0..5) |i| {
+        if (i < 3) {
+            const result = foo();
+            _ = result catch {};
+        } else {
+            const result = foo();
+            _ = result catch {};
+        }
+    }
+    return error.Unrelated;
+}
+
+fn foo() error{Bar} {
+    return error.Bar;
+}
+#}
+#update
+#check error-trace {
+error: Unrelated
+test.zig:11:5: 0x? in main (test*)
+    return error.Unrelated;
+    ^
+#}

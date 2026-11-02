@@ -1,0 +1,50 @@
+#zig build-exe {
+--name test
+-Mroot=test.zig
+#}
+
+#write test.zig {
+pub fn main() !void {
+    for (0..2) |i| {
+        switch (i) {
+            0 => {
+                const result = foo();
+                _ = result catch {};
+            },
+            else => {
+                const result = foo();
+                _ = result catch {};
+            },
+        }
+    }
+
+    var optional: ?void = null;
+    _ = &optional;
+    optional orelse {
+        const result = foo();
+        _ = result catch {};
+    };
+
+    var success: error{Bar}!void = {};
+    _ = &success;
+    if (success) |_| {
+        const result = foo();
+        _ = result catch {};
+    } else |err| switch (err) {
+        error.Bar => {},
+    }
+
+    return error.Unrelated;
+}
+
+fn foo() error{Bar} {
+    return error.Bar;
+}
+#}
+#update
+#check error-trace {
+error: Unrelated
+test.zig:31:5: 0x? in main (test*)
+    return error.Unrelated;
+    ^
+#}

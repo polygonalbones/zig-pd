@@ -5991,9 +5991,8 @@ fn orelseCatchExpr(
         break :else_result try fullBodyExpr(&else_scope, else_sub_scope, block_scope.break_result_info, rhs, .allow_branch_hint);
     };
     if (!else_scope.endsWithNoReturn()) {
-        // As our last action before the break, "pop" the error trace if needed
-        if (do_err_trace)
-            try restoreErrRetIndex(&else_scope, .{ .block = block }, block_scope.break_result_info, rhs, else_result);
+        // The body can preserve error traces even when the operand is not an error union.
+        try restoreErrRetIndex(&else_scope, .{ .block = block }, block_scope.break_result_info, rhs, else_result);
 
         _ = try else_scope.addBreakWithSrcNode(.@"break", block, else_result, rhs);
     }
@@ -6316,6 +6315,7 @@ fn ifExpr(
     const then_result = try fullBodyExpr(&then_scope, then_sub_scope, block_scope.break_result_info, then_node, .allow_branch_hint);
     try checkUsed(parent_gz, &then_scope.base, then_sub_scope);
     if (!then_scope.endsWithNoReturn()) {
+        try restoreErrRetIndex(&then_scope, .{ .block = block }, block_scope.break_result_info, then_node, then_result);
         _ = try then_scope.addBreakWithSrcNode(.@"break", block, then_result, then_node);
     }
 
@@ -6375,9 +6375,7 @@ fn ifExpr(
             break :else_result try fullBodyExpr(&else_scope, sub_scope, block_scope.break_result_info, else_node, .allow_branch_hint);
         };
         if (!else_scope.endsWithNoReturn()) {
-            // As our last action before the break, "pop" the error trace if needed
-            if (do_err_trace)
-                try restoreErrRetIndex(&else_scope, .{ .block = block }, block_scope.break_result_info, else_node, else_result);
+            try restoreErrRetIndex(&else_scope, .{ .block = block }, block_scope.break_result_info, else_node, else_result);
             _ = try else_scope.addBreakWithSrcNode(.@"break", block, else_result, else_node);
         }
         try checkUsed(parent_gz, &else_scope.base, sub_scope);
@@ -7552,6 +7550,7 @@ fn switchExpr(
                 const then_result = try fullBodyExpr(&scratch_scope, then_sub_scope, block_scope.break_result_info, then_node, .allow_branch_hint);
                 try checkUsed(parent_gz, &scratch_scope.base, then_sub_scope);
                 if (!scratch_scope.endsWithNoReturn()) {
+                    try restoreErrRetIndex(&scratch_scope, .{ .block = switch_block }, block_scope.break_result_info, then_node, then_result);
                     _ = try scratch_scope.addBreakWithSrcNode(.@"break", switch_block, then_result, then_node);
                 }
             },
@@ -7784,16 +7783,13 @@ fn switchExpr(
                 try checkUsed(parent_gz, &scratch_scope.base, prong_body_scope);
             }
             if (!scratch_scope.endsWithNoReturn()) {
-                // As our last action before the break, "pop" the error trace if needed
-                if (do_err_trace) {
-                    try restoreErrRetIndex(
-                        &scratch_scope,
-                        .{ .block = switch_block },
-                        block_scope.break_result_info,
-                        target_expr_node,
-                        case_result,
-                    );
-                }
+                try restoreErrRetIndex(
+                    &scratch_scope,
+                    .{ .block = switch_block },
+                    block_scope.break_result_info,
+                    target_expr_node,
+                    case_result,
+                );
                 _ = try scratch_scope.addBreakWithSrcNode(.@"break", switch_block, case_result, target_expr_node);
             }
 
