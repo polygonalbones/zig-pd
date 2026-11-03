@@ -197,6 +197,29 @@ test "Type.Struct" {
     try testing.expectEqual(@as(bool, false), infoF.is_tuple);
 }
 
+test "Type.Struct with function default" {
+    if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
+    const Functions = struct {
+        fn default() u32 {
+            return 123;
+        }
+    };
+    const S = @Struct(
+        .auto,
+        null,
+        &.{"f"},
+        &.{@TypeOf(Functions.default)},
+        &.{.{ .@"comptime" = true, .default_value_ptr = Functions.default }},
+    );
+    const default_value_ptr = @typeInfo(S).@"struct".field_attrs[0].default_value_ptr.?;
+    const default: *const @TypeOf(Functions.default) = @ptrCast(@alignCast(default_value_ptr));
+    try testing.expectEqual(@as(u32, 123), default());
+}
+
 test "Type.Enum" {
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;

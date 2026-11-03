@@ -16437,7 +16437,7 @@ fn zirTypeInfo(sema: *Sema, block: *Block, inst: Zir.Inst.Index) CompileError!Ai
                 // child: type,
                 info.child,
                 // sentinel_ptr: ?*const anyopaque,
-                (try sema.optRefValue(switch (info.sentinel) {
+                (try sema.optRefValue(block, src, switch (info.sentinel) {
                     .none => null,
                     else => Value.fromInterned(info.sentinel),
                 })).toIntern(),
@@ -16458,7 +16458,7 @@ fn zirTypeInfo(sema: *Sema, block: *Block, inst: Zir.Inst.Index) CompileError!Ai
                 // child: type,
                 info.elem_type.toIntern(),
                 // sentinel: ?*const anyopaque,
-                (try sema.optRefValue(info.sentinel)).toIntern(),
+                (try sema.optRefValue(block, src, info.sentinel)).toIntern(),
             };
             return Air.internedToRef((try pt.internUnion(.{
                 .ty = type_info_ty.toIntern(),
@@ -16989,7 +16989,7 @@ fn zirTypeInfo(sema: *Sema, block: *Block, inst: Zir.Inst.Index) CompileError!Ai
 
                             const is_comptime = field_val != .none;
                             const opt_default_val = if (is_comptime) Value.fromInterned(field_val) else null;
-                            const default_val_ptr = try sema.optRefValue(opt_default_val);
+                            const default_val_ptr = try sema.optRefValue(block, src, opt_default_val);
 
                             const struct_field_attr_fields = .{
                                 // @"comptime": bool,
@@ -17052,7 +17052,7 @@ fn zirTypeInfo(sema: *Sema, block: *Block, inst: Zir.Inst.Index) CompileError!Ai
                     };
 
                     const opt_default_val: ?Value = if (field_default == .none) null else .fromInterned(field_default);
-                    const default_val_ptr = try sema.optRefValue(opt_default_val);
+                    const default_val_ptr = try sema.optRefValue(block, src, opt_default_val);
 
                     const alignment_ty = try pt.optionalType(.usize_type);
                     const alignment_val: Value = val: {
@@ -31148,15 +31148,30 @@ pub fn ensureNavResolved(sema: *Sema, block: *Block, src: LazySrcLoc, nav_index:
     }
 }
 
-fn optRefValue(sema: *Sema, opt_val: ?Value) !Value {
+fn optRefValue(sema: *Sema, block: *Block, src: LazySrcLoc, opt_val: ?Value) !Value {
     const pt = sema.pt;
+    const ip = &pt.zcu.intern_pool;
     const ptr_anyopaque_ty = try pt.singleConstPtrType(.anyopaque);
     const opt_ptr_anyopaque_ty = try pt.optionalType(ptr_anyopaque_ty.toIntern());
     return .fromInterned(try pt.intern(.{ .opt = .{
         .ty = opt_ptr_anyopaque_ty.toIntern(),
         .val = payload: {
             const val = opt_val orelse break :payload .none;
-            const ptr_val = try pt.getCoerced(try pt.uavValue(val), ptr_anyopaque_ty);
+            const nav: ?InternPool.Nav.Index = switch (ip.indexToKey(val.toIntern())) {
+                .@"extern" => |e| e.owner_nav,
+                .func => |f| f.owner_nav,
+                else => null,
+            };
+            const val_ptr: Value = if (nav) |nav_index| val_ptr: {
+                try sema.maybeQueueFuncBodyAnalysis(block, src, nav_index);
+                const ptr_ty = try pt.navPtrType(nav_index);
+                break :val_ptr .fromInterned(try pt.intern(.{ .ptr = .{
+                    .ty = ptr_ty.toIntern(),
+                    .base_addr = .{ .nav = nav_index },
+                    .byte_offset = 0,
+                } }));
+            } else try pt.uavValue(val);
+            const ptr_val = try pt.getCoerced(val_ptr, ptr_anyopaque_ty);
             break :payload ptr_val.toIntern();
         },
     } }));
