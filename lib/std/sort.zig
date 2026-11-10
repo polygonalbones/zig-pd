@@ -89,9 +89,9 @@ pub fn heapContext(a: usize, b: usize, context: anytype) void {
         siftDown(a, i, b, context);
     }
 
-    // pop maximal elements from the heap.
+    // pop maximal elements from the heap. The last one left is already in place.
     i = b;
-    while (i > a) {
+    while (i - a > 1) {
         i -= 1;
         context.swap(a, i);
         siftDown(a, a, i, context);
@@ -405,6 +405,71 @@ test "sort with context in the middle of a slice" {
             }
         }
     }
+}
+
+test "sort with context never swaps an item with itself" {
+    const Context = struct {
+        items: []i32,
+        self_swaps: *usize,
+
+        pub fn lessThan(ctx: @This(), a: usize, b: usize) bool {
+            return ctx.items[a] < ctx.items[b];
+        }
+
+        pub fn swap(ctx: @This(), a: usize, b: usize) void {
+            if (a == b) {
+                ctx.self_swaps.* += 1;
+                return;
+            }
+            mem.swap(i32, &ctx.items[a], &ctx.items[b]);
+        }
+    };
+
+    var prng = std.Random.DefaultPrng.init(std.testing.random_seed);
+    const random = prng.random();
+    var buf: [1000]i32 = undefined;
+
+    inline for (context_sort_funcs) |sortFn| {
+        // all items equal, a few distinct values, and many
+        for ([_]i32{ 1, 4, 100 }) |values| {
+            for (0..10) |_| {
+                const items = buf[0..random.intRangeLessThan(usize, 0, buf.len)];
+                for (items) |*item| item.* = random.intRangeLessThan(i32, 0, values);
+                var self_swaps: usize = 0;
+                sortFn(0, items.len, Context{ .items = items, .self_swaps = &self_swaps });
+                try testing.expectEqual(@as(usize, 0), self_swaps);
+                try testing.expect(isSorted(i32, items, {}, asc_i32));
+            }
+        }
+    }
+}
+
+test "block sort with the smallest A block already first" {
+    // At this length, the alternating keys leave the smallest A block in place
+    // once during merging, which must not be swapped with itself.
+    //
+    // Carry a distinct id on each element and check the permutation and the
+    // stability, not just the order: the regression left its input sorted yet
+    // duplicated an element, which an order-only check cannot see.
+    var items: [1024]IdAndValue = undefined;
+    for (&items, 0..) |*item, i| item.* = .{ .id = i, .value = @intCast(i % 2) };
+
+    block(IdAndValue, &items, {}, IdAndValue.lessThan);
+
+    var seen: [items.len]bool = @splat(false);
+    for (items, 0..) |item, i| {
+        // Each id survives exactly once and keeps its own key; a torn or
+        // duplicated element from an illegal self-swap trips one of these.
+        try testing.expectEqual(@as(i32, @intCast(item.id % 2)), item.value);
+        try testing.expect(!seen[item.id]);
+        seen[item.id] = true;
+        if (i == 0) continue;
+        const prev = items[i - 1];
+        try testing.expect(prev.value <= item.value);
+        // Stable: equal keys keep their original (ascending id) order.
+        if (prev.value == item.value) try testing.expect(prev.id < item.id);
+    }
+    for (seen) |s| try testing.expect(s);
 }
 
 test "sort fuzz testing" {
