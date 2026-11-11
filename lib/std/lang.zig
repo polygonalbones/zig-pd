@@ -987,6 +987,14 @@ pub const OutputMode = enum(u2) {
 
 /// This data structure is used by the Zig language code generation and
 /// therefore must be kept in sync with the compiler implementation.
+pub const Instrumentation = enum {
+    none,
+    fuzz,
+    coverage,
+};
+
+/// This data structure is used by the Zig language code generation and
+/// therefore must be kept in sync with the compiler implementation.
 pub const LinkMode = enum(u1) {
     static,
     dynamic,

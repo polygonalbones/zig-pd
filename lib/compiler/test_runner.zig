@@ -8,6 +8,7 @@ const testing = std.testing;
 const assert = std.debug.assert;
 const panic = std.debug.panic;
 const fuzz_abi = std.Build.abi.fuzz;
+const coverage_abi = std.Build.abi.coverage;
 
 pub const std_options: std.Options = .{
     .logFn = log,
@@ -63,9 +64,14 @@ pub fn main(init: std.process.Init.Minimal) void {
         }
     }
 
-    if (builtin.fuzz) {
+    if (builtin.instrumentation == .fuzz) {
         const cache_dir = opt_cache_dir orelse @panic("missing --cache-dir=[path] argument");
         fuzz_abi.fuzzer_init(.fromSlice(cache_dir));
+    }
+
+    if (builtin.instrumentation == .coverage) {
+        const cache_dir = opt_cache_dir orelse @panic("missing --cache-dir=[path] argument");
+        coverage_abi.coverage_init(.fromSlice(cache_dir));
     }
 
     if (listen) {
@@ -154,6 +160,13 @@ fn mainServer(init: std.process.Init.Minimal) !void {
                 };
                 testing.io_instance.deinit();
                 const leak_count = testing.allocator_instance.deinit();
+
+                if (builtin.instrumentation == .coverage) {
+                    coverage_abi.coverage_test_done(.fromSlice(test_fn.name));
+                    const cov = coverage_abi.coverage_coverage();
+                    try server.serveCoverageIdMessage(cov.id, cov.runs, cov.unique, cov.seen);
+                }
+
                 try server.serveTestResults(.{
                     .index = index,
                     .flags = .{
@@ -173,7 +186,7 @@ fn mainServer(init: std.process.Init.Minimal) !void {
             .start_fuzzing => {
                 // This ensures that this code won't be analyzed and hence reference fuzzer symbols
                 // since they are not present.
-                if (!builtin.fuzz) unreachable;
+                if (builtin.instrumentation != .fuzz) unreachable;
 
                 var gpa_instance: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
                 defer if (gpa_instance.deinit() != 0) {
@@ -257,14 +270,14 @@ fn mainServer(init: std.process.Init.Minimal) !void {
 
 fn mainTerminal(init: std.process.Init.Minimal) void {
     @disableInstrumentation();
-    if (builtin.fuzz) @panic("fuzz test requires server");
+    if (builtin.instrumentation == .fuzz) @panic("fuzz test requires server");
 
     const test_fn_list = builtin.test_functions;
     var ok_count: usize = 0;
     var skip_count: usize = 0;
     var fail_count: usize = 0;
     var fuzz_count: usize = 0;
-    const root_node = if (builtin.fuzz) std.Progress.Node.none else std.Progress.start(runner_threaded_io, .{
+    const root_node = if (builtin.instrumentation == .fuzz) std.Progress.Node.none else std.Progress.start(runner_threaded_io, .{
         .root_name = "Test",
         .estimated_total_items = test_fn_list.len,
     });
@@ -283,6 +296,9 @@ fn mainTerminal(init: std.process.Init.Minimal) void {
         defer {
             testing.io_instance.deinit();
             if (testing.allocator_instance.deinit() != 0) leaks += 1;
+            if (builtin.instrumentation == .coverage) {
+                coverage_abi.coverage_test_done(.fromSlice(test_fn.name));
+            }
         }
         testing.log_level = .warn;
         testing.environ = init.environ;
@@ -324,6 +340,11 @@ fn mainTerminal(init: std.process.Init.Minimal) void {
         fuzz_count += @intFromBool(is_fuzz_test);
     }
     root_node.end();
+    if (builtin.instrumentation == .coverage) {
+        const cov = coverage_abi.coverage_coverage();
+        std.debug.print("Coverage: {d}/{d} POIs covered.\n", .{ cov.seen, cov.total });
+    }
+
     if (ok_count == test_fn_list.len) {
         std.debug.print("All {d} tests passed.\n", .{ok_count});
     } else {
@@ -417,7 +438,7 @@ pub fn mainSimple() anyerror!void {
 }
 
 var is_fuzz_test: bool = undefined;
-var fuzz_runner: if (builtin.fuzz) struct {
+var fuzz_runner: if (builtin.instrumentation == .fuzz) struct {
     indexes: []u32,
     server: *std.zig.Server,
     gpa: std.mem.Allocator,
@@ -425,7 +446,7 @@ var fuzz_runner: if (builtin.fuzz) struct {
     input_poller: Io.Future(Io.Cancelable!void),
 
     comptime {
-        assert(builtin.fuzz); // `fuzz_runner` was analyzed in non-fuzzing compilation
+        assert(builtin.instrumentation == .fuzz); // `fuzz_runner` was analyzed in non-fuzzing compilation
     }
 
     export fn runner_test_run(i: u32) void {
@@ -600,7 +621,7 @@ pub fn fuzz(
         }
     };
 
-    if (builtin.fuzz) {
+    if (builtin.instrumentation == .fuzz) {
         // Preserve the calling test's allocator state
         const prev_allocator_state = testing.allocator_instance;
         defer testing.allocator_instance = prev_allocator_state;

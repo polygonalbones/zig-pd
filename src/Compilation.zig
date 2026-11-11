@@ -218,6 +218,10 @@ compiler_rt_obj: ?CrtFile = null,
 /// is indicated by setting `queued_jobs.fuzzer_lib` and resolved before
 /// calling linker.flush().
 fuzzer_lib: ?CrtFile = null,
+/// Populated when we build the libcoverage static library. A Job to build this
+/// is indicated by setting `queued_jobs.coverage_lib` and resolved before
+/// calling linker.flush().
+coverage_lib: ?CrtFile = null,
 
 glibc_so_files: ?glibc.BuiltSharedObjects = null,
 freebsd_so_files: ?freebsd.BuiltSharedObjects = null,
@@ -279,6 +283,7 @@ const QueuedJobs = struct {
     ubsan_rt_lib: bool = false,
     ubsan_rt_obj: bool = false,
     fuzzer_lib: bool = false,
+    coverage_lib: bool = false,
     musl_crt_file: [@typeInfo(musl.CrtFile).@"enum".field_names.len]bool = @splat(false),
     glibc_crt_file: [@typeInfo(glibc.CrtFile).@"enum".field_names.len]bool = @splat(false),
     freebsd_crt_file: [@typeInfo(freebsd.CrtFile).@"enum".field_names.len]bool = @splat(false),
@@ -1205,6 +1210,7 @@ pub const MiscTask = enum {
     libtsan,
     libubsan,
     libfuzzer,
+    libcoverage,
     compiler_rt,
     libzigc,
     link_depfile,
@@ -1264,7 +1270,7 @@ pub const cache_helpers = struct {
         hh.add(mod.red_zone);
         hh.add(mod.sanitize_c);
         hh.add(mod.sanitize_thread);
-        hh.add(mod.fuzz);
+        hh.add(mod.instrumentation);
         hh.add(mod.unwind_tables);
         hh.add(mod.no_builtin);
         hh.add(mod.patchable_function_entry);
@@ -1714,7 +1720,8 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
                 .trap,
             .full => .full,
         };
-        const any_fuzz = options.config.any_fuzz or options.root_mod.fuzz;
+        const any_fuzz = options.config.any_fuzz or options.root_mod.instrumentation == .fuzz;
+        const any_coverage = options.config.any_coverage or options.root_mod.instrumentation == .coverage;
 
         const link_eh_frame_hdr = options.link_eh_frame_hdr or any_unwind_tables;
         const build_id = options.build_id orelse .none;
@@ -1932,6 +1939,7 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
         cache.hash.add(options.config.any_sanitize_thread);
         cache.hash.add(options.config.any_sanitize_c);
         cache.hash.add(options.config.any_fuzz);
+        cache.hash.add(options.config.any_coverage);
         cache.hash.add(options.config.function_sections);
         cache.hash.add(options.config.data_sections);
         cache.hash.add(link_libc);
@@ -2180,6 +2188,7 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
         comp.config.any_sanitize_thread = any_sanitize_thread;
         comp.config.any_sanitize_c = any_sanitize_c;
         comp.config.any_fuzz = any_fuzz;
+        comp.config.any_coverage = any_coverage;
 
         // Initialize the `zcu` after the fields on `comp` have been initialized.
         if (opt_zcu) |zcu| zcu.init();
@@ -2529,6 +2538,11 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
                 log.debug("queuing a job to build libfuzzer", .{});
                 comp.queued_jobs.fuzzer_lib = true;
             }
+
+            if (is_exe_or_dyn_lib and comp.config.any_coverage) {
+                log.debug("queuing a job to build libcoverage", .{});
+                comp.queued_jobs.coverage_lib = true;
+            }
         }
 
         try comp.oneshot_prelink_tasks.append(gpa, .load_explicitly_provided);
@@ -2569,6 +2583,7 @@ pub fn destroy(comp: *Compilation) void {
     if (comp.compiler_rt_lib) |*crt_file| crt_file.deinit(gpa, io);
     if (comp.compiler_rt_obj) |*crt_file| crt_file.deinit(gpa, io);
     if (comp.fuzzer_lib) |*crt_file| crt_file.deinit(gpa, io);
+    if (comp.coverage_lib) |*crt_file| crt_file.deinit(gpa, io);
 
     if (comp.glibc_so_files) |*glibc_file| {
         glibc_file.deinit(gpa, io);
@@ -2711,6 +2726,12 @@ fn reset(comp: *Compilation, arena: std.mem.Allocator) Allocator.Error!void {
         crt_file.deinit(gpa, io);
         comp.fuzzer_lib = null;
     }
+
+    if (comp.coverage_lib) |*crt_file| {
+        crt_file.deinit(gpa, io);
+        comp.coverage_lib = null;
+    }
+
     if (comp.glibc_so_files) |*glibc_file| {
         glibc_file.deinit(gpa, io);
         comp.glibc_so_files = null;
@@ -4576,6 +4597,20 @@ fn dispatchPrelinkWork(comp: *Compilation, main_progress_node: std.Progress.Node
             main_progress_node,
             RtOptions{},
             &comp.fuzzer_lib,
+        });
+    }
+
+    if (comp.queued_jobs.coverage_lib and comp.coverage_lib == null) {
+        prelink_group.async(io, buildRt, .{
+            comp,
+            "coverage.zig",
+            "coverage",
+            .Lib,
+            .static,
+            .libcoverage,
+            main_progress_node,
+            RtOptions{},
+            &comp.coverage_lib,
         });
     }
 
@@ -6622,7 +6657,7 @@ fn addCommonCCArgs(
                     if (san_arg.items.len == 0) try san_arg.appendSlice(arena, prefix);
                     try san_arg.appendSlice(arena, "thread,");
                 }
-                if (mod.fuzz) {
+                if (mod.instrumentation == .fuzz) {
                     if (san_arg.items.len == 0) try san_arg.appendSlice(arena, prefix);
                     try san_arg.appendSlice(arena, "fuzzer-no-link,");
                 }

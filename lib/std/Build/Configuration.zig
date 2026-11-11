@@ -1800,6 +1800,21 @@ pub const Module = struct {
         }
     };
 
+    pub const Instrumentation = enum(u2) {
+        default,
+        none,
+        fuzz,
+        coverage,
+
+        pub fn init(i: ?std.lang.Instrumentation) Instrumentation {
+            return switch (i orelse return .default) {
+                .none => .none,
+                .fuzz => .fuzz,
+                .coverage => .coverage,
+            };
+        }
+    };
+
     pub const Flags = bitpack struct(u32) {
         optimize: Optimize,
         strip: DefaultingBool,
@@ -1810,7 +1825,7 @@ pub const Module = struct {
         stack_check: DefaultingBool,
         sanitize_c: SanitizeC,
         sanitize_thread: DefaultingBool,
-        fuzz: DefaultingBool,
+        instrumentation: Instrumentation,
         code_model: std.builtin.CodeModel,
         c_macros: bool,
         include_dirs: bool,

@@ -39,7 +39,7 @@ stack_protector: u32,
 red_zone: bool,
 sanitize_c: std.zig.SanitizeC,
 sanitize_thread: bool,
-fuzz: bool,
+instrumentation: std.lang.Instrumentation,
 unwind_tables: std.lang.UnwindTables,
 cc_argv: []const []const u8,
 no_builtin: bool,
@@ -82,7 +82,7 @@ pub const CreateOptions = struct {
         unwind_tables: ?std.lang.UnwindTables = null,
         sanitize_c: ?std.zig.SanitizeC = null,
         sanitize_thread: ?bool = null,
-        fuzz: ?bool = null,
+        instrumentation: ?std.lang.Instrumentation = null,
         no_builtin: ?bool = null,
         patchable_function_entry: u16 = 0,
     };
@@ -110,7 +110,8 @@ pub const CreateError = error{
 /// At least one of `parent` and `resolved_target` must be non-null.
 pub fn create(arena: Allocator, options: CreateOptions) !*Module {
     if (options.inherited.sanitize_thread == true) assert(options.global.any_sanitize_thread);
-    if (options.inherited.fuzz == true) assert(options.global.any_fuzz);
+    if (options.inherited.instrumentation == .fuzz) assert(options.global.any_fuzz);
+    if (options.inherited.instrumentation == .coverage) assert(options.global.any_coverage);
     if (options.inherited.single_threaded == false) assert(options.global.any_non_single_threaded);
     if (options.inherited.unwind_tables) |uwt| if (uwt != .none) assert(options.global.any_unwind_tables);
     if (options.inherited.sanitize_c) |sc| if (sc != .off) assert(options.global.any_sanitize_c != .off);
@@ -198,10 +199,10 @@ pub fn create(arena: Allocator, options: CreateOptions) !*Module {
         break :b std.zig.defaultUnwindTables(target);
     };
 
-    const fuzz = b: {
-        if (options.inherited.fuzz) |x| break :b x;
-        if (options.parent) |p| break :b p.fuzz;
-        break :b false;
+    const instrumentation = b: {
+        if (options.inherited.instrumentation) |x| break :b x;
+        if (options.parent) |p| break :b p.instrumentation;
+        break :b .none;
     };
 
     const code_model: std.lang.CodeModel = b: {
@@ -429,7 +430,7 @@ pub fn create(arena: Allocator, options: CreateOptions) !*Module {
         .red_zone = red_zone,
         .sanitize_c = sanitize_c,
         .sanitize_thread = sanitize_thread,
-        .fuzz = fuzz,
+        .instrumentation = instrumentation,
         .unwind_tables = unwind_tables,
         .cc_argv = options.cc_argv,
         .no_builtin = no_builtin,
@@ -467,7 +468,7 @@ pub fn createLimited(gpa: Allocator, options: LimitedOptions) Allocator.Error!*M
         .red_zone = undefined,
         .sanitize_c = undefined,
         .sanitize_thread = undefined,
-        .fuzz = undefined,
+        .instrumentation = undefined,
         .unwind_tables = undefined,
         .cc_argv = undefined,
         .no_builtin = undefined,
@@ -500,7 +501,7 @@ pub fn createBuiltin(arena: Allocator, opts: Builtin, dirs: std.zig.Directories)
         .omit_frame_pointer = opts.omit_frame_pointer,
         .code_model = opts.code_model,
         .sanitize_thread = opts.sanitize_thread,
-        .fuzz = opts.fuzz,
+        .instrumentation = opts.instrumentation,
         .unwind_tables = opts.unwind_tables,
         .cc_argv = &.{},
         // These values are not in `opts`, but do not matter because `builtin.zig` contains no runtime code.
@@ -531,7 +532,8 @@ pub fn getBuiltinOptions(m: Module, global: Compilation.Config) Builtin {
         .error_tracing = m.error_tracing,
         .valgrind = m.valgrind,
         .sanitize_thread = m.sanitize_thread,
-        .fuzz = m.fuzz,
+        .instrumentation = m.instrumentation,
+        .fuzz = m.instrumentation == .fuzz,
         .pic = global.pic,
         .pie = global.pie,
         .strip = m.strip,

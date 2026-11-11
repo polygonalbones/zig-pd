@@ -32,7 +32,7 @@ stack_protector: ?bool,
 stack_check: ?bool,
 sanitize_c: ?std.zig.SanitizeC,
 sanitize_thread: ?bool,
-fuzz: ?bool,
+instrumentation: ?std.lang.Instrumentation,
 code_model: std.builtin.CodeModel,
 valgrind: ?bool,
 pic: ?bool,
@@ -220,6 +220,7 @@ pub const CreateOptions = struct {
     stack_check: ?bool = null,
     sanitize_c: ?std.zig.SanitizeC = null,
     sanitize_thread: ?bool = null,
+    instrumentation: ?std.lang.Instrumentation = null,
     fuzz: ?bool = null,
     /// Whether to emit machine code that integrates with Valgrind.
     valgrind: ?bool = null,
@@ -271,7 +272,7 @@ pub fn init(
                 .stack_check = options.stack_check,
                 .sanitize_c = options.sanitize_c,
                 .sanitize_thread = options.sanitize_thread,
-                .fuzz = options.fuzz,
+                .instrumentation = options.instrumentation,
                 .code_model = options.code_model,
                 .valgrind = options.valgrind,
                 .pic = options.pic,
@@ -282,6 +283,15 @@ pub fn init(
                 .no_builtin = options.no_builtin,
                 .patchable_function_entry = options.patchable_function_entry,
             };
+
+            if (options.fuzz) |f| {
+                if (f) {
+                    if (m.instrumentation) |i| assert(i == .none or i == .fuzz);
+                    m.instrumentation = .fuzz;
+                } else {
+                    m.instrumentation = .none;
+                }
+            }
 
             m.import_table.ensureUnusedCapacity(arena, options.imports.len) catch @panic("OOM");
             for (options.imports) |dep| {

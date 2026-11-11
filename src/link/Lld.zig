@@ -705,6 +705,10 @@ fn coffLink(lld: *Lld, arena: Allocator) !void {
             try argv.append(gpa, try comp.fuzzer_lib.?.full_object_path.toString(arena));
         }
 
+        if (comp.config.any_coverage) {
+            try argv.append(gpa, try comp.coverage_lib.?.full_object_path.toString(arena));
+        }
+
         const ubsan_rt_path: ?Cache.Path = blk: {
             if (comp.ubsan_rt_lib) |x| break :blk x.full_object_path;
             if (comp.ubsan_rt_obj) |x| break :blk x.full_object_path;
@@ -1129,6 +1133,11 @@ fn elfLink(lld: *Lld, arena: Allocator) !void {
 
         if (comp.fuzzer_lib) |lib| {
             assert(comp.config.any_fuzz);
+            try argv.append(gpa, try lib.full_object_path.toString(arena));
+        }
+
+        if (comp.coverage_lib) |lib| {
+            assert(comp.config.any_coverage);
             try argv.append(gpa, try lib.full_object_path.toString(arena));
         }
 

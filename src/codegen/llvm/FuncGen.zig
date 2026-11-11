@@ -8,7 +8,7 @@ air: Air,
 liveness: Air.Liveness,
 wip: Builder.WipFunction,
 is_naked: bool,
-fuzz: ?Fuzz,
+instrumentation: ?Instrumentation,
 
 file: Builder.Metadata,
 scope: Builder.Metadata,
@@ -90,13 +90,14 @@ fn maybeMarkAllowZeroAccess(self: *FuncGen, info: InternPool.Key.PtrType) void {
     if (info.flags.address_space == .generic and info.flags.is_allowzero) self.allowzero_access = true;
 }
 
-pub const Fuzz = struct {
+pub const Instrumentation = struct {
+    kind: std.lang.Instrumentation,
     counters_variable: Builder.Variable.Index,
     pcs: std.ArrayList(Builder.Constant),
 
-    fn deinit(f: *Fuzz, gpa: Allocator) void {
-        f.pcs.deinit(gpa);
-        f.* = undefined;
+    fn deinit(i: *Instrumentation, gpa: Allocator) void {
+        i.pcs.deinit(gpa);
+        i.* = undefined;
     }
 };
 
@@ -137,7 +138,7 @@ const BreakList = union {
 
 pub fn deinit(self: *FuncGen) void {
     const gpa = self.gpa;
-    if (self.fuzz) |*f| f.deinit(self.gpa);
+    if (self.instrumentation) |*i| i.deinit(self.gpa);
     self.wip.deinit();
     self.func_inst_table.deinit(gpa);
     self.blocks.deinit(gpa);
@@ -324,12 +325,38 @@ fn genBody(self: *FuncGen, body: []const Air.Inst.Index, coverage_point: Air.Cov
     const air_tags = self.air.instructions.items(.tag);
     switch (coverage_point) {
         .none => {},
-        .poi => if (self.fuzz) |*fuzz| {
-            const poi_index = fuzz.pcs.items.len;
-            const base_ptr = fuzz.counters_variable.toValue(&o.builder);
+        .poi => if (self.instrumentation) |*instr| {
+            const poi_index = instr.pcs.items.len;
+            const base_ptr = instr.counters_variable.toValue(&o.builder);
             const ptr = try self.ptraddConst(base_ptr, poi_index);
             const one = try o.builder.intValue(.i8, 1);
-            _ = try self.wip.atomicrmw(.normal, .add, ptr, one, self.sync_scope, .monotonic, .default, "");
+
+            switch (instr.kind) {
+                // For fuzz coverage, keep counts for each POI.
+                .fuzz => _ = try self.wip.atomicrmw(
+                    .normal,
+                    .add,
+                    ptr,
+                    one,
+                    self.sync_scope,
+                    .monotonic,
+                    .default,
+                    "",
+                ),
+
+                // For regular coverage, only register whether or not the
+                // POI was hit, the above RMW could still be used, but this ends
+                // up being faster and we don't need that information anyway.
+                .coverage => _ = try self.wip.storeAtomic(
+                    .normal,
+                    one,
+                    ptr,
+                    self.sync_scope,
+                    .monotonic,
+                    .fromByteUnits(1),
+                ),
+                .none => unreachable, // If kind == .none, instr has to be null.
+            }
 
             // LLVM does not allow blockaddress on the entry block.
             const pc = if (self.wip.cursor.block == .entry)
@@ -337,7 +364,7 @@ fn genBody(self: *FuncGen, body: []const Air.Inst.Index, coverage_point: Air.Cov
             else
                 try o.builder.blockAddrConst(self.wip.function, self.wip.cursor.block);
             const gpa = self.gpa;
-            try fuzz.pcs.append(gpa, pc);
+            try instr.pcs.append(gpa, pc);
         },
     }
     for (body) |inst| {

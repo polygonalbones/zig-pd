@@ -648,6 +648,8 @@ const compile_usage =
     \\  -fno-sanitize-thread      Disable Thread Sanitizer
     \\  -ffuzz                    Enable fuzz testing instrumentation
     \\  -fno-fuzz                 Disable fuzz testing instrumentation
+    \\  -fcoverage                Enable code coverage instrumentation
+    \\  -fno-coverage             Disable code coverage instrumentation
     \\  -fbuiltin                 Enable implicit builtin knowledge of functions
     \\  -fno-builtin              Disable implicit builtin knowledge of functions
     \\  -funwind-tables           Always produce unwind table entries for all functions
@@ -1564,9 +1566,13 @@ fn buildOutputType(
                     } else if (mem.eql(u8, arg, "-fno-sanitize-thread")) {
                         mod_opts.sanitize_thread = false;
                     } else if (mem.eql(u8, arg, "-ffuzz")) {
-                        mod_opts.fuzz = true;
+                        mod_opts.instrumentation = .fuzz;
                     } else if (mem.eql(u8, arg, "-fno-fuzz")) {
-                        mod_opts.fuzz = false;
+                        mod_opts.instrumentation = .none;
+                    } else if (mem.eql(u8, arg, "-fcoverage")) {
+                        mod_opts.instrumentation = .coverage;
+                    } else if (mem.eql(u8, arg, "-fno-coverage")) {
+                        mod_opts.instrumentation = .none;
                     } else if (mem.eql(u8, arg, "-fllvm")) {
                         create_module.opts.use_llvm = true;
                     } else if (mem.eql(u8, arg, "-fno-llvm")) {
@@ -2360,7 +2366,11 @@ fn buildOutputType(
                                 mod_opts.sanitize_thread = enable;
                                 recognized_any = true;
                             } else if (mem.eql(u8, sub_arg, "fuzzer") or mem.eql(u8, sub_arg, "fuzzer-no-link")) {
-                                mod_opts.fuzz = enable;
+                                if (enable) {
+                                    mod_opts.instrumentation = .fuzz;
+                                } else {
+                                    mod_opts.instrumentation = .none;
+                                }
                                 recognized_any = true;
                             }
                         }
@@ -3226,8 +3236,10 @@ fn buildOutputType(
             },
             .full => create_module.opts.any_sanitize_c = .full,
         };
-        if (mod_opts.fuzz == true)
+        if (mod_opts.instrumentation == .fuzz)
             create_module.opts.any_fuzz = true;
+        if (mod_opts.instrumentation == .coverage)
+            create_module.opts.any_coverage = true;
         if (mod_opts.unwind_tables) |uwt| switch (uwt) {
             .none => {},
             .sync, .async => create_module.opts.any_unwind_tables = true,
@@ -4324,7 +4336,7 @@ fn createModule(
             error.TargetRequiresPie => fatal("the specified target requires position independent executables", .{}),
             error.SanitizeThreadRequiresPie => fatal("thread sanitization requires position independent executables", .{}),
             error.SanitizeThreadRequiresLlvmBackend => fatal("thread sanitization requires the LLVM backend", .{}),
-            error.FuzzRequiresLlvmBackend => fatal("fuzzing requires the LLVM backend", .{}),
+            error.InstrumentationRequiresLlvmBackend => fatal("instrumentation (fuzzing or coverage) requires the LLVM backend", .{}),
             error.BackendLacksErrorTracing => fatal("the selected backend has not yet implemented error return tracing", .{}),
             error.LlvmLibraryUnavailable => fatal("zig was compiled without LLVM libraries", .{}),
             error.LldUnavailable => fatal("zig was compiled without LLD libraries", .{}),
@@ -4672,6 +4684,11 @@ fn runOrTest(
             try argv.append(gpa, arg orelse exe_path);
         }
     }
+    if (arg_mode == .zig_test and comp.config.any_coverage) {
+        const cache_dir = comp.dirs.local_cache.path orelse ".";
+        try argv.append(gpa, try arena.print("--cache-dir={s}", .{cache_dir}));
+    }
+
     if (runtime_args_start) |i| {
         try argv.appendSlice(gpa, all_args[i..]);
     }
@@ -6151,8 +6168,10 @@ fn handleModArg(
         },
         .full => create_module.opts.any_sanitize_c = .full,
     };
-    if (mod_opts.fuzz == true)
+    if (mod_opts.instrumentation == .fuzz)
         create_module.opts.any_fuzz = true;
+    if (mod_opts.instrumentation == .coverage)
+        create_module.opts.any_coverage = true;
     if (mod_opts.unwind_tables) |uwt| switch (uwt) {
         .none => {},
         .sync, .async => create_module.opts.any_unwind_tables = true,

@@ -24,7 +24,7 @@ comptime {
     check(Hello);
     check(StatusUpdate);
     check(StepUpdate);
-    check(fuzz.SourceIndexHeader);
+    check(coverage.SourceIndexHeader);
     check(fuzz.CoverageUpdateHeader);
     check(fuzz.EntryPointHeader);
     check(time_report.GenericResult);
@@ -50,8 +50,8 @@ pub const ToClientTag = enum(u8) {
 
     // `--fuzz`
     fuzz_source_index,
-    fuzz_coverage_update,
     fuzz_entry_points,
+    fuzz_coverage_update,
 
     // `--time-report`
     time_report_generic_result,
@@ -141,6 +141,11 @@ pub const Rebuild = extern struct {
 pub const fuzz = struct {
     /// Returns if `error.SkipZigTest` was indicated
     pub const TestOne = *const fn () callconv(.c) bool;
+    pub const Slice = coverage.Slice;
+    pub const MutSlice = coverage.MutSlice;
+    pub const SeenPcsHeader = coverage.SeenPcsHeader;
+    pub const SourceIndexHeader = coverage.SourceIndexHeader;
+    pub const Coverage = coverage.Coverage;
 
     /// A unique value to identify the related requests across runs
     pub const Uid = bitpack struct(u32) {
@@ -205,32 +210,6 @@ pub const fuzz = struct {
         len_weights: Weights,
         byte_weights: Weights,
     ) u32;
-
-    pub const Slice = extern struct {
-        ptr: [*]const u8,
-        len: usize,
-
-        pub fn toSlice(s: Slice) []const u8 {
-            return s.ptr[0..s.len];
-        }
-
-        pub fn fromSlice(s: []const u8) Slice {
-            return .{ .ptr = s.ptr, .len = s.len };
-        }
-    };
-
-    pub const MutSlice = extern struct {
-        ptr: [*]u8,
-        len: usize,
-
-        pub fn toSlice(s: MutSlice) []u8 {
-            return s.ptr[0..s.len];
-        }
-
-        pub fn fromSlice(s: []u8) MutSlice {
-            return .{ .ptr = s.ptr, .len = s.len };
-        }
-    };
 
     pub const Weights = extern struct {
         ptr: [*]const Weight,
@@ -322,6 +301,116 @@ pub const fuzz = struct {
 
     pub const LimitKind = enum(u8) { forever, iterations };
 
+    /// Fields are little-endian
+    pub const MmapInputHeader = extern struct {
+        pc_digest: u64 align(4), // aligned so header does not have padding
+        instance_id: u32,
+        test_i: u32,
+        len: u32,
+    };
+
+    /// WebSocket server->client.
+    ///
+    /// Sent whenever the set of covered source locations is updated.
+    ///
+    /// Trailing:
+    /// * one bit per source_locations_len, contained in u64 elements
+    pub const CoverageUpdateHeader = extern struct {
+        tag: ToClientTag = .fuzz_coverage_update,
+        _: [7]u8 = @splat(0),
+        n_runs: u64,
+        unique_runs: u64,
+
+        pub const trailing = .{
+            .pc_bits_usize,
+        };
+    };
+
+    /// WebSocket server->client.
+    ///
+    /// Sent whenever the set of entry points is updated.
+    ///
+    /// Trailing:
+    /// * one u32 index of source_locations per locsLen()
+    pub const EntryPointHeader = extern struct {
+        tag: ToClientTag = .fuzz_entry_points,
+        locs_len_raw: [3]u8,
+
+        pub fn locsLen(hdr: EntryPointHeader) u24 {
+            return @bitCast(hdr.locs_len_raw);
+        }
+        pub fn init(locs_len: u24) EntryPointHeader {
+            return .{ .locs_len_raw = @bitCast(locs_len) };
+        }
+    };
+};
+
+/// ABI bits specifically relating to the coverage interface.
+pub const coverage = struct {
+    pub extern fn coverage_init(cache_dir_path: Slice) void;
+    /// `coverage_init` must be called first.
+    pub extern fn coverage_coverage() Coverage;
+
+    pub extern fn coverage_test_done(name: Slice) void;
+
+    pub const Slice = extern struct {
+        ptr: [*]const u8,
+        len: usize,
+
+        pub fn toSlice(s: Slice) []const u8 {
+            return s.ptr[0..s.len];
+        }
+
+        pub fn fromSlice(s: []const u8) Slice {
+            return .{ .ptr = s.ptr, .len = s.len };
+        }
+    };
+
+    pub const MutSlice = extern struct {
+        ptr: [*]u8,
+        len: usize,
+
+        pub fn toSlice(s: MutSlice) []u8 {
+            return s.ptr[0..s.len];
+        }
+
+        pub fn fromSlice(s: []u8) MutSlice {
+            return .{ .ptr = s.ptr, .len = s.len };
+        }
+    };
+
+    /// Sent by the lib[fuzzer,coverage] to test_runner to obtain information about the
+    /// active memory mapped input file and cumulative stats about previous
+    /// fuzzing runs (if applicable).
+    pub const Coverage = extern struct {
+        id: u64,
+        runs: u64,
+        unique: u64,
+        seen: u64,
+        total: u64,
+    };
+
+    /// WebSocket server->client.
+    ///
+    /// Sent once, when instrumentation starts, to indicate the available coverage data.
+    ///
+    /// Trailing:
+    /// * std.debug.Coverage.String for each directories_len
+    /// * std.debug.Coverage.File for each files_len
+    /// * std.debug.Coverage.SourceLocation for each source_locations_len
+    /// * u8 for each string_bytes_len
+    pub const SourceIndexHeader = extern struct {
+        tag: ToClientTag = .fuzz_source_index,
+        _: [3]u8 = @splat(0),
+        directories_len: u32,
+        files_len: u32,
+        source_locations_len: u32,
+        string_bytes_len: u32,
+        /// When, according to the server, fuzzing started (if applicable).
+        start_timestamp: i64 align(4),
+        start_n_runs: u64 align(4),
+    };
+
     /// libfuzzer uses this and its usize is the one that counts. To match the ABI,
     /// make the ints be the size of the target used with libfuzzer.
     ///
@@ -359,80 +448,6 @@ pub const fuzz = struct {
             const pcs_len = header.pcs_len;
             return header.headerEnd()[seenElemsLen(pcs_len)..][0..pcs_len];
         }
-    };
-
-    /// Fields are little-endian
-    pub const MmapInputHeader = extern struct {
-        pc_digest: u64 align(4), // aligned so header does not have padding
-        instance_id: u32,
-        test_i: u32,
-        len: u32,
-    };
-
-    /// WebSocket server->client.
-    ///
-    /// Sent once, when fuzzing starts, to indicate the available coverage data.
-    ///
-    /// Trailing:
-    /// * std.debug.Coverage.String for each directories_len
-    /// * std.debug.Coverage.File for each files_len
-    /// * std.debug.Coverage.SourceLocation for each source_locations_len
-    /// * u8 for each string_bytes_len
-    pub const SourceIndexHeader = extern struct {
-        tag: ToClientTag = .fuzz_source_index,
-        _: [3]u8 = @splat(0),
-        directories_len: u32,
-        files_len: u32,
-        source_locations_len: u32,
-        string_bytes_len: u32,
-        /// When, according to the server, fuzzing started.
-        start_timestamp: i64 align(4),
-        start_n_runs: u64 align(4),
-    };
-
-    /// WebSocket server->client.
-    ///
-    /// Sent whenever the set of covered source locations is updated.
-    ///
-    /// Trailing:
-    /// * one bit per source_locations_len, contained in u64 elements
-    pub const CoverageUpdateHeader = extern struct {
-        tag: ToClientTag = .fuzz_coverage_update,
-        _: [7]u8 = @splat(0),
-        n_runs: u64,
-        unique_runs: u64,
-
-        pub const trailing = .{
-            .pc_bits_usize,
-        };
-    };
-
-    /// WebSocket server->client.
-    ///
-    /// Sent whenever the set of entry points is updated.
-    ///
-    /// Trailing:
-    /// * one u32 index of source_locations per locsLen()
-    pub const EntryPointHeader = extern struct {
-        tag: ToClientTag = .fuzz_entry_points,
-        locs_len_raw: [3]u8,
-
-        pub fn locsLen(hdr: EntryPointHeader) u24 {
-            return @bitCast(hdr.locs_len_raw);
-        }
-        pub fn init(locs_len: u24) EntryPointHeader {
-            return .{ .locs_len_raw = @bitCast(locs_len) };
-        }
-    };
-
-    /// Sent by lib/fuzzer to test_runner to obtain information about the
-    /// active memory mapped input file and cumulative stats about previous
-    /// fuzzing runs.
-    pub const Coverage = extern struct {
-        id: u64,
-        runs: u64,
-        unique: u64,
-        seen: u64,
     };
 };
 

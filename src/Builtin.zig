@@ -11,6 +11,7 @@ optimize_mode: std.lang.Optimize,
 error_tracing: bool,
 valgrind: bool,
 sanitize_thread: bool,
+instrumentation: std.lang.Instrumentation,
 fuzz: bool,
 pic: bool,
 pie: bool,
@@ -251,6 +252,7 @@ pub fn append(opts: @This(), gpa: Allocator, buffer: *std.ArrayList(u8)) Allocat
         \\pub const valgrind_support = {};
         \\pub const sanitize_thread = {};
         \\pub const fuzz = {};
+        \\pub const instrumentation: std.lang.Instrumentation = .{f};
         \\pub const position_independent_code = {};
         \\pub const position_independent_executable = {};
         \\pub const strip_debug_info = {};
@@ -265,7 +267,8 @@ pub fn append(opts: @This(), gpa: Allocator, buffer: *std.ArrayList(u8)) Allocat
         opts.error_tracing,
         opts.valgrind,
         opts.sanitize_thread,
-        opts.fuzz,
+        opts.instrumentation == .fuzz,
+        std.zig.fmtIdPU(@tagName(opts.instrumentation)),
         opts.pic,
         opts.pie,
         opts.strip,

@@ -34,6 +34,7 @@ any_error_tracing: bool,
 any_sanitize_thread: bool,
 any_sanitize_c: std.zig.SanitizeC,
 any_fuzz: bool,
+any_coverage: bool,
 /// If this is true then linker code is responsible for making an LLVM IR
 /// Module, outputting it to an object file, and then linking that together
 /// with link options and other objects. Otherwise (depending on `use_lld`)
@@ -96,6 +97,7 @@ pub const Options = struct {
     any_sanitize_thread: bool = false,
     any_sanitize_c: std.zig.SanitizeC = .off,
     any_fuzz: bool = false,
+    any_coverage: bool = false,
     any_unwind_tables: bool = false,
     any_dyn_libs: bool = false,
     any_c_source_files: bool = false,
@@ -160,7 +162,7 @@ pub const ResolveError = error{
     TargetRequiresPie,
     SanitizeThreadRequiresPie,
     SanitizeThreadRequiresLlvmBackend,
-    FuzzRequiresLlvmBackend,
+    InstrumentationRequiresLlvmBackend,
     BackendLacksErrorTracing,
     LlvmLibraryUnavailable,
     LldUnavailable,
@@ -365,9 +367,9 @@ pub fn resolve(options: Options) ResolveError!Config {
             break :b true;
         }
 
-        if (options.any_fuzz) {
-            // Fuzzing instrumentation requires the LLVM backend.
-            if (options.use_llvm == false) return error.FuzzRequiresLlvmBackend;
+        if (options.any_fuzz or options.any_coverage) {
+            // Instrumentation requires the LLVM backend.
+            if (options.use_llvm == false) return error.InstrumentationRequiresLlvmBackend;
             break :b true;
         }
 
@@ -660,6 +662,7 @@ pub fn resolve(options: Options) ResolveError!Config {
         .any_sanitize_thread = options.any_sanitize_thread,
         .any_sanitize_c = options.any_sanitize_c,
         .any_fuzz = options.any_fuzz,
+        .any_coverage = options.any_coverage,
         .san_cov_trace_pc_guard = options.san_cov_trace_pc_guard,
         .root_error_tracing = root_error_tracing,
         .use_new_linker = use_new_linker,

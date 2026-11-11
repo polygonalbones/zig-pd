@@ -621,7 +621,7 @@ pub const Object = struct {
         }
         const is_naked = fn_info.cc == .naked;
         if (!func_analysis.disable_instrumentation and !is_naked) {
-            if (owner_mod.fuzz) {
+            if (owner_mod.instrumentation == .fuzz) {
                 try attributes.addFnAttr(.optforfuzzing, &o.builder);
             }
             _ = try attributes.removeFnAttr(.skipprofile);
@@ -699,11 +699,11 @@ pub const Object = struct {
             break :debug_info .{ file, subprogram };
         } else .{ undefined, undefined };
 
-        const fuzz: ?FuncGen.Fuzz = f: {
-            if (!owner_mod.fuzz) break :f null;
-            if (func_analysis.disable_instrumentation) break :f null;
-            if (is_naked) break :f null;
-            if (comp.config.san_cov_trace_pc_guard) break :f null;
+        const instr: ?FuncGen.Instrumentation = i: {
+            if (owner_mod.instrumentation == .none) break :i null;
+            if (func_analysis.disable_instrumentation) break :i null;
+            if (is_naked) break :i null;
+            if (comp.config.san_cov_trace_pc_guard) break :i null;
 
             // The void type used here is a placeholder to be replaced with an
             // array of the appropriate size after the POI count is known.
@@ -721,7 +721,8 @@ pub const Object = struct {
                 counters_variable.setSection(try o.builder.string("__sancov_cntrs"), &o.builder);
             }
 
-            break :f .{
+            break :i .{
+                .kind = owner_mod.instrumentation,
                 .counters_variable = counters_variable,
                 .pcs = .empty,
             };
@@ -739,7 +740,7 @@ pub const Object = struct {
                 .strip = owner_mod.strip,
             }),
             .is_naked = fn_info.cc == .naked,
-            .fuzz = fuzz,
+            .instrumentation = instr,
             .arg_index = 0,
             .arg_inline_index = 0,
             .func_inst_table = .empty,
@@ -777,16 +778,16 @@ pub const Object = struct {
 
         llvm_function.setAttributes(try attributes.finish(&o.builder), &o.builder);
 
-        if (fg.fuzz) |*f| {
+        if (fg.instrumentation) |*i| {
             {
-                const array_llvm_ty = try o.builder.arrayType(f.pcs.items.len, .i8);
-                f.counters_variable.ptrConst(&o.builder).global.ptr(&o.builder).type = array_llvm_ty;
+                const array_llvm_ty = try o.builder.arrayType(i.pcs.items.len, .i8);
+                i.counters_variable.ptrConst(&o.builder).global.ptr(&o.builder).type = array_llvm_ty;
                 const zero_init = try o.builder.zeroInitConst(array_llvm_ty);
-                try f.counters_variable.setInitializer(zero_init, &o.builder);
+                try i.counters_variable.setInitializer(zero_init, &o.builder);
             }
 
-            const array_llvm_ty = try o.builder.arrayType(f.pcs.items.len, .ptr);
-            const init_val = try o.builder.arrayConst(array_llvm_ty, f.pcs.items);
+            const array_llvm_ty = try o.builder.arrayType(i.pcs.items.len, .ptr);
+            const init_val = try o.builder.arrayConst(array_llvm_ty, i.pcs.items);
             // Due to error "members of llvm.compiler.used must be named", this global needs a name.
             const anon_name = try o.builder.strtabStringFmt("__sancov_gen_.{d}", .{o.used.items.len});
             const pcs_variable = try o.builder.addVariable(anon_name, array_llvm_ty, .default);

@@ -1252,7 +1252,17 @@ fn appendModuleFlags(
     try addFlag(gpa, zig_args, "omit-frame-pointer", m.flags2.omit_frame_pointer.toBool());
     try addFlag(gpa, zig_args, "error-tracing", m.flags2.error_tracing.toBool());
     try addFlag(gpa, zig_args, "sanitize-thread", m.flags.sanitize_thread.toBool());
-    try addFlag(gpa, zig_args, "fuzz", m.flags.fuzz.toBool());
+
+    switch (m.flags.instrumentation) {
+        .default => {},
+        .none => {
+            try addFlag(gpa, zig_args, "fuzz", false);
+            try addFlag(gpa, zig_args, "coverage", false);
+        },
+        .fuzz => try addFlag(gpa, zig_args, "fuzz", true),
+        .coverage => try addFlag(gpa, zig_args, "coverage", true),
+    }
+
     try addFlag(gpa, zig_args, "valgrind", m.flags2.valgrind.toBool());
     try addFlag(gpa, zig_args, "no-builtin", m.flags2.no_builtin.toBool());
 

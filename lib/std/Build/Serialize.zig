@@ -1246,7 +1246,7 @@ fn addModule(s: *Serialize, m: *std.Build.Module) !Configuration.Module.Index {
             .stack_check = .init(m.stack_check),
             .sanitize_c = .init(m.sanitize_c),
             .sanitize_thread = .init(m.sanitize_thread),
-            .fuzz = .init(m.fuzz),
+            .instrumentation = .init(m.instrumentation),
             .code_model = m.code_model,
             .c_macros = c_macros.len != 0,
             .include_dirs = m.include_dirs.items.len != 0,

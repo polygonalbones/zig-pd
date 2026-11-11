@@ -364,7 +364,7 @@ pub fn emit(
         .llvm_ir_out = if (log_opt_llvm_ir) &llvm_ir_c_str else null,
 
         // `.coverage` value is only used when `.sancov` is enabled.
-        .sancov = comp.config.any_fuzz or comp.config.san_cov_trace_pc_guard,
+        .sancov = comp.config.any_fuzz or comp.config.any_coverage or comp.config.san_cov_trace_pc_guard,
         .coverage = .{
             .CoverageType = .Edge,
             // Works in tandem with Inline8bitCounters or InlineBoolFlag.

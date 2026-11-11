@@ -679,6 +679,10 @@ fn dumpArgv(self: *MachO, comp: *Compilation) !void {
             try argv.append(arena, try comp.fuzzer_lib.?.full_object_path.toString(arena));
         }
 
+        if (comp.config.any_coverage) {
+            try argv.append(arena, try comp.coverage_lib.?.full_object_path.toString(arena));
+        }
+
         for (self.lib_directories) |lib_directory| {
             // TODO delete this, directories must instead be resolved by the frontend
             const arg = try arena.print("-L{s}", .{lib_directory.path orelse "."});
