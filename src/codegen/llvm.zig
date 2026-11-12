@@ -27,6 +27,17 @@ const ccAbiPromoteInt = FuncGen.ccAbiPromoteInt;
 const log = std.log.scoped(.codegen);
 
 pub fn legalizeFeatures(target: *const std.Target) ?*const Air.Legalize.Features {
+    // LLVM miscompiles reductions and bitcasts of bool vectors on Hexagon, so do them one element at a time.
+    // https://github.com/llvm/llvm-project/issues/237727
+    if (target.cpu.arch == .hexagon) return comptime &.init(.{
+        .expand_int_from_float_safe = true,
+        .expand_int_from_float_optimized_safe = true,
+        .scalarize_bit_cast_array = true,
+
+        .expand_int_cast_safe = true,
+        .scalarize_bit_cast_vector_non_elementwise = true,
+        .scalarize_reduce = true,
+    });
     return switch (target.cpu.arch.endian()) {
         inline else => |endian| comptime &.init(.{
             .expand_int_from_float_safe = true,
@@ -45,9 +56,7 @@ pub fn supportsTailCall(target: *const std.Target) bool {
     return switch (target.cpu.arch) {
         .wasm32, .wasm64 => target.cpu.has(.wasm, .tail_call),
         // Although these ISAs support tail calls, LLVM does not support tail calls on them.
-        .mips, .mipsel, .mips64, .mips64el => false,
-        .powerpc, .powerpcle, .powerpc64, .powerpc64le => false,
-        else => true,
+        else => !(target.cpu.arch.isMips() or target.cpu.arch.isPowerpc()),
     };
 }
 
@@ -1624,14 +1633,14 @@ pub const Object = struct {
                 defer fields.deinit(gpa);
 
                 switch (struct_type.layout) {
-                    .@"packed" => {
+                    .@"bitpack" => {
                         try fields.ensureTotalCapacityPrecise(gpa, 1);
                         fields.appendAssumeCapacity(try o.builder.debugMemberType(
                             try o.builder.metadataString("bits"),
                             null, // file
                             ty_fwd_ref,
                             0, // line
-                            try o.getDebugType(pt, .fromInterned(struct_type.packed_backing_int_type)),
+                            try o.getDebugType(pt, .fromInterned(struct_type.bitpack_backing_int_type)),
                             ty.abiSize(zcu) * 8,
                             ty.abiAlignment(zcu).toByteUnits().? * 8,
                             0, // offset
@@ -1695,13 +1704,13 @@ pub const Object = struct {
 
                 const enum_tag_ty: Type = .fromInterned(union_type.enum_tag_type);
 
-                if (union_type.layout == .@"packed") {
+                if (union_type.layout == .@"bitpack") {
                     const bitpack_field = try o.builder.debugMemberType(
                         try o.builder.metadataString("bits"),
                         null, // file
                         ty_fwd_ref,
                         0, // line
-                        try o.getDebugType(pt, .fromInterned(union_type.packed_backing_int_type)),
+                        try o.getDebugType(pt, .fromInterned(union_type.bitpack_backing_int_type)),
                         ty.abiSize(zcu) * 8,
                         ty.abiAlignment(zcu).toByteUnits().? * 8,
                         0, // offset
@@ -2033,29 +2042,12 @@ pub const Object = struct {
             } }, &o.builder);
         }
 
-        if (target.abi.float() == .soft) {
-            // `use-soft-float` means "use software routines for floating point computations". In
-            // other words, it configures how LLVM lowers basic float instructions like `fcmp`,
-            // `fadd`, etc. The float calling convention is configured on `TargetMachine` and is
-            // mostly an orthogonal concept, although obviously we do need hardware float operations
-            // to actually be able to pass float values in float registers.
-            //
-            // Ideally, we would support something akin to the `-mfloat-abi=softfp` option that GCC
-            // and Clang support for Arm32 and CSKY. We don't currently expose such an option in
-            // Zig, and using CPU features as the source of truth for this makes for a miserable
-            // user experience since people expect e.g. `arm-linux-gnueabi` to mean full soft float
-            // unless the compiler has explicitly been told otherwise. (And note that our baseline
-            // CPU models almost all include FPU features!)
-            //
-            // Revisit this at some point.
+        // ARM and CSKY support `softfp` mode, so don't emit `use-soft-float` for them.
+        if (target.abi.float() == .soft and !(target.cpu.arch.isArm() or target.cpu.arch == .csky)) {
             try attributes.addFnAttr(.{ .string = .{
                 .kind = try o.builder.string("use-soft-float"),
                 .value = try o.builder.string("true"),
             } }, &o.builder);
-
-            // This prevents LLVM from using FPU/SIMD code for things like `memcpy`. As for the
-            // above, this should be revisited if `softfp` support is added.
-            try attributes.addFnAttr(.noimplicitfloat, &o.builder);
         }
 
         // The frontend should eventually offer options to control these.
@@ -2451,11 +2443,11 @@ pub const Object = struct {
             var struct_align: Builder.Alignment = .fromByteUnits(1);
             for (fields) |field| {
                 const field_align = field.alignment(.abi, &o.builder);
-                if (!field_align.check(offset)) break :kind .@"packed";
+                if (!field_align.check(offset)) break :kind .@"bitpack";
                 struct_align = struct_align.max(field_align);
                 offset += field.allocSize(&o.builder).fixed;
             }
-            break :kind if (struct_align.check(offset)) .normal else .@"packed";
+            break :kind if (struct_align.check(offset)) .normal else .@"bitpack";
         };
         return o.builder.structType(kind, fields);
     }
@@ -2691,8 +2683,8 @@ pub const Object = struct {
                 .struct_type => {
                     const struct_type = ip.loadStructType(t.toIntern());
 
-                    if (struct_type.layout == .@"packed") {
-                        return o.lowerType(.fromInterned(struct_type.packed_backing_int_type), repr);
+                    if (struct_type.layout == .@"bitpack") {
+                        return o.lowerType(.fromInterned(struct_type.bitpack_backing_int_type), repr);
                     }
 
                     if (o.type_map.get(t.toIntern())) |value| return value;
@@ -2800,8 +2792,8 @@ pub const Object = struct {
                 .union_type => {
                     const union_obj = ip.loadUnionType(t.toIntern());
 
-                    if (union_obj.layout == .@"packed") {
-                        return o.lowerType(.fromInterned(union_obj.packed_backing_int_type), repr);
+                    if (union_obj.layout == .@"bitpack") {
+                        return o.lowerType(.fromInterned(union_obj.bitpack_backing_int_type), repr);
                     }
 
                     const layout = Type.getUnionLayout(union_obj, zcu);
@@ -2825,7 +2817,7 @@ pub const Object = struct {
                         if (padding_len == 0) {
                             break :ty aligned_field_llvm_ty;
                         }
-                        break :ty try o.builder.structType(.@"packed", &.{
+                        break :ty try o.builder.structType(.@"bitpack", &.{
                             aligned_field_llvm_ty,
                             try o.builder.arrayType(padding_len, .i8),
                         });
@@ -2893,7 +2885,7 @@ pub const Object = struct {
                 .opt,
                 .aggregate,
                 .un,
-                .bitpack,
+                .@"bitpack",
                 // memoization, not types
                 .memoized_call,
                 => unreachable,
@@ -3221,7 +3213,7 @@ pub const Object = struct {
                     vals[0..llvm_ty_fields.len],
                 );
             },
-            .bitpack => |bitpack| return o.lowerValue(bitpack.backing_int_val, repr),
+            .@"bitpack" => |@"bitpack"| return o.lowerValue(@"bitpack".backing_int_val, repr),
             .aggregate => |aggregate| switch (ip.indexToKey(ty.toIntern())) {
                 .array_type => |array_type| switch (aggregate.storage) {
                     .bytes => |bytes| try o.builder.stringConst(try o.builder.string(
@@ -3285,7 +3277,7 @@ pub const Object = struct {
                         }
 
                         return if (need_unnamed) try o.builder.structConst(
-                            try o.builder.structType(.@"packed", fields),
+                            try o.builder.structType(.@"bitpack", fields),
                             vals,
                         ) else try o.builder.arrayConst(array_ty, vals);
                     },
@@ -3401,7 +3393,7 @@ pub const Object = struct {
                 .struct_type => {
                     const struct_type = ip.loadStructType(ty.toIntern());
                     const struct_ty = try o.lowerType(ty, repr);
-                    assert(struct_type.layout != .@"packed");
+                    assert(struct_type.layout != .@"bitpack");
                     const llvm_len = struct_ty.aggregateLen(&o.builder);
 
                     const ExpectedContents = extern struct {
@@ -3481,7 +3473,7 @@ pub const Object = struct {
 
                 const union_obj = zcu.typeToUnion(ty).?;
                 const container_layout = union_obj.layout;
-                assert(container_layout != .@"packed");
+                assert(container_layout != .@"bitpack");
 
                 var need_unnamed = false;
                 const payload = if (un.tag != .none) p: {
@@ -3510,7 +3502,7 @@ pub const Object = struct {
                     if (padding_len == 0) break :p payload;
                     const padding_ty = try o.builder.arrayType(padding_len, .i8);
                     break :p try o.builder.structConst(
-                        try o.builder.structType(.@"packed", &.{ payload_ty, padding_ty }),
+                        try o.builder.structType(.@"bitpack", &.{ payload_ty, padding_ty }),
                         &.{ payload, try o.builder.undefConst(padding_ty) },
                     );
                 } else p: {
@@ -3585,7 +3577,7 @@ pub const Object = struct {
         });
         const llvm_field_types = llvm_field_types_buf[0..f80_layout.llvm_fields_len];
         const f80_llvm_ty = try o.builder.structType(.normal, llvm_field_types);
-        const f80_repr: packed struct { mantissa: u64, exponent: u16 } = @bitCast(val);
+        const f80_repr: bitpack struct { mantissa: u64, exponent: u16 } = @bitCast(val);
         var llvm_field_vals_buf: [5]Builder.Constant = undefined;
         const llvm_field_vals = llvm_field_vals_buf[0..f80_layout.llvm_fields_len];
         for (
@@ -3614,7 +3606,7 @@ pub const Object = struct {
         });
         const llvm_field_types = llvm_field_types_buf[0..f128_layout.llvm_fields_len];
         const f128_llvm_ty = try o.builder.structType(.normal, llvm_field_types);
-        const f128_repr: packed struct { lo: u64, hi: u64 } = @bitCast(val);
+        const f128_repr: bitpack struct { lo: u64, hi: u64 } = @bitCast(val);
         var llvm_field_vals_buf: [5]Builder.Constant = undefined;
         const llvm_field_vals = llvm_field_vals_buf[0..f128_layout.llvm_fields_len];
         for (
@@ -3714,7 +3706,7 @@ pub const Object = struct {
                     },
                     .@"struct", .@"union" => switch (agg_ty.containerLayout(zcu)) {
                         .auto => agg_ty.structFieldOffset(@intCast(field.index), zcu),
-                        .@"extern", .@"packed" => unreachable,
+                        .@"extern", .@"bitpack" => unreachable,
                     },
                     else => unreachable,
                 };

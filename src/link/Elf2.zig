@@ -920,7 +920,7 @@ const Section = struct {
                         .addend = @intCast(old_free_len + 1), // list length
                     };
                     if (elf.targetEndian() != std.lang.Endian.native) {
-                        std.mem.byteSwapAllFields(class.ElfN().Rela, &relas[@backingInt(index)]);
+                        std.mem.byteSwap(class.ElfN().Rela, &relas[@backingInt(index)]);
                     }
                 },
             }
@@ -979,7 +979,7 @@ const Section = struct {
                         .addend = @intCast(opts.addend),
                     };
                     if (elf.targetEndian() != std.lang.Endian.native) {
-                        std.mem.byteSwapAllFields(class.ElfN().Rela, &relas[@backingInt(new_index)]);
+                        std.mem.byteSwap(class.ElfN().Rela, &relas[@backingInt(new_index)]);
                     }
                     return new_index;
                 },
@@ -1417,7 +1417,7 @@ const SymbolReloc = struct {
     target_symbol: Symbol.Id,
     /// A signed constant used to compute the relocated value. Precise meaning depends on `bits.@"type"`.
     addend: SymbolReloc.Addend,
-    bits: packed struct(u32) {
+    bits: bitpack struct(u32) {
         /// Specifies how to apply the relocation.
         ///
         /// When emitting a relocatable, this field is `undefined`.
@@ -1470,10 +1470,10 @@ const SymbolReloc = struct {
         return shndx;
     }
 
-    const Addend = packed union(u64) {
+    const Addend = bitpack union(u64) {
         normal: i64,
         /// Only valid for `Type.special(.sparc_olo10)`.
-        sparc_olo10: packed struct {
+        sparc_olo10: bitpack struct {
             /// The first addend from `r_addend`.
             a: u10,
             /// The second addend from the upper `r_info` type bits.
@@ -1510,7 +1510,7 @@ const SymbolReloc = struct {
     /// relocations which write multiple sequences of bits or which need to do unusual arithmetic on
     /// a symbol value. The representation is simply a big enum containing all of these exceptional
     /// cases---see `Special`. This representation is in use when `Type.target == .special`.
-    const Type = packed struct(u18) {
+    const Type = bitpack struct(u18) {
         /// Helper function for constructing a "simple" relocation type. This mainly exists to
         /// improve readability in the relocation lowering logic in `addRelocAssumeCapacity`.
         fn simple(target: Target, action: Simple) SymbolReloc.Type {
@@ -1529,7 +1529,7 @@ const SymbolReloc = struct {
         /// If `target == .special`, the `special` field is used.
         ///
         /// Otherwise, the `.simple` field is used.
-        action: packed union {
+        action: bitpack union {
             simple: Simple,
             special: Special,
         },
@@ -1589,7 +1589,7 @@ const SymbolReloc = struct {
 
         /// For a "simple" relocation, after the initial value is computed according to `Target`, a
         /// `Simple` value communicates how to shift, truncate, and store that value into memory.
-        const Simple = packed struct(u13) {
+        const Simple = bitpack struct(u13) {
             /// The field being written to, represented as a sequence of bits in a backing integer
             /// of 8, 16, 32, or 64 bits.
             ///
@@ -1833,7 +1833,7 @@ const SymbolReloc = struct {
                                     return error.RelocationOverflow;
                                 }
                                 const truncated: i21 = @intCast(shifted_jump_offset);
-                                const parts: packed struct { lo16: u16, hi5: u5 } = @bitCast(truncated);
+                                const parts: bitpack struct { lo16: u16, hi5: u5 } = @bitCast(truncated);
                                 const inst: *align(1) link.loongarch.D5K16 = @ptrCast(dest_slice[0..4]);
                                 elf.targetStore(inst, .{
                                     .d5 = parts.hi5,
@@ -1847,7 +1847,7 @@ const SymbolReloc = struct {
                                     return error.RelocationOverflow;
                                 }
                                 const truncated: i26 = @intCast(shifted_jump_offset);
-                                const parts: packed struct { lo16: u16, hi10: u10 } = @bitCast(truncated);
+                                const parts: bitpack struct { lo16: u16, hi10: u10 } = @bitCast(truncated);
                                 const inst: *align(1) link.loongarch.D10K16 = @ptrCast(dest_slice[0..4]);
                                 elf.targetStore(inst, .{
                                     .d10 = parts.hi10,
@@ -1919,7 +1919,7 @@ const SymbolReloc = struct {
                         const addends = addend.sparc_olo10;
                         const lo10: i64 = @as(u10, @truncate(target_sym.value(elf) +% addends.a));
                         const simm13 = std.math.cast(i13, lo10 + addends.o) orelse return error.RelocationOverflow;
-                        const dest_ptr: *align(1) packed struct(u32) {
+                        const dest_ptr: *align(1) bitpack struct(u32) {
                             simm13: u13,
                             b13_31: u19,
                         } = @ptrCast(dest_slice);
@@ -1929,7 +1929,7 @@ const SymbolReloc = struct {
                         });
                     },
                     .sparc_hix22 => {
-                        const dest_ptr: *align(1) packed struct(u32) {
+                        const dest_ptr: *align(1) bitpack struct(u32) {
                             imm22: u22,
                             b22_31: u10,
                         } = @ptrCast(dest_slice);
@@ -1946,7 +1946,7 @@ const SymbolReloc = struct {
                                 break :tls_size elf.targetLoad(&phdr[tls_phndx].memsz);
                             },
                         };
-                        const dest_ptr: *align(1) packed struct(u32) {
+                        const dest_ptr: *align(1) bitpack struct(u32) {
                             imm22: u22,
                             b22_31: u10,
                         } = @ptrCast(dest_slice);
@@ -1968,8 +1968,8 @@ const SymbolReloc = struct {
                                     return error.RelocationOverflow;
                                 }
                                 const truncated: i10 = @intCast(shifted_jump_offset);
-                                const parts: packed struct { lo8: u8, hi2: u2 } = @bitCast(truncated);
-                                const inst: *align(1) packed struct(u32) {
+                                const parts: bitpack struct { lo8: u8, hi2: u2 } = @bitCast(truncated);
+                                const inst: *align(1) bitpack struct(u32) {
                                     b0_4: u5,
                                     disp10: u8,
                                     b13_18: u6,
@@ -1989,8 +1989,8 @@ const SymbolReloc = struct {
                                     return error.RelocationOverflow;
                                 }
                                 const truncated: i16 = @intCast(shifted_jump_offset);
-                                const parts: packed struct { lo14: u14, hi2: u2 } = @bitCast(truncated);
-                                const inst: *align(1) packed struct(u32) {
+                                const parts: bitpack struct { lo14: u14, hi2: u2 } = @bitCast(truncated);
+                                const inst: *align(1) bitpack struct(u32) {
                                     disp14: u14,
                                     b14_19: u6,
                                     d2: u2,
@@ -2009,7 +2009,7 @@ const SymbolReloc = struct {
 
                     .sparc_got_op_lox10 => {
                         const got_offset = elf.got.getIndex(.{ .symbol = target_sym }).? * elf.targetPtrSize();
-                        const dest_ptr: *align(1) packed struct(u32) {
+                        const dest_ptr: *align(1) bitpack struct(u32) {
                             imm13: u13,
                             b13_31: u19,
                         } = @ptrCast(dest_slice);
@@ -2020,7 +2020,7 @@ const SymbolReloc = struct {
                     },
                     .sparc_got_op_hix22 => {
                         const got_offset = elf.got.getIndex(.{ .symbol = target_sym }).? * elf.targetPtrSize();
-                        const dest_ptr: *align(1) packed struct(u32) {
+                        const dest_ptr: *align(1) bitpack struct(u32) {
                             imm22: u22,
                             b22_31: u10,
                         } = @ptrCast(dest_slice);
@@ -2983,7 +2983,7 @@ fn ensureDynsymHashCapacity(elf: *Elf, max_dynsym_count: u32) Error!void {
 
             header.* = .{ .nbucket = new_nbucket, .nchain = cur_dynsym_count };
             if (elf.targetEndian() != std.lang.Endian.native) {
-                std.mem.byteSwapAllFields(info.Header(), header);
+                std.mem.byteSwap(info.Header(), header);
             }
             const buckets: []info.Int() = trailing[0..@intCast(elf.targetLoad(&header.nbucket))];
             const chains: []info.Int() = trailing[@intCast(elf.targetLoad(&header.nbucket))..][0..@intCast(elf.targetLoad(&header.nchain))];
@@ -3198,7 +3198,7 @@ fn addLocalSymbol(elf: *Elf, opts: AddLocalSymbolOptions) Error!Symbol.LocalInde
                 .shndx = opts.shndx.toSection().?,
             };
             if (elf.targetEndian() != std.lang.Endian.native) {
-                std.mem.byteSwapAllFields(class.ElfN().Sym, target_sym);
+                std.mem.byteSwap(class.ElfN().Sym, target_sym);
             }
 
             return @fromBackingInt(@backingInt(target_index));
@@ -3415,7 +3415,7 @@ fn addGlobalSymbol(elf: *Elf, opts: Symbol.Global.AddOptions) (error{
                 .shndx = std.elf.SHN_UNDEF,
             };
             if (elf.targetEndian() != std.lang.Endian.native) {
-                std.mem.byteSwapAllFields(Sym, sym);
+                std.mem.byteSwap(Sym, sym);
             }
         },
     }
@@ -4313,7 +4313,7 @@ const Symbol = struct {
     first_target_reloc: SymbolReloc.Index,
 
     const Global = struct {
-        status: packed struct(u8) {
+        status: bitpack struct(u8) {
             /// We cannot reliably recover this information from the symbol table, because symbols
             /// with visibility `STV_HIDDEN` are "demoted" to `STB_LOCAL` binding, yet we must still
             /// consider them strong or weak for the purposes of the link.
@@ -4651,7 +4651,7 @@ const Symbol = struct {
     };
 
     /// Opaque, stable identifier for a symbol. Does not necessarily equal the index into the symtab.
-    const Id = packed struct(u32) {
+    const Id = bitpack struct(u32) {
         kind: enum(u1) { local, global },
         raw: u31,
 
@@ -5767,7 +5767,7 @@ fn initHeaders(
             .ar_size = undefined, // populated by `flushResized` for the `.elf` node
             .ar_fmag = std.elf.ARFMAG.*,
         };
-        const zcu_member_name = try std.fmt.allocPrint(gpa, "{s}_zcu.o", .{comp.root_name});
+        const zcu_member_name = try gpa.print("{s}_zcu.o", .{comp.root_name});
         defer gpa.free(zcu_member_name);
         // After this call returns, `elf_ar_hdr` is invalidated.
         try elf.populateArchiveMemberName(elf_ar_hdr, zcu_member_name);
@@ -5888,10 +5888,10 @@ fn initHeaders(
             ehdr.shoff = 0;
             ehdr.flags = switch (machine) {
                 .LOONGARCH => .{ .loongarch = .{
-                    .base_abi_modifier = switch (comp.getTarget().abi) {
-                        .gnusf, .muslsf => .s,
-                        .gnuf32, .muslf32 => .f,
-                        else => .d,
+                    .base_abi_modifier = switch (comp.getTarget().abi.float()) {
+                        .soft => .s,
+                        .hard32 => .f,
+                        .hard64 => .d,
                     },
                     .abi_extension = .base,
                     .abi_version = 1,
@@ -5915,7 +5915,7 @@ fn initHeaders(
             ehdr.shentsize = @sizeOf(ElfN.Shdr);
             ehdr.shnum = 1; // Only the SHN_UNDEF shdr initially---will be incremented by `addSection`
             ehdr.shstrndx = std.elf.SHN_UNDEF;
-            if (elf.targetEndian() != std.lang.Endian.native) std.mem.byteSwapAllFields(ElfN.Ehdr, ehdr);
+            if (elf.targetEndian() != std.lang.Endian.native) std.mem.byteSwap(ElfN.Ehdr, ehdr);
         },
     }
 
@@ -6091,7 +6091,7 @@ fn initHeaders(
                 .addralign = 0,
                 .entsize = 0,
             };
-            if (target_endian != std.lang.Endian.native) std.mem.byteSwapAllFields(ElfN.Shdr, sh_undef);
+            if (target_endian != std.lang.Endian.native) std.mem.byteSwap(ElfN.Shdr, sh_undef);
 
             elf.symtab.addOneAssumeCapacity().* = .{
                 .node = .none,
@@ -6115,7 +6115,7 @@ fn initHeaders(
                 .other = .{ .visibility = .DEFAULT },
                 .shndx = std.elf.SHN_UNDEF,
             };
-            if (target_endian != std.lang.Endian.native) std.mem.byteSwapAllFields(ElfN.Sym, symtab_null);
+            if (target_endian != std.lang.Endian.native) std.mem.byteSwap(ElfN.Sym, symtab_null);
 
             const ehdr = @field(elf.ehdrPtr(), @tagName(ct_class));
             ehdr.shstrndx = ehdr.shnum;
@@ -6305,7 +6305,7 @@ fn initHeaders(
                         .other = .{ .visibility = .DEFAULT },
                         .shndx = std.elf.SHN_UNDEF,
                     };
-                    if (elf.targetEndian() != std.lang.Endian.native) std.mem.byteSwapAllFields(
+                    if (elf.targetEndian() != std.lang.Endian.native) std.mem.byteSwap(
                         Sym,
                         dynsym_null,
                     );
@@ -6389,7 +6389,7 @@ fn initHeaders(
                     },
                 };
                 if (elf.targetEndian() != std.lang.Endian.native) {
-                    std.mem.byteSwapAllFields(VerdefEntry, entry_ptr);
+                    std.mem.byteSwap(VerdefEntry, entry_ptr);
                 }
             }
 
@@ -6426,7 +6426,7 @@ fn initHeaders(
                     const header: *info.Header() = @ptrCast(hash_slice[0..@sizeOf(info.Header())]);
                     header.* = .{ .nbucket = 8, .nchain = 1 };
                     if (elf.targetEndian() != std.lang.Endian.native) {
-                        std.mem.byteSwapAllFields(info.Header(), header);
+                        std.mem.byteSwap(info.Header(), header);
                     }
                     // The initial bucket and chain values are all 0.
                     @memset(hash_slice[@sizeOf(info.Header())..], 0);
@@ -9465,7 +9465,7 @@ fn prelinkInner(elf: *Elf) Error!void {
             // Self-hosted codegen is logically emitting a relocatable which is then immediately
             // being linked into the output file, so add that fictional Zig object file input.
             try elf.inputs.ensureUnusedCapacity(gpa, 1);
-            const zcu_name = try std.fmt.allocPrint(gpa, "{s}_zcu", .{comp.root_name});
+            const zcu_name = try gpa.print("{s}_zcu", .{comp.root_name});
             defer gpa.free(zcu_name);
             const zcu_file_symbol = try elf.addLocalSymbol(.{
                 .node = .none,
@@ -9855,7 +9855,7 @@ fn flushDynamic(elf: *Elf) void {
 
             assert(dynamic_index == dynamic_entries.len);
             if (elf.targetEndian() != std.lang.Endian.native) for (dynamic_entries) |*dynamic_entry|
-                std.mem.byteSwapAllFields(@TypeOf(dynamic_entry.*), dynamic_entry);
+                std.mem.byteSwap(@TypeOf(dynamic_entry.*), dynamic_entry);
         },
     }
 }
@@ -9970,7 +9970,7 @@ fn addSection(elf: *Elf, segment_ni: MappedFile.Node.Index, opts: struct {
                 .addralign = @intCast(opts.addralign.toByteUnits()),
                 .entsize = opts.entsize,
             };
-            if (elf.targetEndian() != std.lang.Endian.native) std.mem.byteSwapAllFields(class.ElfN().Shdr, shdr);
+            if (elf.targetEndian() != std.lang.Endian.native) std.mem.byteSwap(class.ElfN().Shdr, shdr);
         },
     }
     return shndx;
@@ -9990,7 +9990,7 @@ fn ensureUnusedRelocCapacity(elf: *Elf, node: MappedFile.Node.Index, len: usize)
                 var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, gpa);
                 const allocator = bfa.allocator();
 
-                const rela_name = try std.fmt.allocPrint(allocator, ".rela{s}", .{shndx.name(elf).slice(elf)});
+                const rela_name = try allocator.print(".rela{s}", .{shndx.name(elf).slice(elf)});
                 defer allocator.free(rela_name);
 
                 assert(elf.section_by_name.count() == elf.shdrs.items.len);
@@ -13355,10 +13355,10 @@ fn ensurePltEntry(elf: *Elf, gsi: Symbol.Global.Index) Error!bool {
                 inline else => |shdr| {
                     assert(elf.targetLoad(&shdr.size) == got_plt_offset);
                     elf.targetStore(&shdr.size, @intCast(got_plt_offset + 32));
-                    const Inst = packed union(u32) {
+                    const Inst = bitpack union(u32) {
                         raw: u32,
-                        imm22: packed struct { imm: u22, op: u10 },
-                        disp19: packed struct { disp: u19, op: u13 },
+                        imm22: bitpack struct { imm: u22, op: u10 },
+                        disp19: bitpack struct { disp: u19, op: u13 },
                     };
                     const plt_slice: []Inst = @ptrCast(@alignCast(plt_ni.slice(&elf.mf)[@intCast(got_plt_offset)..][0..32]));
                     @memcpy(plt_slice, &[8]Inst{
@@ -13867,7 +13867,7 @@ fn verdefId(elf: *Elf, version: String(.dynstr)) Error!u15 {
         },
     };
     if (elf.targetEndian() != std.lang.Endian.native) {
-        std.mem.byteSwapAllFields(VerdefEntry, entry_ptr);
+        std.mem.byteSwap(VerdefEntry, entry_ptr);
     }
 
     return version_id;
@@ -13913,7 +13913,7 @@ const VerneedAdapter = struct {
     }
     pub fn hash(ctx: VerneedAdapter, key: Key) u32 {
         _ = ctx;
-        const packed_key: packed struct(u65) {
+        const packed_key: bitpack struct(u65) {
             file: String(.dynstr),
             have_version: bool,
             version: String(.dynstr),
@@ -13964,7 +13964,7 @@ fn verneedId(elf: *Elf, file: String(.dynstr), version: String(.dynstr)) Error!u
             .next = 0,
         };
         if (elf.targetEndian() != std.lang.Endian.native) {
-            std.mem.byteSwapAllFields(std.elf.Verneed, new_verneed);
+            std.mem.byteSwap(std.elf.Verneed, new_verneed);
         }
         file_gop.key_ptr.* = .{
             .kind = .verneed,
@@ -14027,7 +14027,7 @@ fn verneedId(elf: *Elf, file: String(.dynstr), version: String(.dynstr)) Error!u
         .next = 0,
     };
     if (elf.targetEndian() != std.lang.Endian.native) {
-        std.mem.byteSwapAllFields(std.elf.Vernaux, new_vernaux);
+        std.mem.byteSwap(std.elf.Vernaux, new_vernaux);
     }
 
     return version_id;

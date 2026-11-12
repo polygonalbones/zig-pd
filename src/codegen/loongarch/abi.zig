@@ -49,10 +49,10 @@ const Classifier = struct {
                 .loongarch32 => 32,
                 .loongarch64 => 64,
             },
-            .frlen = switch (target.abi) {
-                .gnusf, .muslsf => 0,
-                .gnuf32, .muslf32 => 32,
-                else => 64,
+            .frlen = switch (target.abi.float()) {
+                .soft => 0,
+                .hard32 => 32,
+                .hard64 => 64,
             },
         };
     }
@@ -115,12 +115,12 @@ const Classifier = struct {
                     }
                     if (class != .address) return class;
                 },
-                .@"packed" => return c.classifyType(ty.backingIntType(c.zcu)),
+                .@"bitpack" => return c.classifyType(ty.backingIntType(c.zcu)),
             },
             .@"union" => switch (ty.containerLayout(c.zcu)) {
                 .auto => unreachable,
                 .@"extern" => {},
-                .@"packed" => return c.classifyType(ty.backingIntType(c.zcu)),
+                .@"bitpack" => return c.classifyType(ty.backingIntType(c.zcu)),
             },
             .vector => {},
         }

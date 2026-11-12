@@ -2400,8 +2400,8 @@ fn airAggFieldVal(self: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.
     if (!isByRef(struct_ty, zcu)) {
         // All auto/extern struct/union types are by-ref, unless they have no runtime bits, in which
         // case we shouldn't be seeing this instruction to begin with. Therefore we must be dealing
-        // with a `packed struct` or `packed union`.
-        assert(struct_ty.containerLayout(zcu) == .@"packed");
+        // with a `bitpack struct` or `bitpack union`.
+        assert(struct_ty.containerLayout(zcu) == .@"bitpack");
         assert(!isByRef(field_ty, zcu));
         const field_int_val: Builder.Value = switch (struct_ty.zigTypeTag(zcu)) {
             .@"struct" => field_int_val: {
@@ -2859,7 +2859,25 @@ fn airAssembly(self: *FuncGen, inst: Air.Inst.Index) TodoError!Builder.Value {
             try llvm_constraints.appendSlice(gpa, "~{dirflag},~{fpsr},~{flags},");
             total_i += 3;
         },
-        .mips, .mipsel, .mips64, .mips64el => {
+        .mips,
+        .mipsel,
+        .mipsf32,
+        .mipsf32el,
+        .mipsf64,
+        .mipsf64el,
+        .mipsf64n8,
+        .mipsf64n8el,
+        .mipsn8,
+        .mipsn8el,
+        .mipsr6,
+        .mipsr6el,
+        .mips64,
+        .mips64el,
+        .mips64n8,
+        .mips64n8el,
+        .mips64r6,
+        .mips64r6el,
+        => {
             try llvm_constraints.appendSlice(gpa, "~{$1},");
             total_i += 1;
         },
@@ -6458,12 +6476,12 @@ fn airAggregateInit(fg: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.
             return vector;
         },
         .@"struct" => switch (result_ty.containerLayout(zcu)) {
-            .@"packed" => {
+            .@"bitpack" => {
                 const struct_type = ip.loadStructType(result_ty.toIntern());
-                const backing_int_ty: Type = .fromInterned(struct_type.packed_backing_int_type);
+                const backing_int_ty: Type = .fromInterned(struct_type.bitpack_backing_int_type);
                 const big_bits = backing_int_ty.bitSize(zcu);
                 const int_ty = try o.builder.intType(@intCast(big_bits));
-                comptime assert(Type.packed_struct_layout_version == 2);
+                comptime assert(Type.bitpack_struct_layout_version == 2);
                 var running_int = try o.builder.intValue(int_ty, 0);
                 var running_bits: u16 = 0;
                 for (elements, struct_type.field_types.get(ip)) |elem, field_ty| {
@@ -6543,7 +6561,7 @@ fn airUnionInit(self: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Va
     const union_ty = self.typeOfIndex(inst);
     const union_obj = zcu.typeToUnion(union_ty).?;
 
-    assert(union_obj.layout != .@"packed");
+    assert(union_obj.layout != .@"bitpack");
 
     const layout = Type.getUnionLayout(union_obj, zcu);
 
@@ -6737,7 +6755,7 @@ fn fieldPtr(
 ) Allocator.Error!Builder.Value {
     const zcu = self.object.zcu;
     const aggregate_ty = aggregate_ptr_ty.childType(zcu);
-    if (aggregate_ty.containerLayout(zcu) == .@"packed") {
+    if (aggregate_ty.containerLayout(zcu) == .@"bitpack") {
         // A pointer to a bitpack field is equivalent to a pointer to the whole bitpack; the
         // bit offset is represented in the pointer *type*.
         return aggregate_ptr;
@@ -6810,9 +6828,9 @@ fn load(
         // Therefore, we handle these memory accesses specially: in this case we will actually load
         // the next-largest "natural" integer type and then truncate to `load_ty`.
         const loaded = try fg.wip.load(access_kind, llvm_access_ty, ptr, llvm_ptr_align, "");
-        // For packed structs, current Zig semantics don't really allow us to make the padding bits
+        // For bitpack structs, current Zig semantics don't really allow us to make the padding bits
         // well-defined. This should be solved once https://github.com/ziglang/zig/issues/24061 is
-        // implemented, but until then, do a normal trunc for packed types.
+        // implemented, but until then, do a normal trunc for bitpack types.
         return fg.wip.cast(switch (load_ty.zigTypeTag(zcu)) {
             .@"struct", .@"union" => .trunc,
             else => switch (signedness) {
@@ -6948,7 +6966,19 @@ fn valgrindClientRequest(
             ,
             .constraints = "={x3},{x4},{x3},~{cc},~{memory}",
         },
-        .mips, .mipsel => .{
+        .mips,
+        .mipsel,
+        .mipsf32,
+        .mipsf32el,
+        .mipsf64,
+        .mipsf64el,
+        .mipsf64n8,
+        .mipsf64n8el,
+        .mipsn8,
+        .mipsn8el,
+        .mipsr6,
+        .mipsr6el,
+        => .{
             .template =
             \\ srl $$0,  $$0,  13
             \\ srl $$0,  $$0,  29
@@ -6958,7 +6988,13 @@ fn valgrindClientRequest(
             ,
             .constraints = "={$11},{$12},{$11},~{memory},~{$1}",
         },
-        .mips64, .mips64el => .{
+        .mips64,
+        .mips64el,
+        .mips64n8,
+        .mips64n8el,
+        .mips64r6,
+        .mips64r6el,
+        => .{
             .template =
             \\ dsll $$0,  $$0,  3    ; dsll $$0, $$0, 13
             \\ dsll $$0,  $$0,  29   ; dsll $$0, $$0, 19
@@ -7512,7 +7548,7 @@ const ParamTypeIterator = struct {
 
                 const reg_ty = it.types_buffer[0];
                 const llvm_ty = try o.lowerType(ty, .as_value);
-                break :single if (reg_ty == llvm_ty or (reg_ty == .i64 and llvm_ty.isPointer(&o.builder)))
+                break :single if (reg_ty == llvm_ty or llvm_ty.isPointer(&o.builder))
                     .byval
                 else
                     .multiple_llvm_types;
@@ -7834,7 +7870,7 @@ fn fnReturnStrat_x86_64_sysv(o: *Object, ret_ty: Type) Allocator.Error!FnReturnS
     if (!isByRef(ret_ty, zcu)) {
         const llvm_ty = try o.lowerType(ret_ty, .as_value);
         if (types_buffer[0] == llvm_ty) return .by_val;
-        if (types_buffer[0] == .i64 and llvm_ty.isPointer(&o.builder)) return .by_val;
+        if (llvm_ty.isPointer(&o.builder)) return .by_val;
         if (types_buffer[0] == .double and llvm_ty.isVector(&o.builder) and
             llvm_ty.vectorLen(&o.builder) == 1 and
             llvm_ty.scalarType(&o.builder) == .double) return .by_val;
@@ -7899,8 +7935,22 @@ pub fn ccAbiPromoteInt(cc: std.lang.CallingConvention, zcu: *Zcu, ty: Type) ?std
 
         .mips,
         .mipsel,
+        .mipsf32,
+        .mipsf32el,
+        .mipsf64,
+        .mipsf64el,
+        .mipsf64n8,
+        .mipsf64n8el,
+        .mipsn8,
+        .mipsn8el,
+        .mipsr6,
+        .mipsr6el,
         .mips64,
         .mips64el,
+        .mips64n8,
+        .mips64n8el,
+        .mips64r6,
+        .mips64r6el,
         => switch (int_info.bits) {
             1, 8, 16, 64 => int_info.signedness,
             32 => .signed,
@@ -7939,8 +7989,8 @@ fn isScalar(zcu: *Zcu, ty: Type) bool {
         .vector,
         => true,
 
-        .@"struct" => ty.containerLayout(zcu) == .@"packed",
-        .@"union" => ty.containerLayout(zcu) == .@"packed",
+        .@"struct" => ty.containerLayout(zcu) == .@"bitpack",
+        .@"union" => ty.containerLayout(zcu) == .@"bitpack",
         else => false,
     };
 }
@@ -7992,11 +8042,11 @@ pub fn isByRef(ty: Type, zcu: *const Zcu) bool {
         .optional => !ty.optionalReprIsPayload(zcu) and ty.optionalChild(zcu).hasRuntimeBits(zcu),
 
         .@"struct" => switch (ty.containerLayout(zcu)) {
-            .@"packed" => false,
+            .@"bitpack" => false,
             .auto, .@"extern" => ty.hasRuntimeBits(zcu),
         },
         .@"union" => switch (ty.containerLayout(zcu)) {
-            .@"packed" => false,
+            .@"bitpack" => false,
             else => ty.hasRuntimeBits(zcu),
         },
     };
@@ -8095,7 +8145,25 @@ fn appendConstraints(
     target: *const std.Target,
 ) error{OutOfMemory}!usize {
     switch (target.cpu.arch) {
-        .mips, .mipsel, .mips64, .mips64el => if (mips_clobber_overrides.get(zig_name)) |llvm_tag| {
+        .mips,
+        .mipsel,
+        .mipsf32,
+        .mipsf32el,
+        .mipsf64,
+        .mipsf64el,
+        .mipsf64n8,
+        .mipsf64n8el,
+        .mipsn8,
+        .mipsn8el,
+        .mipsr6,
+        .mipsr6el,
+        .mips64,
+        .mips64el,
+        .mips64n8,
+        .mips64n8el,
+        .mips64r6,
+        .mips64r6el,
+        => if (mips_clobber_overrides.get(zig_name)) |llvm_tag| {
             const llvm_name = @tagName(llvm_tag);
             try llvm_constraints.ensureUnusedCapacity(gpa, llvm_name.len + 4);
             llvm_constraints.appendSliceAssumeCapacity("~{");

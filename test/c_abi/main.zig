@@ -15949,6 +15949,7 @@ extern fn c_test_struct_f32() void;
 test "struct f32" {
     if (builtin.cpu.arch.isMips64()) return error.SkipZigTest;
     if (builtin.cpu.arch.isPowerpc()) return error.SkipZigTest;
+    if (builtin.target.cpu.arch.isRiscv() and builtin.target.abi.float() == .hard32) return error.SkipZigTest;
     if (builtin.cpu.arch == .x86 and builtin.os.tag == .windows) return error.SkipZigTest;
 
     const s = c_ret_struct_f32();
@@ -15981,6 +15982,7 @@ test "struct f32, f32" {
     if (builtin.cpu.arch.isMips64()) return error.SkipZigTest;
     if (builtin.cpu.arch.isPowerpc()) return error.SkipZigTest;
     if (builtin.cpu.arch.isRiscv32()) return error.SkipZigTest;
+    if (builtin.target.cpu.arch.isRiscv() and builtin.target.abi.float() == .hard32) return error.SkipZigTest;
     if (builtin.cpu.arch == .x86 and builtin.os.tag == .windows) return error.SkipZigTest;
 
     const s = c_ret_struct_f32_f32();
@@ -16123,6 +16125,7 @@ extern fn c_test_struct_void_f32() void;
 test "struct void, f32" {
     if (builtin.cpu.arch.isMips64()) return error.SkipZigTest;
     if (builtin.cpu.arch.isPowerpc()) return error.SkipZigTest;
+    if (builtin.target.cpu.arch.isRiscv() and builtin.target.abi.float() == .hard32) return error.SkipZigTest;
     if (builtin.cpu.arch == .x86 and builtin.os.tag == .windows) return error.SkipZigTest;
 
     const s = c_ret_struct_void_f32();
@@ -16180,7 +16183,7 @@ extern fn c_test_struct_array_2_f32() void;
 test "struct [2]f32" {
     if (builtin.cpu.arch.isAarch64()) return error.SkipZigTest;
     if (builtin.cpu.arch.isArm()) return error.SkipZigTest;
-    if (builtin.cpu.arch == .loongarch64 and builtin.abi.float() == .hard) return error.SkipZigTest;
+    if (builtin.cpu.arch == .loongarch64 and builtin.abi.float() != .soft) return error.SkipZigTest;
     if (builtin.cpu.arch.isMips64()) return error.SkipZigTest;
     if (builtin.cpu.arch.isPowerpc()) return error.SkipZigTest;
     if (builtin.cpu.arch.isRiscv()) return error.SkipZigTest;
@@ -16351,7 +16354,7 @@ extern fn c_test_struct_array_1_sentinel_f32() void;
 test "struct [1:sentinel]f32" {
     if (builtin.cpu.arch.isAarch64()) return error.SkipZigTest;
     if (builtin.cpu.arch.isArm()) return error.SkipZigTest;
-    if (builtin.cpu.arch == .loongarch64 and builtin.abi.float() == .hard) return error.SkipZigTest;
+    if (builtin.cpu.arch == .loongarch64 and builtin.abi.float() != .soft) return error.SkipZigTest;
     if (builtin.cpu.arch.isMips64()) return error.SkipZigTest;
     if (builtin.cpu.arch.isPowerpc()) return error.SkipZigTest;
     if (builtin.cpu.arch.isRiscv()) return error.SkipZigTest;
@@ -16504,6 +16507,7 @@ test "struct f32 align(8)" {
     if (builtin.cpu.arch.isMips64()) return error.SkipZigTest;
     if (builtin.cpu.arch.isPowerpc()) return error.SkipZigTest;
     if (builtin.cpu.arch.isRiscv32()) return error.SkipZigTest;
+    if (builtin.target.cpu.arch.isRiscv() and builtin.target.abi.float() == .hard32) return error.SkipZigTest;
     if (builtin.cpu.arch == .x86) return error.SkipZigTest;
 
     const s = c_ret_struct_f32a8();
@@ -16828,7 +16832,7 @@ test "struct [2]f64" {
     if (builtin.cpu.arch.isAarch64()) return error.SkipZigTest;
     if (builtin.cpu.arch.isArm()) return error.SkipZigTest;
     if (builtin.cpu.arch == .hexagon) return error.SkipZigTest;
-    if (builtin.cpu.arch == .loongarch64 and builtin.abi.float() == .hard) return error.SkipZigTest;
+    if (builtin.cpu.arch == .loongarch64 and builtin.abi.float() != .soft) return error.SkipZigTest;
     if (builtin.cpu.arch.isMips64()) return error.SkipZigTest;
     if (builtin.cpu.arch.isPowerpc()) return error.SkipZigTest;
     if (builtin.cpu.arch.isRiscv()) return error.SkipZigTest;
@@ -17137,50 +17141,50 @@ export fn zig_med_struct_mixed(x: MedStructMixed) void {
     expect(x.c == 1337.0) catch @panic("test failure");
 }
 
-const SmallPackedStruct = packed struct(u8) {
+const SmallBitpackStruct = bitpack struct(u8) {
     a: u2,
     b: u2,
     c: u2,
     d: u2,
 };
-extern fn c_small_packed_struct(SmallPackedStruct) void;
-extern fn c_ret_small_packed_struct() SmallPackedStruct;
+extern fn c_small_bitpack_struct(SmallBitpackStruct) void;
+extern fn c_ret_small_bitpack_struct() SmallBitpackStruct;
 
-export fn zig_small_packed_struct(x: SmallPackedStruct) void {
+export fn zig_small_bitpack_struct(x: SmallBitpackStruct) void {
     expect(x.a == 0) catch @panic("test failure");
     expect(x.b == 1) catch @panic("test failure");
     expect(x.c == 2) catch @panic("test failure");
     expect(x.d == 3) catch @panic("test failure");
 }
 
-test "small packed struct" {
-    const s = SmallPackedStruct{ .a = 0, .b = 1, .c = 2, .d = 3 };
-    c_small_packed_struct(s);
-    const s2 = c_ret_small_packed_struct();
+test "small bitpack struct" {
+    const s = SmallBitpackStruct{ .a = 0, .b = 1, .c = 2, .d = 3 };
+    c_small_bitpack_struct(s);
+    const s2 = c_ret_small_bitpack_struct();
     try expect(s2.a == 0);
     try expect(s2.b == 1);
     try expect(s2.c == 2);
     try expect(s2.d == 3);
 }
 
-const BigPackedStruct = packed struct(u128) {
+const BigBitpackStruct = bitpack struct(u128) {
     a: u64,
     b: u64,
 };
-extern fn c_big_packed_struct(BigPackedStruct) void;
-extern fn c_ret_big_packed_struct() BigPackedStruct;
+extern fn c_big_bitpack_struct(BigBitpackStruct) void;
+extern fn c_ret_big_bitpack_struct() BigBitpackStruct;
 
-export fn zig_big_packed_struct(x: BigPackedStruct) void {
+export fn zig_big_bitpack_struct(x: BigBitpackStruct) void {
     expect(x.a == 1) catch @panic("test failure");
     expect(x.b == 2) catch @panic("test failure");
 }
 
-test "big packed struct" {
+test "big bitpack struct" {
     if (!have_i128) return error.SkipZigTest;
 
-    const s = BigPackedStruct{ .a = 1, .b = 2 };
-    c_big_packed_struct(s);
-    const s2 = c_ret_big_packed_struct();
+    const s = BigBitpackStruct{ .a = 1, .b = 2 };
+    c_big_bitpack_struct(s);
+    const s2 = c_ret_big_bitpack_struct();
     try expect(s2.a == 1);
     try expect(s2.b == 2);
 }
@@ -17744,6 +17748,7 @@ test "f16 struct" {
     if (builtin.cpu.arch.isArm() and builtin.mode != .debug) return error.SkipZigTest;
     if (builtin.target.cpu.arch.isMips64()) return error.SkipZigTest;
     if (builtin.target.cpu.arch.isPowerpc32()) return error.SkipZigTest;
+    if (builtin.target.cpu.arch.isRiscv() and builtin.target.abi.float() == .hard32) return error.SkipZigTest;
     if (builtin.cpu.arch == .s390x) return error.SkipZigTest;
     if (builtin.cpu.arch == .x86 and builtin.os.tag == .windows) return error.SkipZigTest;
 

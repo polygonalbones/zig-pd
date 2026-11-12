@@ -1397,7 +1397,7 @@ pub const CondBr = struct {
     then_body_len: u32,
     else_body_len: u32,
     branch_hints: BranchHints,
-    pub const BranchHints = packed struct(u32) {
+    pub const BranchHints = bitpack struct(u32) {
         true: std.lang.BranchHint = .none,
         false: std.lang.BranchHint = .none,
         then_cov: CoveragePoint = .none,
@@ -1472,7 +1472,7 @@ pub const VectorCmp = struct {
 
 /// Used by `Inst.Tag.shuffle_one`. Represents a mask element which either indexes into a
 /// runtime-known vector, or is a comptime-known value.
-pub const ShuffleOneMask = packed struct(u32) {
+pub const ShuffleOneMask = bitpack struct(u32) {
     index: u31,
     kind: enum(u1) { elem, value },
     pub fn elem(idx: u32) ShuffleOneMask {
@@ -1551,7 +1551,7 @@ pub const Asm = struct {
     clobbers: InternPool.Index,
     flags: Flags,
 
-    pub const Flags = packed struct(u32) {
+    pub const Flags = bitpack struct(u32) {
         outputs_len: u31,
         is_volatile: bool,
     };
@@ -2627,32 +2627,10 @@ pub const CompilerRtFunc = enum(u32) {
     /// always; some target triples have slightly different compiler-rt ABIs for one reason or
     /// another.
     pub fn name(f: CompilerRtFunc, target: *const std.Target) []const u8 {
-        const use_gnu_f16_abi = switch (target.cpu.arch) {
-            .wasm32,
-            .wasm64,
-            .riscv64,
-            .riscv64be,
-            .riscv32,
-            .riscv32be,
-            => false,
-            .x86, .x86c16, .x86_64 => true,
-            .arm, .armeb, .thumb, .thumbeb => switch (target.abi) {
-                .eabi, .eabihf => false,
-                else => true,
-            },
-            else => !target.os.tag.isDarwin(),
-        };
-        const use_aeabi = target.cpu.arch.isArm() and switch (target.abi) {
-            .eabi,
-            .eabihf,
-            .musleabi,
-            .musleabihf,
-            .gnueabi,
-            .gnueabihf,
-            .android,
-            .androideabi,
-            => true,
-            else => false,
+        const use_gnu_f16_abi = target.cpu.arch.isArm();
+        const use_aeabi = target.cpu.arch.isArm() and switch (target.os.tag) {
+            .windows, .uefi => false,
+            else => true,
         };
 
         // GNU didn't like the standard names specifically for conversions between f16
@@ -2721,32 +2699,10 @@ pub const CompilerRtFunc = enum(u32) {
     }
 
     pub fn @"callconv"(f: CompilerRtFunc, target: *const std.Target) std.lang.CallingConvention {
-        const use_gnu_f16_abi = switch (target.cpu.arch) {
-            .wasm32,
-            .wasm64,
-            .riscv64,
-            .riscv64be,
-            .riscv32,
-            .riscv32be,
-            => false,
-            .x86, .x86c16, .x86_64 => true,
-            .arm, .armeb, .thumb, .thumbeb => switch (target.abi) {
-                .eabi, .eabihf => false,
-                else => true,
-            },
-            else => !target.os.tag.isDarwin(),
-        };
-        const use_aeabi = target.cpu.arch.isArm() and switch (target.abi) {
-            .eabi,
-            .eabihf,
-            .musleabi,
-            .musleabihf,
-            .gnueabi,
-            .gnueabihf,
-            .android,
-            .androideabi,
-            => true,
-            else => false,
+        const use_gnu_f16_abi = target.cpu.arch.isArm();
+        const use_aeabi = target.cpu.arch.isArm() and switch (target.os.tag) {
+            .windows, .uefi => false,
+            else => true,
         };
 
         if (use_gnu_f16_abi) switch (f) {
