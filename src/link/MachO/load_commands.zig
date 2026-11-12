@@ -259,7 +259,7 @@ pub fn writeDylibIdLC(macho_file: *MachO, writer: *Writer) !void {
         .patch = 0,
     };
     const compat = macho_file.compatibility_version orelse std.SemanticVersion{
-        .major = 1,
+        .major = 0,
         .minor = 0,
         .patch = 0,
     };

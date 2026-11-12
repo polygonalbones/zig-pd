@@ -739,6 +739,7 @@ const compile_usage =
     \\  --stack [size]                 Override default stack size
     \\  --image-base [addr]            Set base address for executable image
     \\  -install_name=[value]          (Darwin) add dylib's install name
+    \\  -compatibility_version [ver]   (Darwin) set dylib's compatibility version
     \\  --entitlements [path]          (Darwin) add path to entitlements file for embedding in code signature
     \\  -pagezero_size [value]         (Darwin) size of the __PAGEZERO segment in hexadecimal notation
     \\  -headerpad [value]             (Darwin) set minimum space for future expansion of the load commands in hexadecimal notation
@@ -1274,6 +1275,11 @@ fn buildOutputType(
                         } });
                     } else if (mem.eql(u8, arg, "-install_name")) {
                         install_name = args_iter.nextOrFatal();
+                    } else if (mem.eql(u8, arg, "-compatibility_version")) {
+                        const next_arg = args_iter.nextOrFatal();
+                        compatibility_version = std.SemanticVersion.parse(next_arg) catch |err| {
+                            fatal("unable to parse -compatibility_version {q}: {t}", .{ next_arg, err });
+                        };
                     } else if (mem.cutPrefix(u8, arg, "--compress-debug-sections=")) |param| {
                         linker_compress_debug_sections = stringToEnum(std.zig.CompressDebugSections, param) orelse {
                             fatal("expected --compress-debug-sections=[none|zlib|zstd], found: {s}", .{param});

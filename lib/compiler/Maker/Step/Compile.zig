@@ -685,7 +685,7 @@ fn lowerZigArgs(
     };
 
     {
-        try zig_args.ensureUnusedCapacity(gpa, 7);
+        try zig_args.ensureUnusedCapacity(gpa, 9);
 
         zig_args.addManyAsArrayAssumeCapacity(2).* = .{ "--name", conf_comp.root_name.slice(conf) };
 
@@ -708,6 +708,9 @@ fn lowerZigArgs(
                     if (conf_comp.install_name.value) |s| s.slice(conf) else try arena.print("@rpath/{s}{s}{s}", .{
                         os_tag.libPrefix(abi), conf_comp.root_name.slice(conf), os_tag.dynamicLibSuffix(),
                     }),
+                };
+                if (conf_comp.compatibility_version.value) |version| zig_args.addManyAsArrayAssumeCapacity(2).* = .{
+                    "-compatibility_version", version.slice(conf),
                 };
             }
         }

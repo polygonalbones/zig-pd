@@ -198,6 +198,7 @@ pub fn write(b: *std.Build, wc: *Configuration.Wip, writer: *std.Io.Writer) !voi
                             .headerpad_size = c.headerpad_size != null,
                             .error_limit = c.error_limit != null,
                             .install_name = c.install_name != null,
+                            .compatibility_version = c.compatibility_version != null,
                             .entitlements = c.entitlements != null,
                             .expect_errors = if (c.expect_errors) |x| switch (x) {
                                 .contains => .contains,
@@ -231,6 +232,7 @@ pub fn write(b: *std.Build, wc: *Configuration.Wip, writer: *std.Io.Writer) !voi
                         .entitlements = .{ .value = try s.addOptionalLazyPath(c.entitlements) },
                         .version = .{ .value = try s.addOptionalSemVer(c.version) },
                         .install_name = .{ .value = try s.addOptionalString(c.install_name) },
+                        .compatibility_version = .{ .value = try s.addOptionalSemVer(c.compatibility_version) },
                         .initial_memory = .{ .value = c.initial_memory },
                         .max_memory = .{ .value = c.max_memory },
                         .global_base = .{ .value = c.global_base },

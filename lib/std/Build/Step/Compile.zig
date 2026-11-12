@@ -151,6 +151,9 @@ link_z_defs: bool = false,
 /// (Darwin) Install name for the dylib
 install_name: ?[]const u8 = null,
 
+/// (Darwin) Compatibility version for the dylib.
+compatibility_version: ?std.SemanticVersion = null,
+
 /// Must be passed in via `Options`.
 entitlements: ?LazyPath = null,
 

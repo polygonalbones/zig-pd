@@ -776,6 +776,7 @@ pub const Step = extern struct {
         version: Storage.FlagOptional(.flags3, .version, String), // semantic version string
         entry: Storage.EnumOptional(.flags3, .entry, .symbol_name, String),
         install_name: Storage.FlagOptional(.flags4, .install_name, String),
+        compatibility_version: Storage.FlagOptional(.flags4, .compatibility_version, String), // semantic version string
         initial_memory: Storage.FlagOptional(.flags3, .initial_memory, u64),
         max_memory: Storage.FlagOptional(.flags3, .max_memory, u64),
         global_base: Storage.FlagOptional(.flags3, .global_base, u64),
@@ -1069,6 +1070,7 @@ pub const Step = extern struct {
             headerpad_size: bool,
             error_limit: bool,
             install_name: bool,
+            compatibility_version: bool,
             entitlements: bool,
             expect_errors: ExpectErrors.Tag,
             linker_script: bool,
@@ -1085,7 +1087,7 @@ pub const Step = extern struct {
             incremental: DefaultingBool,
             function_sections: DefaultingBool,
             data_sections: DefaultingBool,
-            _: u3 = 0,
+            _: u2 = 0,
         };
 
         pub fn isDynamicLibrary(compile: *const Compile) bool {
