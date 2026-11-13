@@ -9688,8 +9688,14 @@ fn zirElemPtrLoad(sema: *Sema, block: *Block, inst: Zir.Inst.Index) CompileError
     const extra = sema.code.extraData(Zir.Inst.Bin, inst_data.payload_index).data;
     const array_ptr = sema.resolveInst(extra.lhs);
     const uncoerced_elem_index = sema.resolveInst(extra.rhs);
-    const elem_index = try sema.coerce(block, .usize, uncoerced_elem_index, elem_index_src);
-    const elem_ptr = try elemPtr(sema, block, src, array_ptr, elem_index, elem_index_src, false, true);
+    if (try sema.resolveDefinedValue(block, src, array_ptr)) |array_ptr_val| {
+        if (try sema.maybeDerefPtr(block, src, array_ptr_val)) |array_val| {
+            const array: Air.Inst.Ref = .fromValue(array_val);
+            const array_src = src;
+            return elemVal(sema, block, src, array, array_src, uncoerced_elem_index, elem_index_src, true);
+        }
+    }
+    const elem_ptr = try elemPtr(sema, block, src, array_ptr, uncoerced_elem_index, elem_index_src, false, true);
     return analyzeLoad(sema, block, src, elem_ptr, elem_index_src);
 }
 
@@ -9735,8 +9741,7 @@ fn zirElemPtrNode(sema: *Sema, block: *Block, inst: Zir.Inst.Index) CompileError
     const extra = sema.code.extraData(Zir.Inst.Bin, inst_data.payload_index).data;
     const array_ptr = sema.resolveInst(extra.lhs);
     const uncoerced_elem_index = sema.resolveInst(extra.rhs);
-    const elem_index = try sema.coerce(block, .usize, uncoerced_elem_index, elem_index_src);
-    return sema.elemPtr(block, src, array_ptr, elem_index, elem_index_src, false, true);
+    return sema.elemPtr(block, src, array_ptr, uncoerced_elem_index, elem_index_src, false, true);
 }
 
 fn zirArrayInitElemPtr(sema: *Sema, block: *Block, inst: Zir.Inst.Index) CompileError!Air.Inst.Ref {
@@ -9746,7 +9751,7 @@ fn zirArrayInitElemPtr(sema: *Sema, block: *Block, inst: Zir.Inst.Index) Compile
     const src = block.nodeOffset(inst_data.src_node);
     const extra = sema.code.extraData(Zir.Inst.ElemPtrImm, inst_data.payload_index).data;
     const array_ptr = sema.resolveInst(extra.ptr);
-    const elem_index = try pt.intRef(.usize, extra.index);
+    const elem_index_uncoerced = try pt.intRef(.usize, extra.index);
     const array_ty = sema.typeOf(array_ptr).childType(zcu);
     switch (array_ty.zigTypeTag(zcu)) {
         .array, .vector => {},
@@ -9754,7 +9759,7 @@ fn zirArrayInitElemPtr(sema: *Sema, block: *Block, inst: Zir.Inst.Index) Compile
             return sema.failWithArrayInitNotSupported(block, src, array_ty);
         },
     }
-    return sema.elemPtr(block, src, array_ptr, elem_index, src, true, true);
+    return sema.elemPtr(block, src, array_ptr, elem_index_uncoerced, src, true, true);
 }
 
 fn zirSliceStart(sema: *Sema, block: *Block, inst: Zir.Inst.Index) CompileError!Air.Inst.Ref {
@@ -27391,7 +27396,7 @@ fn elemPtr(
     block: *Block,
     src: LazySrcLoc,
     indexable_ptr: Air.Inst.Ref,
-    elem_index: Air.Inst.Ref,
+    elem_index_uncoerced: Air.Inst.Ref,
     elem_index_src: LazySrcLoc,
     init: bool,
     oob_safety: bool,
@@ -27409,14 +27414,46 @@ fn elemPtr(
     try sema.ensureLayoutResolved(indexable_ty, src, .ptr_access);
 
     const elem_ptr = switch (indexable_ty.zigTypeTag(zcu)) {
-        .vector => try sema.elemPtrVector(block, indexable_ptr_src, indexable_ptr, elem_index_src, elem_index, init),
-        .array => try sema.elemPtrArray(block, src, indexable_ptr_src, indexable_ptr, elem_index_src, elem_index, init, oob_safety),
-        .@"struct" => try sema.tupleElemPtr(block, src, indexable_ptr, elem_index, elem_index_src),
-        .spirv => try sema.elemPtrSpirvRuntimeArray(block, indexable_ptr, elem_index),
+        .vector => try sema.elemPtrVector(
+            block,
+            indexable_ptr_src,
+            indexable_ptr,
+            elem_index_src,
+            elem_index_uncoerced,
+            init,
+        ),
+        .array => try sema.elemPtrArray(block, src, indexable_ptr_src, indexable_ptr, elem_index_src, elem_index_uncoerced, init, oob_safety),
+        .@"struct" => try sema.tupleElemPtr(
+            block,
+            src,
+            indexable_ptr,
+            elem_index_uncoerced,
+            elem_index_src,
+        ),
+        .spirv => try sema.elemPtrSpirvRuntimeArray(
+            block,
+            indexable_ptr,
+            elem_index_uncoerced,
+            elem_index_src,
+        ),
         else => {
-            const indexable = try sema.analyzeLoad(block, indexable_ptr_src, indexable_ptr, indexable_ptr_src);
+            const indexable = try sema.analyzeLoad(
+                block,
+                indexable_ptr_src,
+                indexable_ptr,
+                indexable_ptr_src,
+            );
             try sema.ensureLayoutResolved(sema.typeOf(indexable).childType(zcu), src, .ptr_access);
-            return elemPtrOneLayerOnly(sema, block, src, indexable, elem_index, elem_index_src, init, oob_safety);
+            return elemPtrOneLayerOnly(
+                sema,
+                block,
+                src,
+                indexable,
+                elem_index_uncoerced,
+                elem_index_src,
+                init,
+                oob_safety,
+            );
         },
     };
 
@@ -27430,7 +27467,7 @@ fn elemPtrOneLayerOnly(
     block: *Block,
     src: LazySrcLoc,
     indexable: Air.Inst.Ref,
-    elem_index: Air.Inst.Ref,
+    elem_index_uncoerced: Air.Inst.Ref,
     elem_index_src: LazySrcLoc,
     init: bool,
     oob_safety: bool,
@@ -27446,8 +27483,17 @@ fn elemPtrOneLayerOnly(
     child_ty.assertHasLayout(zcu);
 
     switch (indexable_ty.ptrSize(zcu)) {
-        .slice => return sema.elemPtrSlice(block, src, indexable_src, indexable, elem_index_src, elem_index, oob_safety),
+        .slice => return sema.elemPtrSlice(
+            block,
+            src,
+            indexable_src,
+            indexable,
+            elem_index_src,
+            elem_index_uncoerced,
+            oob_safety,
+        ),
         .many, .c => {
+            const elem_index = try sema.coerce(block, .usize, elem_index_uncoerced, elem_index_src);
             const maybe_ptr_val = try sema.resolveDefinedValue(block, indexable_src, indexable);
             const maybe_index_val = try sema.resolveDefinedValue(block, elem_index_src, elem_index);
             const maybe_index: ?u64 = if (maybe_index_val) |val| val.toUnsignedInt(zcu) else null;
@@ -27472,10 +27518,37 @@ fn elemPtrOneLayerOnly(
         },
         .one => {
             const elem_ptr = switch (child_ty.zigTypeTag(zcu)) {
-                .vector => try sema.elemPtrVector(block, indexable_src, indexable, elem_index_src, elem_index, init),
-                .array => try sema.elemPtrArray(block, src, indexable_src, indexable, elem_index_src, elem_index, init, oob_safety),
-                .@"struct" => try sema.tupleElemPtr(block, indexable_src, indexable, elem_index, elem_index_src),
-                .spirv => try sema.elemPtrSpirvRuntimeArray(block, indexable, elem_index),
+                .vector => try sema.elemPtrVector(
+                    block,
+                    indexable_src,
+                    indexable,
+                    elem_index_src,
+                    elem_index_uncoerced,
+                    init,
+                ),
+                .array => try sema.elemPtrArray(
+                    block,
+                    src,
+                    indexable_src,
+                    indexable,
+                    elem_index_src,
+                    elem_index_uncoerced,
+                    init,
+                    oob_safety,
+                ),
+                .@"struct" => try sema.tupleElemPtr(
+                    block,
+                    indexable_src,
+                    indexable,
+                    elem_index_uncoerced,
+                    elem_index_src,
+                ),
+                .spirv => try sema.elemPtrSpirvRuntimeArray(
+                    block,
+                    indexable,
+                    elem_index_uncoerced,
+                    elem_index_src,
+                ),
                 else => unreachable, // Guaranteed by checkIndexable
             };
             try sema.checkKnownAllocPtr(block, indexable, elem_ptr);
@@ -27490,7 +27563,7 @@ fn elemVal(
     src: LazySrcLoc,
     indexable: Air.Inst.Ref,
     indexable_src: LazySrcLoc,
-    elem_index_uncasted: Air.Inst.Ref,
+    elem_index_uncoerced: Air.Inst.Ref,
     elem_index_src: LazySrcLoc,
     oob_safety: bool,
 ) CompileError!Air.Inst.Ref {
@@ -27500,17 +27573,22 @@ fn elemVal(
 
     try sema.checkIndexable(block, src, indexable_ty);
 
-    // TODO in case of a vector of pointers, we need to detect whether the element
-    // index is a scalar or vector instead of unconditionally casting to usize.
-    const elem_index = try sema.coerce(block, .usize, elem_index_uncasted, elem_index_src);
-
     switch (indexable_ty.zigTypeTag(zcu)) {
         .pointer => {
             const child_ty = indexable_ty.childType(zcu);
             try sema.ensureLayoutResolved(child_ty, src, .ptr_access);
             switch (indexable_ty.ptrSize(zcu)) {
-                .slice => return sema.elemValSlice(block, src, indexable_src, indexable, elem_index_src, elem_index, oob_safety),
+                .slice => return sema.elemValSlice(
+                    block,
+                    src,
+                    indexable_src,
+                    indexable,
+                    elem_index_src,
+                    elem_index_uncoerced,
+                    oob_safety,
+                ),
                 .many, .c => {
+                    const elem_index = try sema.coerce(block, .usize, elem_index_uncoerced, elem_index_src);
                     const maybe_indexable_val = try sema.resolveDefinedValue(block, indexable_src, indexable);
                     const maybe_index_val = try sema.resolveDefinedValue(block, elem_index_src, elem_index);
 
@@ -27542,23 +27620,36 @@ fn elemVal(
                     arr_sent: {
                         if (child_ty.zigTypeTag(zcu) != .array) break :arr_sent;
                         const sentinel = child_ty.sentinel(zcu) orelse break :arr_sent;
+                        const elem_index = try sema.coerce(block, .usize, elem_index_uncoerced, elem_index_src);
                         const index_val = try sema.resolveDefinedValue(block, elem_index_src, elem_index) orelse break :arr_sent;
                         const index = try sema.usizeCast(block, src, index_val.toUnsignedInt(zcu));
                         if (index != child_ty.arrayLen(zcu)) break :arr_sent;
                         return .fromValue(sentinel);
                     }
-                    const elem_ptr = try sema.elemPtr(block, indexable_src, indexable, elem_index, elem_index_src, false, oob_safety);
+                    const elem_ptr = try sema.elemPtr(block, indexable_src, indexable, elem_index_uncoerced, elem_index_src, false, oob_safety);
                     return sema.analyzeLoad(block, indexable_src, elem_ptr, elem_index_src);
                 },
             }
         },
-        .array => return sema.elemValArray(block, src, indexable_src, indexable, elem_index_src, elem_index, oob_safety),
-        .vector => {
-            // TODO: If the index is a vector, the result should be a vector.
-            return sema.elemValVector(block, indexable_src, indexable, elem_index_src, elem_index);
-        },
+        .array => return sema.elemValArray(
+            block,
+            src,
+            indexable_src,
+            indexable,
+            elem_index_src,
+            elem_index_uncoerced,
+            oob_safety,
+        ),
+        .vector => return sema.elemValVector(
+            block,
+            indexable_src,
+            indexable,
+            elem_index_src,
+            elem_index_uncoerced,
+        ),
         .@"struct" => {
             // Tuple field access.
+            const elem_index = try sema.coerce(block, .usize, elem_index_uncoerced, elem_index_src);
             const index_val = try sema.resolveConstDefinedValue(block, elem_index_src, elem_index, .{ .simple = .tuple_field_index });
             const index: u32 = @intCast(index_val.toUnsignedInt(zcu));
             return sema.tupleField(block, indexable_src, indexable, elem_index_src, index);
@@ -27603,7 +27694,7 @@ fn tupleElemPtr(
     block: *Block,
     src: LazySrcLoc,
     tuple_ptr: Air.Inst.Ref,
-    elem_index: Air.Inst.Ref,
+    elem_index_uncoerced: Air.Inst.Ref,
     elem_index_src: LazySrcLoc,
 ) CompileError!Air.Inst.Ref {
     const pt = sema.pt;
@@ -27612,6 +27703,8 @@ fn tupleElemPtr(
     assert(tuple_ptr_ty.isSinglePointer(zcu));
     const tuple_ty = tuple_ptr_ty.childType(zcu);
     assert(tuple_ty.isTuple(zcu));
+
+    const elem_index = try sema.coerce(block, .usize, elem_index_uncoerced, elem_index_src);
 
     const field_count = tuple_ty.structFieldCount(zcu);
     if (field_count == 0) {
@@ -27675,7 +27768,7 @@ fn elemValArray(
     array_src: LazySrcLoc,
     array: Air.Inst.Ref,
     elem_index_src: LazySrcLoc,
-    elem_index: Air.Inst.Ref,
+    elem_index_uncoerced: Air.Inst.Ref,
     oob_safety: bool,
 ) CompileError!Air.Inst.Ref {
     const pt = sema.pt;
@@ -27685,6 +27778,8 @@ fn elemValArray(
     const array_len = array_ty.arrayLen(zcu);
     const array_len_s = array_len + @intFromBool(array_sent != null);
     const elem_ty = array_ty.childType(zcu);
+
+    const elem_index = try sema.coerce(block, .usize, elem_index_uncoerced, elem_index_src);
 
     if (array_len_s == 0) {
         return sema.fail(block, array_src, "indexing into empty array is not allowed", .{});
@@ -27739,13 +27834,15 @@ fn elemValVector(
     vector_src: LazySrcLoc,
     vector: Air.Inst.Ref,
     elem_index_src: LazySrcLoc,
-    elem_index: Air.Inst.Ref,
+    elem_index_uncoerced: Air.Inst.Ref,
 ) CompileError!Air.Inst.Ref {
     const pt = sema.pt;
     const zcu = pt.zcu;
     const vector_ty = sema.typeOf(vector);
     const vector_len = vector_ty.vectorLen(zcu);
     const elem_ty = vector_ty.childType(zcu);
+
+    const elem_index = try sema.coerce(block, .usize, elem_index_uncoerced, elem_index_src);
 
     if (vector_len == 0) {
         return sema.fail(block, vector_src, "index into empty vector", .{});
@@ -27780,7 +27877,7 @@ fn elemPtrVector(
     vector_ptr_src: LazySrcLoc,
     vector_ptr: Air.Inst.Ref,
     elem_index_src: LazySrcLoc,
-    elem_index: Air.Inst.Ref,
+    elem_index_uncoerced: Air.Inst.Ref,
     init: bool,
 ) CompileError!Air.Inst.Ref {
     const pt = sema.pt;
@@ -27789,6 +27886,8 @@ fn elemPtrVector(
     const vector_ty = vector_ptr_ty.childType(zcu);
     assert(vector_ty.zigTypeTag(zcu) == .vector);
     const vector_len = vector_ty.vectorLen(zcu);
+
+    const elem_index = try sema.coerce(block, .usize, elem_index_uncoerced, elem_index_src);
 
     if (vector_len == 0) {
         return sema.fail(block, vector_ptr_src, "index into empty vector", .{});
@@ -27840,7 +27939,8 @@ fn elemPtrSpirvRuntimeArray(
     sema: *Sema,
     block: *Block,
     array_ptr: Air.Inst.Ref,
-    elem_index: Air.Inst.Ref,
+    elem_index_uncoerced: Air.Inst.Ref,
+    elem_index_src: LazySrcLoc,
 ) CompileError!Air.Inst.Ref {
     const pt = sema.pt;
     const zcu = pt.zcu;
@@ -27849,6 +27949,7 @@ fn elemPtrSpirvRuntimeArray(
     const array_ty = array_ptr_ty.childType(zcu);
     assert(array_ty.isSpirvRuntimeArray(zcu));
     const elem_ptr_ty = try array_ptr_ty.elemPtrType(null, pt);
+    const elem_index = try sema.coerce(block, .usize, elem_index_uncoerced, elem_index_src);
     return block.addPtrElemPtr(array_ptr, elem_index, elem_ptr_ty);
 }
 
@@ -27860,7 +27961,7 @@ fn elemPtrArray(
     array_ptr_src: LazySrcLoc,
     array_ptr: Air.Inst.Ref,
     elem_index_src: LazySrcLoc,
-    elem_index: Air.Inst.Ref,
+    elem_index_uncoerced: Air.Inst.Ref,
     init: bool,
     oob_safety: bool,
 ) CompileError!Air.Inst.Ref {
@@ -27873,6 +27974,7 @@ fn elemPtrArray(
     const array_sent = array_ty.sentinel(zcu) != null;
     const array_len = array_ty.arrayLen(zcu);
     const array_len_s = array_len + @intFromBool(array_sent);
+    const elem_index = try sema.coerce(block, .usize, elem_index_uncoerced, elem_index_src);
 
     if (array_len_s == 0) {
         return sema.fail(block, array_ptr_src, "cannot index into empty array", .{});
@@ -27929,7 +28031,7 @@ fn elemValSlice(
     slice_src: LazySrcLoc,
     slice: Air.Inst.Ref,
     elem_index_src: LazySrcLoc,
-    elem_index: Air.Inst.Ref,
+    elem_index_uncoerced: Air.Inst.Ref,
     oob_safety: bool,
 ) CompileError!Air.Inst.Ref {
     const pt = sema.pt;
@@ -27938,6 +28040,8 @@ fn elemValSlice(
     assert(slice_ty.isSlice(zcu));
     const slice_sent = slice_ty.sentinel(zcu) != null;
     const elem_ty = slice_ty.childType(zcu);
+
+    const elem_index = try sema.coerce(block, .usize, elem_index_uncoerced, elem_index_src);
 
     elem_ty.assertHasLayout(zcu);
 
@@ -28006,7 +28110,7 @@ fn elemPtrSlice(
     slice_src: LazySrcLoc,
     slice: Air.Inst.Ref,
     elem_index_src: LazySrcLoc,
-    elem_index: Air.Inst.Ref,
+    elem_index_uncoerced: Air.Inst.Ref,
     oob_safety: bool,
 ) CompileError!Air.Inst.Ref {
     const pt = sema.pt;
@@ -28016,6 +28120,8 @@ fn elemPtrSlice(
     const slice_sent = slice_ty.sentinel(zcu) != null;
     const elem_ty = slice_ty.childType(zcu);
     elem_ty.assertHasLayout(zcu);
+
+    const elem_index = try sema.coerce(block, .usize, elem_index_uncoerced, elem_index_src);
 
     const maybe_undef_slice_val = sema.resolveValue(slice);
     // The index must not be undefined since it can be out of bounds.
