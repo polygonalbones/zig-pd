@@ -5529,8 +5529,13 @@ fn dirOpenDirPosix(
         },
     };
 
-    if (@hasField(posix.O, "PATH") and !options.iterate)
-        flags.PATH = true;
+    if (!options.iterate) {
+        if (@hasField(posix.O, "PATH")) {
+            flags.PATH = true;
+        } else if (native_os == .macos) {
+            flags.EXEC = true;
+        }
+    }
 
     const mode: posix.mode_t = 0;
 

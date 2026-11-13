@@ -8642,7 +8642,7 @@ pub const O = switch (native_os) {
         CLOEXEC: bool = false,
         _25: u4 = 0,
         ALERT: bool = false,
-        _30: u1 = 0,
+        EXEC: bool = false,
         POPUP: bool = false,
     },
     .dragonfly => bitpack struct(u32) {
