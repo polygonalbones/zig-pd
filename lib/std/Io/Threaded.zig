@@ -5532,8 +5532,11 @@ fn dirOpenDirPosix(
     if (!options.iterate) {
         if (@hasField(posix.O, "PATH")) {
             flags.PATH = true;
-        } else if (native_os == .macos) {
-            flags.EXEC = true;
+        } else switch (native_os) {
+            .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => {
+                flags.EXEC = true;
+             },
+            else => {},
         }
     }
 
