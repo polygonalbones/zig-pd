@@ -223,11 +223,44 @@ pub const JobQueue = struct {
     }
 
     /// Dumps all subsequent error bundles into the first one.
+    /// If one of a fetch's backup fetches succeeded, that fetch's
+    /// and all its backup fetches' error bundles are discarded.
     pub fn consolidateErrors(jq: *JobQueue) !void {
         const root = &jq.all_fetches.items[0].error_bundle;
         const gpa = root.gpa;
+
         for (jq.all_fetches.items[1..]) |fetch| {
-            if (fetch.error_bundle.root_list.items.len > 0) {
+            if (fetch.error_bundle.root_list.items.len == 0) {
+                // If fetch succeeded, backups were not run and thus cannot have failed.
+                const any_backup_failed = for (fetch.backup_fetches.items) |bf| {
+                    if (bf.error_bundle.root_list.items.len > 0) break false;
+                } else true;
+                assert(!any_backup_failed);
+                continue;
+            }
+
+            const any_backup_succeeded: ?*Fetch = for (fetch.backup_fetches.items) |bf| {
+                if (bf.error_bundle.root_list.items.len == 0) break bf;
+            } else null;
+            if (any_backup_succeeded) |backup| {
+                log.warn(
+                    "Fetch of dependency {s} at location {f} failed, but backup location {f} succeeded.",
+                    .{ fetch.name, fetch.location, backup.location },
+                );
+                _ = try fetch.error_bundle.toOwnedBundle("");
+                // Discard errors from backup fetches so that they don't get added
+                // to root in later iterations.
+                for (fetch.backup_fetches.items) |bf| {
+                    _ = try bf.error_bundle.toOwnedBundle("");
+                }
+            } else {
+                for (fetch.backup_fetches.items) |bf| {
+                    var backup_bundle = try bf.error_bundle.toOwnedBundle("");
+                    defer backup_bundle.deinit(gpa);
+                    // try fetch.error_bundle.addBundleAsNotes(backup_bundle);
+                    try fetch.error_bundle.addBundleAsRoots(backup_bundle);
+                }
+
                 var bundle = try fetch.error_bundle.toOwnedBundle("");
                 defer bundle.deinit(gpa);
                 try root.addBundleAsRoots(bundle);
@@ -526,6 +559,14 @@ pub const Location = union(enum) {
         /// It will be an error but the logic should still fetch and print the discovered hash.
         hash: ?Package.Hash,
     };
+
+    pub fn format(self: Location, w: *Io.Writer) Io.Writer.Error!void {
+        switch (self) {
+            .remote => |r| try w.print("{s}", .{r.url}),
+            .relative_path => |p| try w.print("{f}", .{p}),
+            .path_or_url => |s| try w.print("{s}", .{s}),
+        }
+    }
 };
 
 pub const RunError = error{
@@ -1091,24 +1132,21 @@ pub fn workerRun(f: *Fetch, prog_name: []const u8) Io.Cancelable!void {
         error.FetchFailed => {
             // Try backup fetches. If any of those succeed, this fetch succeeds after all.
             for (f.backup_fetches.items) |bf| {
-                run(bf) catch |err2| switch (err2) {
+                // Backup fetches cannot have backup fetches themselves
+                assert(bf.backup_fetches.items.len == 0);
+
+                if (run(bf)) {
+                    break;
+                } else |err2| switch (err2) {
                     error.OutOfMemory => continue :sw error.OutOfMemory,
                     error.Canceled => continue :sw error.Canceled,
                     error.FetchFailed => {
-                        var bundle = bf.error_bundle.toOwnedBundle("") catch continue :sw error.OutOfMemory;
-                        defer bundle.deinit(bf.arena.child_allocator);
-                        f.error_bundle.addBundleAsRoots(bundle) catch continue :sw error.OutOfMemory;
-                        continue;
+                        // Nothing to do because the errors are already reported in `error_bundle`,
+                        // and a reference is kept to the `Fetch` task inside `all_fetches`. See
+                        // `JobQueue.consolidateErrors`.
                     },
-                };
-                // Backup fetch was successful, so clear the errors.
-                // TODO: log these as warnings?
-                f.error_bundle.deinit();
-                f.error_bundle = ErrorBundle.Wip.init(f.arena.child_allocator) catch continue :sw error.OutOfMemory;
-                break;
+                }
             }
-            // Nothing to do because the errors are already reported in `error_bundle`,
-            // and a reference is kept to the `Fetch` task inside `all_fetches`.
         },
     };
 }
