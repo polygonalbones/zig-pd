@@ -604,13 +604,16 @@ pub const Object = struct {
                     .@"32" => unreachable,
                     .@"16" => "-32bit-mode,+16bit-mode",
                 },
-                .mips, .mipsel => switch (cpu_mode.mips) {
-                    .mips => unreachable,
-                    .mips16 => "+mips16",
-                    .micromips => "+micromips",
-                },
-                .mips64, .mips64el => unreachable,
-                else => unreachable,
+                else => |arch| if (arch.isMips32())
+                    switch (cpu_mode.mips) {
+                        .mips => unreachable,
+                        .mips16 => "+mips16",
+                        .micromips => "+micromips",
+                    }
+                else if (arch.isMips64())
+                    unreachable
+                else
+                    unreachable,
             };
         } else null;
 

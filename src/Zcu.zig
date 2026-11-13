@@ -4984,16 +4984,16 @@ pub fn setCpuModeSupported(zcu: *Zcu, requested_mode: InternPool.CpuMode) union(
         .stage2_llvm => {
             dev.check(.llvm_backend);
             break :ok switch (target.cpu.arch) {
-                .arm, .armeb, .thumb, .thumbeb, .x86, .mips, .mipsel, .mips64, .mips64el => true,
-                else => false,
+                .arm, .armeb, .thumb, .thumbeb, .x86 => true,
+                else => target.cpu.arch.isMips(),
             };
         },
         .stage2_c => {
             dev.check(.c_backend);
             break :ok switch (target.cpu.arch) {
-                .arm, .armeb, .thumb, .thumbeb, .mips, .mipsel, .mips64, .mips64el => true,
+                .arm, .armeb, .thumb, .thumbeb => true,
                 .x86 => requested_mode.x86 == .@"32",
-                else => false,
+                else => target.cpu.arch.isMips(),
             };
         },
         else => false,
