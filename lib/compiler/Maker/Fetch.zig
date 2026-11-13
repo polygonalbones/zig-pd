@@ -1061,6 +1061,10 @@ fn queueJobsForDeps(f: *Fetch) RunError!void {
                     if (!dep.lazy and g.value_ptr.*.lazy_status != .eager) {
                         // The existing fetch is promoted to eager.
                         g.value_ptr.*.lazy_status = .eager;
+                        log.info(
+                            "Lazy dependency {s} promoted to eager because of eager dependency {s}",
+                            .{ g.value_ptr.*.name, dep_name },
+                        );
                     }
                     try g.value_ptr.*.backup_fetches.append(gpa, nf);
                     break :blk nf;
