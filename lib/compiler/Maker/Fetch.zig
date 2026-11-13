@@ -995,8 +995,9 @@ fn queueJobsForDeps(f: *Fetch) RunError!void {
         // as fast as possible.
         const new_fetches = try parent_arena.alloc(Fetch, deps.len);
         const prog_names = try parent_arena.alloc([]const u8, deps.len);
+
         var new_fetch_index: usize = 0;
-        var num_backup_fetches: usize = 0;
+        var new_backup_index: usize = new_fetches.len - 1;
 
         try f.job_queue.mutex.lock(io);
         defer f.job_queue.mutex.unlock(io);
@@ -1039,31 +1040,37 @@ fn queueJobsForDeps(f: *Fetch) RunError!void {
                     break :l .{ .relative_path = new_root };
                 },
             };
-            const pkg_hash = switch (location) {
-                .remote => |remote| remote.hash.?,
-                .relative_path => |path| relativePathDigest(path, cache_root),
-                .path_or_url => unreachable,
-            };
 
             // Backup fetches get put in the back of new_fetches and don't get scheduled or put in job_queue.table.
             // They are instead called from the existing fetch (as a backup) in case the existing fetch fails.
             const new_fetch = blk: {
-                const gop = f.job_queue.table.getOrPutAssumeCapacity(pkg_hash);
-                if (gop.found_existing) {
-                    if (!dep.lazy and gop.value_ptr.*.lazy_status != .eager) {
+                const pkg_hash = switch (location) {
+                    .remote => |remote| remote.hash,
+                    .relative_path => |path| relativePathDigest(path, cache_root),
+                    .path_or_url => unreachable,
+                };
+                const gop = if (pkg_hash) |h| f.job_queue.table.getOrPutAssumeCapacity(h) else null;
+
+                if (gop != null and gop.?.found_existing) {
+                    assert(new_fetch_index <= new_backup_index);
+                    const nf = &new_fetches[new_backup_index];
+                    prog_names[new_backup_index] = dep_name;
+                    new_backup_index -= 1;
+
+                    const g = gop.?;
+                    if (!dep.lazy and g.value_ptr.*.lazy_status != .eager) {
                         // The existing fetch is promoted to eager.
-                        gop.value_ptr.*.lazy_status = .eager;
+                        g.value_ptr.*.lazy_status = .eager;
                     }
-                    const nf = &new_fetches[new_fetches.len - 1 - num_backup_fetches];
-                    prog_names[new_fetches.len - 1 - num_backup_fetches] = dep_name;
-                    num_backup_fetches += 1;
-                    try gop.value_ptr.*.backup_fetches.append(gpa, nf);
+                    try g.value_ptr.*.backup_fetches.append(gpa, nf);
                     break :blk nf;
                 } else {
+                    assert(new_fetch_index <= new_backup_index);
                     const nf = &new_fetches[new_fetch_index];
-                    gop.value_ptr.* = nf;
                     prog_names[new_fetch_index] = dep_name;
                     new_fetch_index += 1;
+
+                    if (gop) |g| g.value_ptr.* = nf;
                     f.job_queue.all_fetches.appendAssumeCapacity(nf);
                     break :blk nf;
                 }
