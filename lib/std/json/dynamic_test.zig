@@ -401,7 +401,17 @@ test "diagnostics - parseFromTokenSource" {
         diags.dump(&writer, err, "input.json") catch {};
         try writer.flush();
         const output = writer.buffered();
+
         try std.testing.expectEqual(error.UnexpectedToken, err);
-        try std.testing.expect(std.mem.containsAtLeast(u8, output, 1, "expected: int, found: bool"));
+        try std.testing.expectEqualStrings(
+            \\input.json:1:17: UnexpectedToken
+            \\{"testNum":false}...
+            \\                ^
+            \\expected: int, found: bool
+            \\  in u8
+            \\  in json.dynamic_test.ScannerParseTest.testNum
+            \\  in json.dynamic_test.ScannerParseTest
+            \\
+        , output);
     }
 }

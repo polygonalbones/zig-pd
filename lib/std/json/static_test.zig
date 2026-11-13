@@ -1005,198 +1005,224 @@ test "diagnostics" {
     try testAllDiagnostics(
         DiagnosticCase,
         error.UnexpectedToken,
-        &.{
-            "input.json:1:39: UnexpectedToken",
-            "expected: array, found: number",
-            "in []const []const u8",
-            "in json.static_test.NestedDiagnostic2.msgs",
-            "in json.static_test.NestedDiagnostic2",
-            "in []json.static_test.NestedDiagnostic2",
-            "in json.static_test.NestedDiagnostic1.nestedDiag",
-            "in json.static_test.NestedDiagnostic1",
-            "in []json.static_test.NestedDiagnostic1",
-            "in ?[]json.static_test.NestedDiagnostic1",
-            "in json.static_test.DiagnosticCase.nested",
-            "in json.static_test.DiagnosticCase",
-        },
+        \\input.json:1:39: UnexpectedToken
+        \\{ "nested": [{"nestedDiag": [{"msgs": 2}]}]  }
+        \\                                      ^
+        \\expected: array, found: number
+        \\  in []const []const u8
+        \\  in json.static_test.NestedDiagnostic2.msgs
+        \\  in json.static_test.NestedDiagnostic2
+        \\  in []json.static_test.NestedDiagnostic2
+        \\  in json.static_test.NestedDiagnostic1.nestedDiag
+        \\  in json.static_test.NestedDiagnostic1
+        \\  in []json.static_test.NestedDiagnostic1
+        \\  in ?[]json.static_test.NestedDiagnostic1
+        \\  in json.static_test.DiagnosticCase.nested
+        \\  in json.static_test.DiagnosticCase
+        \\
+    ,
         "{ \"nested\": [{\"nestedDiag\": [{\"msgs\": 2}]}]  }",
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.UnexpectedToken,
-        &.{
-            "input.json:1:32: UnexpectedToken",
-            "expected: string, found: number",
-            "in []const u8",
-            "in json.static_test.ScannerParseTest.testString",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:1:32: UnexpectedToken
+        \\{ "testNum": 32, "testString": 32 }
+        \\                               ^
+        \\expected: string, found: number
+        \\  in []const u8
+        \\  in json.static_test.ScannerParseTest.testString
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 32, \"testString\": 32 }",
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.UnexpectedToken,
-        &.{
-            "input.json:1:51: UnexpectedToken",
-            "expected: array, found: object",
-            "in []f32",
-            "in json.static_test.ScannerParseTest.testArr",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:1:51: UnexpectedToken
+        \\...": 32, "testString": "test", "testArr": {} }
+        \\                                           ^
+        \\expected: array, found: object
+        \\  in []f32
+        \\  in json.static_test.ScannerParseTest.testArr
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 32, \"testString\": \"test\", \"testArr\": {} }",
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.Overflow,
-        &.{
-            "input.json:1:16: Overflow",
-            "failed to parse. expected: u8 found: -2",
-            "{ \"testNum\": -2, \"testString\": \"random text to test the trailing ellip...",
-            "in u8",
-            "in json.static_test.ScannerParseTest.testNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:1:16: Overflow
+        \\{ "testNum": -2, "testString": "random text to test the trailing ellip...
+        \\               ^
+        \\failed to parse. expected: u8 found: -2
+        \\  in u8
+        \\  in json.static_test.ScannerParseTest.testNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": -2, \"testString\": \"random text to test the trailing ellipsis\", \"testArr\": [3] }",
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.SyntaxError,
-        &.{
-            "input.json:1:54: SyntaxError",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:1:54: SyntaxError
+        \\...32, "testString": "test", "testArr": [3]] }
+        \\                                           ^
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 32, \"testString\": \"test\", \"testArr\": [3]] }",
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.InvalidCharacter,
-        &.{
-            "input.json:4:35: InvalidCharacter",
-            "\"testSecondNum\": \"bad value\",",
-            "failed to parse. expected: u8 found: bad value",
-            "in u8",
-            "in json.static_test.ScannerParseTest.testSecondNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:4:35: InvalidCharacter
+        \\      "testSecondNum": "bad value",
+        \\                                  ^
+        \\failed to parse. expected: u8 found: bad value
+        \\  in u8
+        \\  in json.static_test.ScannerParseTest.testSecondNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         diagnostics_test_multi_line,
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.InvalidCharacter,
-        &.{
-            "input.json:4:35: InvalidCharacter",
-            "\"testSecondNum\": \"bad value\"}",
-            "failed to parse. expected: u8 found: bad value",
-            "in u8",
-            "in json.static_test.ScannerParseTest.testSecondNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:4:35: InvalidCharacter
+        \\      "testSecondNum": "bad value"}
+        \\                                  ^
+        \\failed to parse. expected: u8 found: bad value
+        \\  in u8
+        \\  in json.static_test.ScannerParseTest.testSecondNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         diagnostics_test_multi_line_error_on_last_line,
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.MissingField,
-        &.{
-            "input.json:1:18: MissingField",
-            "missing field: json.static_test.ScannerParseTest.testString",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:1:18: MissingField
+        \\{ "testNum": 32 }
+        \\                 ^
+        \\missing field: json.static_test.ScannerParseTest.testString
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 32 }",
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.Overflow,
-        &.{
-            "input.json:1:16: Overflow",
-            "failed to parse. expected: u8 found: -2",
-            "in u8",
-            "in json.static_test.ScannerParseTest.testNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:1:16: Overflow
+        \\{ "testNum": -2 }
+        \\               ^
+        \\failed to parse. expected: u8 found: -2
+        \\  in u8
+        \\  in json.static_test.ScannerParseTest.testNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": -2 }",
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.InvalidCharacter,
-        &.{
-            "input.json:1:61: InvalidCharacter",
-            "...stString\": \"test\", \"testArr\": [3, \"test\"] }",
-            "in f32",
-            "in []f32",
-            "in json.static_test.ScannerParseTest.testArr",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:1:61: InvalidCharacter
+        \\...stString": "test", "testArr": [3, "test"] }
+        \\                                           ^
+        \\  in f32
+        \\  in []f32
+        \\  in json.static_test.ScannerParseTest.testArr
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 32, \"testString\": \"test\", \"testArr\": [3, \"test\"] }",
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.Overflow,
-        &.{
-            "input.json:1:17: Overflow",
-            "failed to parse. expected: u8 found: 320",
-            "in u8",
-            "in json.static_test.ScannerParseTest.testNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:1:17: Overflow
+        \\{ "testNum": 320 }
+        \\                ^
+        \\failed to parse. expected: u8 found: 320
+        \\  in u8
+        \\  in json.static_test.ScannerParseTest.testNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 320 }",
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.UnknownField,
-        &.{
-            "input.json:1:25: UnknownField",
-            "found unknown field. found: thisFieldDoesntExist",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:1:25: UnknownField
+        \\{ "thisFieldDoesntExist": 320 }
+        \\                        ^
+        \\found unknown field. found: thisFieldDoesntExist
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"thisFieldDoesntExist\": 320 }",
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.DuplicateField,
-        &.{
-            "input.json:1:27: DuplicateField",
-            "duplicate field name: testNum",
-            "in json.static_test.ScannerParseTest.testNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:1:27: DuplicateField
+        \\{ "testNum": 32, "testNum": 32 }
+        \\                          ^
+        \\duplicate field name: testNum
+        \\  in json.static_test.ScannerParseTest.testNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 32, \"testNum\": 32 }",
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.InvalidNumber,
-        &.{
-            "input.json:1:17: InvalidNumber",
-            "failed to parse. expected: u8 found: 3.2",
-            "in u8",
-            "in json.static_test.ScannerParseTest.testNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:1:17: InvalidNumber
+        \\{ "testNum": 3.2 }
+        \\                ^
+        \\failed to parse. expected: u8 found: 3.2
+        \\  in u8
+        \\  in json.static_test.ScannerParseTest.testNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 3.2 }",
     );
 
     try testAllDiagnostics(
         ScannerParseTest,
         error.InvalidNumber,
-        &.{
-            "input.json:1:19: InvalidNumber",
-            "failed to parse. expected: u8 found: 300.2",
-            "in u8",
-            "in json.static_test.ScannerParseTest.testNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:1:19: InvalidNumber
+        \\{ "testNum": 300.2 }
+        \\                  ^
+        \\failed to parse. expected: u8 found: 300.2
+        \\  in u8
+        \\  in json.static_test.ScannerParseTest.testNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 300.2 }",
     );
 
@@ -1204,132 +1230,131 @@ test "diagnostics" {
     try testDynamicParsedDiagnostics(
         ScannerParseTest,
         error.UnexpectedToken,
-        &.{
-            "expected: string, found: number",
-            "input.json: UnexpectedToken",
-            "in []const u8",
-            "in json.static_test.ScannerParseTest.testString",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json: UnexpectedToken
+        \\expected: string, found: number
+        \\  in []const u8
+        \\  in json.static_test.ScannerParseTest.testString
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 32, \"testString\": 32 }",
     );
 
     try testDynamicParsedDiagnostics(
         ScannerParseTest,
         error.UnexpectedToken,
-        &.{
-            "expected: array, found: object",
-            "input.json: UnexpectedToken",
-            "in []f32",
-            "in json.static_test.ScannerParseTest.testArr",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json: UnexpectedToken
+        \\expected: array, found: object
+        \\  in []f32
+        \\  in json.static_test.ScannerParseTest.testArr
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 32, \"testString\": \"test\", \"testArr\": {} }",
     );
 
     try testDynamicParsedDiagnostics(
         ScannerParseTest,
         error.InvalidCharacter,
-        &.{
-            "input.json: InvalidCharacter",
-            "failed to parse. expected: u8 found: bad value",
-            "in u8",
-            "in json.static_test.ScannerParseTest.testSecondNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json: InvalidCharacter
+        \\failed to parse. expected: u8 found: bad value
+        \\  in u8
+        \\  in json.static_test.ScannerParseTest.testSecondNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         diagnostics_test_multi_line,
     );
 
     try testDynamicParsedDiagnostics(
         ScannerParseTest,
         error.MissingField,
-        &.{
-            "input.json: MissingField",
-            "missing field: json.static_test.ScannerParseTest.testString",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json: MissingField
+        \\missing field: json.static_test.ScannerParseTest.testString
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 32 }",
     );
 
     try testDynamicParsedDiagnostics(
         ScannerParseTest,
         error.Overflow,
-        &.{
-            "input.json: Overflow",
-            "failed to parse. expected: u8 found: -2",
-            "in u8",
-            "in json.static_test.ScannerParseTest.testNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json: Overflow
+        \\failed to parse. expected: u8 found: -2
+        \\  in u8
+        \\  in json.static_test.ScannerParseTest.testNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": -2 }",
     );
 
     try testDynamicParsedDiagnostics(
         ScannerParseTest,
         error.InvalidCharacter,
-        &.{
-            "input.json: InvalidCharacter",
-            "in json.static_test.ScannerParseTest",
-            "in f32",
-            "in []f32",
-            "in json.static_test.ScannerParseTest.testArr",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json: InvalidCharacter
+        \\  in f32
+        \\  in []f32
+        \\  in json.static_test.ScannerParseTest.testArr
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 32, \"testString\": \"test\", \"testArr\": [3, \"test\"] }",
     );
 
     try testDynamicParsedDiagnostics(
         ScannerParseTest,
         error.Overflow,
-        &.{
-            "input.json: Overflow",
-            "failed to parse. expected: u8 found: 320",
-            "in u8",
-            "in json.static_test.ScannerParseTest.testNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json: Overflow
+        \\failed to parse. expected: u8 found: 320
+        \\  in u8
+        \\  in json.static_test.ScannerParseTest.testNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 320 }",
     );
 
     try testDynamicParsedDiagnostics(
         ScannerParseTest,
         error.UnknownField,
-        &.{
-            "input.json: UnknownField",
-            "found unknown field. found: thisFieldDoesntExist",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json: UnknownField
+        \\found unknown field. found: thisFieldDoesntExist
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"thisFieldDoesntExist\": 320 }",
     );
 
     try testDynamicParsedDiagnostics(
         ScannerParseTest,
         error.InvalidNumber,
-        &.{
-            "input.json: InvalidNumber",
-            "failed to parse. expected: u8 found: 3.2",
-            "in u8",
-            "in json.static_test.ScannerParseTest.testNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json: InvalidNumber
+        \\failed to parse. expected: u8 found: 3.2
+        \\  in u8
+        \\  in json.static_test.ScannerParseTest.testNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 3.2 }",
     );
 
     try testDynamicParsedDiagnostics(
         ScannerParseTest,
         error.InvalidNumber,
-        &.{
-            "input.json: InvalidNumber",
-            "failed to parse. expected: u8 found: 300.2",
-            "in u8",
-            "in json.static_test.ScannerParseTest.testNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json: InvalidNumber
+        \\failed to parse. expected: u8 found: 300.2
+        \\  in u8
+        \\  in json.static_test.ScannerParseTest.testNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         "{ \"testNum\": 300.2 }",
     );
 }
 
-fn testAllDiagnostics(comptime T: type, expectedError: anyerror, expectedErrorMsgs: []const []const u8, doc: []const u8) !void {
+fn testAllDiagnostics(comptime T: type, expectedError: anyerror, expectedErrorMsg: []const u8, doc: []const u8) !void {
     const allocator = testing.allocator;
     var arena = ArenaAllocator.init(allocator);
     defer arena.deinit();
@@ -1350,9 +1375,8 @@ fn testAllDiagnostics(comptime T: type, expectedError: anyerror, expectedErrorMs
 
             const actual_error_union: anyerror!void = err;
             try std.testing.expectError(expectedError, actual_error_union);
-            for (expectedErrorMsgs) |expectedErrorMsg| {
-                try std.testing.expect(std.mem.containsAtLeast(u8, output, 1, expectedErrorMsg));
-            }
+
+            try std.testing.expectEqualStrings(expectedErrorMsg, output);
         }
     }
     {
@@ -1374,14 +1398,12 @@ fn testAllDiagnostics(comptime T: type, expectedError: anyerror, expectedErrorMs
             const output = writer.buffered();
             const actual_error_union: anyerror!void = err;
             try std.testing.expectError(expectedError, actual_error_union);
-            for (expectedErrorMsgs) |expectedErrorMsg| {
-                try std.testing.expect(std.mem.containsAtLeast(u8, output, 1, expectedErrorMsg));
-            }
+            try std.testing.expectEqualStrings(expectedErrorMsg, output);
         }
     }
 }
 
-fn testDynamicParsedDiagnostics(comptime T: type, expectedError: anyerror, expectedErrorMsgs: []const []const u8, doc: []const u8) !void {
+fn testDynamicParsedDiagnostics(comptime T: type, expectedError: anyerror, expectedErrorMsg: []const u8, doc: []const u8) !void {
     const allocator = testing.allocator;
     var arena = ArenaAllocator.init(allocator);
     defer arena.deinit();
@@ -1404,16 +1426,14 @@ fn testDynamicParsedDiagnostics(comptime T: type, expectedError: anyerror, expec
 
             const actual_error_union: anyerror!void = err;
             try std.testing.expectError(expectedError, actual_error_union);
-            for (expectedErrorMsgs) |expectedErrorMsg| {
-                try std.testing.expect(std.mem.containsAtLeast(u8, output, 1, expectedErrorMsg));
-            }
+            try std.testing.expectEqualStrings(expectedErrorMsg, output);
         }
     }
 }
 
 const DiagnosticsTestEnum = union(enum) { int: i32, str: []const u8, nothing: void };
 
-fn testEnumDiagnostics(comptime T: type, expectedError: anyerror, expectedErrorMsgs: []const []const u8, doc: []const u8) !void {
+fn testEnumDiagnostics(comptime T: type, expectedError: anyerror, expectedErrorMsg: []const u8, doc: []const u8) !void {
     var diags = std.json.Diagnostics{};
     const value = try std.json.parseFromSlice(std.json.Value, testing.allocator, doc, .{});
     defer value.deinit();
@@ -1429,9 +1449,7 @@ fn testEnumDiagnostics(comptime T: type, expectedError: anyerror, expectedErrorM
 
         const actual_error_union: anyerror!void = err;
         try std.testing.expectError(expectedError, actual_error_union);
-        for (expectedErrorMsgs) |expectedErrorMsg| {
-            try std.testing.expect(std.mem.containsAtLeast(u8, output, 1, expectedErrorMsg));
-        }
+        try std.testing.expectEqualStrings(expectedErrorMsg, output);
     }
 }
 
@@ -1439,50 +1457,55 @@ test "union diagnostics" {
     try testEnumDiagnostics(
         DiagnosticsTestEnum,
         error.UnexpectedToken,
-        &.{
-            "union (object with one field), found: integer",
-            "in json.static_test.DiagnosticsTestEnum",
-        },
+        \\input.json: UnexpectedToken
+        \\union (object with one field), found: integer
+        \\  in json.static_test.DiagnosticsTestEnum
+        \\
+    ,
         "1",
     );
 
     try testEnumDiagnostics(
         DiagnosticsTestEnum,
         error.UnexpectedToken,
-        &.{
-            "tagged union requires only one field",
-            "in json.static_test.DiagnosticsTestEnum",
-        },
+        \\input.json: UnexpectedToken
+        \\tagged union requires exactly one field
+        \\  in json.static_test.DiagnosticsTestEnum
+        \\
+    ,
         "{}",
     );
 
     try testEnumDiagnostics(
         DiagnosticsTestEnum,
         error.UnknownField,
-        &.{
-            "unrecognized tag name",
-            "in json.static_test.DiagnosticsTestEnum",
-        },
+        \\input.json: UnknownField
+        \\unrecognized tag name
+        \\  in json.static_test.DiagnosticsTestEnum
+        \\
+    ,
         "{\"nope\": 1}",
     );
 
     try testEnumDiagnostics(
         DiagnosticsTestEnum,
         error.UnexpectedToken,
-        &.{
-            "void payload '{}' should have no fields",
-            "in json.static_test.DiagnosticsTestEnum",
-        },
+        \\input.json: UnexpectedToken
+        \\void payload '{}' should have no fields
+        \\  in json.static_test.DiagnosticsTestEnum
+        \\
+    ,
         "{\"nothing\": {\"a\": 1}}",
     );
 
     try testEnumDiagnostics(
         DiagnosticsTestEnum,
         error.UnexpectedToken,
-        &.{
-            "expected: void payload ('{}'), found: number",
-            "in json.static_test.DiagnosticsTestEnum",
-        },
+        \\input.json: UnexpectedToken
+        \\expected: void payload ('{}'), found: number
+        \\  in json.static_test.DiagnosticsTestEnum
+        \\
+    ,
         "{\"nothing\": 1}",
     );
 }
@@ -1502,7 +1525,7 @@ test "innerParseArrayFromArrayValue Length Error" {
     }
 }
 
-fn testTinyChunkedDiagnostics(comptime T: type, expectedError: anyerror, expectedErrorMsgs: []const []const u8, doc: []const u8) !void {
+fn testTinyChunkedDiagnostics(comptime T: type, expectedError: anyerror, expectedErrorMsg: []const u8, doc: []const u8) !void {
     var tiny_buffer: [1]u8 = undefined;
     var one_byte_stream: testing.Reader = .init(&tiny_buffer, &.{
         .{ .buffer = doc },
@@ -1527,9 +1550,7 @@ fn testTinyChunkedDiagnostics(comptime T: type, expectedError: anyerror, expecte
 
         const actual_error_union: anyerror!void = err;
         try std.testing.expectError(expectedError, actual_error_union);
-        for (expectedErrorMsgs) |expectedErrorMsg| {
-            try std.testing.expect(std.mem.containsAtLeast(u8, output, 1, expectedErrorMsg));
-        }
+        try std.testing.expectEqualStrings(expectedErrorMsg, output);
     }
 }
 
@@ -1540,15 +1561,15 @@ test "tiny chunks diagnostics" {
     try testTinyChunkedDiagnostics(
         ScannerParseTest,
         error.InvalidCharacter,
-        &.{
-            "input.json:4:35: InvalidCharacter",
-            "\"...",
-            " ^",
-            "failed to parse. expected: u8 found: bad value",
-            "in u8",
-            "in json.static_test.ScannerParseTest.testSecondNum",
-            "in json.static_test.ScannerParseTest",
-        },
+        \\input.json:4:35: InvalidCharacter
+        \\"...
+        \\ ^
+        \\failed to parse. expected: u8 found: bad value
+        \\  in u8
+        \\  in json.static_test.ScannerParseTest.testSecondNum
+        \\  in json.static_test.ScannerParseTest
+        \\
+    ,
         diagnostics_test_multi_line,
     );
 }

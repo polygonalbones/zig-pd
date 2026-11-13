@@ -230,8 +230,10 @@ pub fn innerParse(
     source: anytype,
     options: ParseOptions,
 ) ParseError(@TypeOf(source.*))!T {
-    errdefer source.saveDiagnostics();
-    errdefer if (options.diagnostics) |diag| diag.recordContext(@typeName(T));
+    errdefer if (options.diagnostics) |diag| {
+        source.saveDiagnostics();
+        diag.recordContext(@typeName(T));
+    };
     switch (@typeInfo(T)) {
         .bool => {
             return switch (try source.next()) {
@@ -513,7 +515,7 @@ pub fn innerParse(
                     return r;
                 },
 
-                else => |t| return typeError(options.diagnostics, t, "array"),
+                else => |t| return typeError(options.diagnostics, t, if (arrayInfo.child != u8) "array" else "array or string"),
             }
         },
 
@@ -562,7 +564,7 @@ pub fn innerParse(
                         },
                         .string => {
                             if (ptrInfo.child != u8) {
-                                if (options.diagnostics) |diag| diag.setMessageFmt("expected string, child type: {}", .{ptrInfo.child});
+                                if (options.diagnostics) |diag| diag.setMessageFmt("expected array of {}, found string", .{ptrInfo.child});
                                 return error.UnexpectedToken;
                             }
 
@@ -712,11 +714,10 @@ pub fn innerParseFromValue(
         .int, .comptime_int => {
             switch (source) {
                 .float => |f| {
+                    errdefer if (options.diagnostics) |diag| diag.setMessageFmt("failed to parse. expected: {s} found: {d}", .{ @typeName(T), f });
                     if (@round(f) != f) {
-                        if (options.diagnostics) |diag| diag.setMessageFmt("failed to parse. expected: {s} found: {d}", .{ @typeName(T), f });
                         return error.InvalidNumber;
                     }
-                    errdefer if (options.diagnostics) |diag| diag.setMessageFmt("failed to parse. expected: {s} found: {d}", .{ @typeName(T), f });
                     if (f > @as(@TypeOf(f), @floatFromInt(std.math.maxInt(T)))) return error.Overflow;
                     if (f < @as(@TypeOf(f), @floatFromInt(std.math.minInt(T)))) return error.Overflow;
                     return @intFromFloat(f);
@@ -754,7 +755,7 @@ pub fn innerParseFromValue(
                     return error.InvalidEnumTag;
                 },
                 .number_string, .string => |s| return sliceToEnum(T, s, options),
-                else => |t| return typeError(options.diagnostics, t, "enum (float, int, number or string)"),
+                else => |t| return typeError(options.diagnostics, t, "enum (int, number or string)"),
             }
         },
         .@"union" => |unionInfo| {
@@ -769,7 +770,7 @@ pub fn innerParseFromValue(
                 return error.UnexpectedToken;
             }
             if (source.object.count() != 1) {
-                if (options.diagnostics) |diag| diag.setMessage("tagged union requires only one field");
+                if (options.diagnostics) |diag| diag.setMessage("tagged union requires exactly one field");
                 return error.UnexpectedToken;
             }
 
