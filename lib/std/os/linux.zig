@@ -3039,6 +3039,20 @@ pub fn statx(dirfd: fd_t, path: [*:0]const u8, flags: u32, mask: STATX, statx_bu
     );
 }
 
+pub fn statfs(path: [*:0]const u8, statfs_buf: *Statfs) usize {
+    return if (@hasField(SYS, "statfs64"))
+        syscall3(.statfs64, @intFromPtr(path), @sizeOf(Statfs), @intFromPtr(statfs_buf))
+    else
+        syscall2(.statfs, @intFromPtr(path), @intFromPtr(statfs_buf));
+}
+
+pub fn fstatfs(fd: fd_t, statfs_buf: *Statfs) usize {
+    return if (@hasField(SYS, "fstatfs64"))
+        syscall3(.fstatfs64, fd, @sizeOf(Statfs), @intFromPtr(statfs_buf))
+    else
+        syscall2(.fstatfs, fd, @intFromPtr(statfs_buf));
+}
+
 pub fn listxattr(path: [*:0]const u8, list: [*]u8, size: usize) usize {
     return syscall3(.listxattr, @intFromPtr(path), @intFromPtr(list), size);
 }
@@ -8573,143 +8587,236 @@ comptime {
     assert(@sizeOf(Statx) == 0x100);
 }
 
-pub const FSTYPE = enum(c_ulong) {
+pub const FSTYPE = enum(c_long) {
     ADFS_SUPER_MAGIC = 0xadf5,
     AFFS_SUPER_MAGIC = 0xadff,
-    AFS_SUPER_MAGIC = 0x5346414f,
-    ANON_INODE_FS_MAGIC = 0x09041934,
+    AFS_SUPER_MAGIC = 0x5346414F,
     AUTOFS_SUPER_MAGIC = 0x0187,
-    BDEVFS_MAGIC = 0x62646576,
-    BEFS_SUPER_MAGIC = 0x42465331,
-    BFS_MAGIC = 0x1badface,
-    BINFMTFS_MAGIC = 0x42494e4d,
-    BPF_FS_MAGIC = 0xcafe4a11,
-    BTRFS_SUPER_MAGIC = 0x9123683e,
-    BTRFS_TEST_MAGIC = 0x73727279,
-    CGROUP_SUPER_MAGIC = 0x27e0eb,
-    CGROUP2_SUPER_MAGIC = 0x63677270,
-    CIFS_MAGIC_NUMBER = 0xff534d42,
+    CEPH_SUPER_MAGIC = 0x00c36400,
     CODA_SUPER_MAGIC = 0x73757245,
-    COH_SUPER_MAGIC = 0x012ff7b7,
+    CONFIGFS_MAGIC = 0x62656570,
     CRAMFS_MAGIC = 0x28cd3d45,
+    CRAMFS_MAGIC_WEND = 0x453dcd28,
     DEBUGFS_MAGIC = 0x64626720,
-    DEVFS_SUPER_MAGIC = 0x1373,
-    DEVPTS_SUPER_MAGIC = 0x1cd1,
-    ECRYPTFS_SUPER_MAGIC = 0xf15f,
-    EFIVARFS_MAGIC = 0xde5e81e4,
-    EFS_SUPER_MAGIC = 0x00414a53,
-    EXT_SUPER_MAGIC = 0x137d,
-    EXT2_OLD_SUPER_MAGIC = 0xef51,
-    EXT4_SUPER_MAGIC = 0xef53,
-    F2FS_SUPER_MAGIC = 0xf2f52010,
-    FUSE_SUPER_MAGIC = 0x65735546,
-    FUTEXFS_SUPER_MAGIC = 0xbad1dea,
-    HFS_SUPER_MAGIC = 0x4244,
-    HOSTFS_SUPER_MAGIC = 0x00c0ffee,
-    HPFS_SUPER_MAGIC = 0xf995e849,
-    HUGETLBFS_MAGIC = 0x958458f6,
-    ISOFS_SUPER_MAGIC = 0x9660,
-    JFFS2_SUPER_MAGIC = 0x72b6,
-    JFS_SUPER_MAGIC = 0x3153464a,
-    MINIX_SUPER_MAGIC = 0x137f,
-    MINIX_SUPER_MAGIC2 = 0x138f,
-    MINIX2_SUPER_MAGIC = 0x2468,
-    MINIX2_SUPER_MAGIC2 = 0x2478,
-    MINIX3_SUPER_MAGIC = 0x4d5a,
-    MQUEUE_MAGIC = 0x19800202,
-    MSDOS_SUPER_MAGIC = 0x4d44,
-    MTD_INODE_FS_MAGIC = 0x11307854,
-    NCP_SUPER_MAGIC = 0x564c,
-    NFS_SUPER_MAGIC = 0x6969,
-    NILFS_SUPER_MAGIC = 0x3434,
-    NSFS_MAGIC = 0x6e736673,
-    NTFS_SB_MAGIC = 0x5346544e,
-    OCFS2_SUPER_MAGIC = 0x7461636f,
-    OPENPROM_SUPER_MAGIC = 0x9fa1,
-    OVERLAYFS_SUPER_MAGIC = 0x794c7630,
-    PIPEFS_MAGIC = 0x50495045,
-    PROC_SUPER_MAGIC = 0x9fa0,
-    PSTOREFS_MAGIC = 0x6165676c,
-    QNX4_SUPER_MAGIC = 0x002f,
-    QNX6_SUPER_MAGIC = 0x68191122,
-    RAMFS_MAGIC = 0x858458f6,
-    REISERFS_SUPER_MAGIC = 0x52654973,
-    ROMFS_MAGIC = 0x7275,
     SECURITYFS_MAGIC = 0x73636673,
     SELINUX_MAGIC = 0xf97cff8c,
     SMACK_MAGIC = 0x43415d53,
-    SMB_SUPER_MAGIC = 0x517b,
-    SMB2_MAGIC_NUMBER = 0xfe534d42,
-    SOCKFS_MAGIC = 0x534f434b,
-    SQUASHFS_MAGIC = 0x73717368,
-    SYSFS_MAGIC = 0x62656572,
-    SYSV2_SUPER_MAGIC = 0x012ff7b6,
-    SYSV4_SUPER_MAGIC = 0x012ff7b5,
+    RAMFS_MAGIC = 0x858458f6,
     TMPFS_MAGIC = 0x01021994,
-    TRACEFS_MAGIC = 0x74726163,
-    UDF_SUPER_MAGIC = 0x15013346,
-    UFS_MAGIC = 0x00011954,
-    USBDEVICE_SUPER_MAGIC = 0x9fa2,
-    V9FS_MAGIC = 0x01021997,
-    VXFS_SUPER_MAGIC = 0xa501fcf5,
+    HUGETLBFS_MAGIC = 0x958458f6,
+    SQUASHFS_MAGIC = 0x73717368,
+    ECRYPTFS_SUPER_MAGIC = 0xf15f,
+    EFS_SUPER_MAGIC = 0x414A53,
+    EROFS_SUPER_MAGIC_V1 = 0xE0F5E1E2,
+    EXT2_SUPER_MAGIC = 0xEF53,
+    EXT3_SUPER_MAGIC = 0xEF53,
     XENFS_SUPER_MAGIC = 0xabba1974,
-    XENIX_SUPER_MAGIC = 0x012ff7b4,
+    EXT4_SUPER_MAGIC = 0xEF53,
+    BTRFS_SUPER_MAGIC = 0x9123683E,
+    NILFS_SUPER_MAGIC = 0x3434,
+    F2FS_SUPER_MAGIC = 0xF2F52010,
+    HPFS_SUPER_MAGIC = 0xf995e849,
+    ISOFS_SUPER_MAGIC = 0x9660,
+    JFFS2_SUPER_MAGIC = 0x72b6,
     XFS_SUPER_MAGIC = 0x58465342,
-    _XIAFS_SUPER_MAGIC = 0x012fd16d,
+    PSTOREFS_MAGIC = 0x6165676C,
+    EFIVARFS_MAGIC = 0xde5e81e4,
+    HOSTFS_SUPER_MAGIC = 0x00c0ffee,
+    OVERLAYFS_SUPER_MAGIC = 0x794c7630,
+    FUSE_SUPER_MAGIC = 0x65735546,
+    BCACHEFS_SUPER_MAGIC = 0xca451a4e,
 
-    pub const EXT2_SUPER_MAGIC: @This() = @enumFromInt(0xef53);
-    pub const EXT3_SUPER_MAGIC: @This() = @enumFromInt(0xef53);
+    MINIX_SUPER_MAGIC = 0x137F,
+    MINIX_SUPER_MAGIC2 = 0x138F,
+    MINIX2_SUPER_MAGIC = 0x2468,
+    MINIX2_SUPER_MAGIC2 = 0x2478,
+    MINIX3_SUPER_MAGIC = 0x4d5a,
+
+    MSDOS_SUPER_MAGIC = 0x4d44,
+    EXFAT_SUPER_MAGIC = 0x2011BAB0,
+    NCP_SUPER_MAGIC = 0x564c,
+    NFS_SUPER_MAGIC = 0x6969,
+    OCFS2_SUPER_MAGIC = 0x7461636f,
+    OPENPROM_SUPER_MAGIC = 0x9fa1,
+    QNX4_SUPER_MAGIC = 0x002f,
+    QNX6_SUPER_MAGIC = 0x68191122,
+    AFS_FS_MAGIC = 0x6B414653,
+
+    REISERFS_SUPER_MAGIC = 0x52654973,
+    SMB_SUPER_MAGIC = 0x517B,
+    CIFS_SUPER_MAGIC = 0xFF534D42,
+    SMB2_SUPER_MAGIC = 0xFE534D42,
+
+    CGROUP_SUPER_MAGIC = 0x27e0eb,
+    CGROUP2_SUPER_MAGIC = 0x63677270,
+
+    RDTGROUP_SUPER_MAGIC = 0x7655821,
+
+    STACK_END_MAGIC = 0x57AC6E9D,
+
+    TRACEFS_MAGIC = 0x74726163,
+
+    V9FS_MAGIC = 0x01021997,
+
+    BDEVFS_MAGIC = 0x62646576,
+    DAXFS_MAGIC = 0x64646178,
+    BINFMTFS_MAGIC = 0x42494e4d,
+    DEVPTS_SUPER_MAGIC = 0x1cd1,
+    BINDERFS_SUPER_MAGIC = 0x6c6f6f70,
+    FUTEXFS_SUPER_MAGIC = 0xBAD1DEA,
+    PIPEFS_MAGIC = 0x50495045,
+    PROC_SUPER_MAGIC = 0x9fa0,
+    SOCKFS_MAGIC = 0x534F434B,
+    SYSFS_MAGIC = 0x62656572,
+    USBDEVICE_SUPER_MAGIC = 0x9fa2,
+    MTD_INODE_FS_MAGIC = 0x11307854,
+    ANON_INODE_FS_MAGIC = 0x09041934,
+    BTRFS_TEST_MAGIC = 0x73727279,
+    NSFS_MAGIC = 0x6e736673,
+    BPF_FS_MAGIC = 0xcafe4a11,
+    AAFS_MAGIC = 0x5a3c69f0,
+    ZONEFS_MAGIC = 0x5a4f4653,
+
+    UDF_SUPER_MAGIC = 0x15013346,
+    DMA_BUF_MAGIC = 0x444d4142,
+    DEVMEM_MAGIC = 0x454d444d,
+    SECRETMEM_MAGIC = 0x5345434d,
+    PID_FS_MAGIC = 0x50494446,
+    GUEST_MEMFD_MAGIC = 0x474d454d,
+    NULL_FS_MAGIC = 0x4E554C4C,
+    FAIL_FS_MAGIC = 0x4641494C,
 };
 
-// this is cobbled together from glibc and musl headers
+// taken from the linux statfs header
 pub const ST = bitpack struct(c_ulong) {
-    RDONLY: bool,
-    NOSUID: bool,
-    NODEV: bool,
-    NOEXEC: bool,
-    SYNCHRONOUS: bool,
-    _padding1: u1,
-    MANDLOCK: bool,
-    WRITE: bool,
-    APPEND: bool,
-    IMMUTABLE: bool,
-    NOATIME: bool,
-    NODIRATIME: bool,
-    RELATIME: bool,
-    NOSYMFOLLOW: bool,
+    RDONLY: bool = false, // mount read-only
+    NOSUID: bool = false, // ignore suid and sgid bits
+    NODEV: bool = false, // disallow access to device special files
+    NOEXEC: bool = false, // disallow program execution
+    SYNCHRONOUS: bool = false, // writes are synced at once
+    VALID: bool = false, // f_flags support is implemented
+    MANDLOCK: bool = false, // allow mandatory locks on an FS
+    _glibc_padding: u3 = 0, // these are used by glibc
+    NOATIME: bool = false, // do not update access times
+    NODIRATIME: bool = false, // do not update directory access times
+    RELATIME: bool = false, // update atime relative to mtime/ctime
+    NOSYMFOLLOW: bool = false, // do not follow symlinks
     _: @Int(.unsigned, @bitSizeOf(c_ulong) - 14),
 };
 
+const statfs_word = if (@bitSizeOf(c_long) == 64) c_long else u32;
+// aarch64: generic
+// arm: generic
 // to quote the man page: "the statfs structure is defined approximately as follows"
-pub const Statfs = extern struct {
-    type: FSTYPE,
-    bsize: blksize_t,
-    blocks: blkcnt_t,
-    bfree: blkcnt_t,
-    bavail: blkcnt_t,
-
-    files: u64,
-    ffree: u64,
-    fsid: fsid_t,
-    namelen: c_ulong,
-    frsize: c_ulong,
-    flags: ST,
-    spare: [4]c_ulong,
-};
-
-pub const Statvfs = extern struct {
-    bsize: blksize_t, // Filesystem block size
-    frsize: c_ulong, // Fragment size
-    blocks: blkcnt_t, // Size of fs in f_frsize units
-    bfree: blkcnt_t, // Number of free blocks
-    bavail: blkcnt_t, // Number of free blocks for unprivileged users
-    files: u64, // Number of inodes
-    ffree: u64, // Number of free inodes
-    favail: u64, // Number of free inodes for unprivileged users
-    fsid: u64, // Filesystem ID
-    flags: ST, // Mount flags
-    namemax: c_ulong, // Maximum filename length
-    _padding: [6]c_int = @splat(0),
+pub const Statfs = if (@hasField(SYS, "statfs64"))
+    if (native_arch.family() == .s390x) extern struct {
+        type: c_int,
+        bsize: c_int,
+        blocks: c_longlong,
+        bfree: c_longlong,
+        bavail: c_longlong,
+        files: c_longlong,
+        ffree: c_longlong,
+        fsid: kernel_fsid_t,
+        namelen: c_int,
+        frsize: c_int,
+        flags: c_int,
+        spare: [5]c_int,
+    } else if (native_arch.isAarch64() or native_arch.isArm() or native_arch.isX86())
+        bitpack struct {
+            type: statfs_word,
+            bsize: statfs_word,
+            blocks: u64,
+            bfree: u64,
+            bavail: u64,
+            files: u64,
+            ffree: u64,
+            fsid: kernel_fsid_t,
+            namelen: statfs_word,
+            frsize: statfs_word,
+            flags: statfs_word,
+            spare: [4]statfs_word,
+        }
+    else if (native_arch.isMips32()) extern struct {
+        type: u32,
+        bsize: u32,
+        frsize: u32,
+        _: u32,
+        blocks: u64,
+        bfree: u64,
+        files: u64,
+        ffree: u64,
+        bavail: u64,
+        fsid: kernel_fsid_t,
+        namelen: u32,
+        flags: u32,
+        spare: [5]u32,
+    } else if (native_arch.isMips64()) extern struct {
+        type: c_long,
+        bsize: c_long,
+        frsize: c_long,
+        blocks: c_long,
+        bfree: c_long,
+        files: c_long,
+        ffree: c_long,
+        bavail: c_long,
+        fsid: kernel_fsid_t,
+        namelen: c_long,
+        flags: c_long,
+        spare: [5]c_long,
+    } else extern struct {
+        type: statfs_word,
+        bsize: statfs_word,
+        blocks: u64,
+        bfree: u64,
+        bavail: u64,
+        files: u64,
+        ffree: u64,
+        fsid: kernel_fsid_t,
+        namelen: statfs_word,
+        frsize: statfs_word,
+        flags: statfs_word,
+        spare: [4]statfs_word,
+    }
+else if (native_arch.family() == .s390x) extern struct {
+    type: c_uint,
+    bsize: c_uint,
+    blocks: c_ulong,
+    bfree: c_ulong,
+    bavail: c_ulong,
+    files: c_ulong,
+    ffree: c_ulong,
+    fsid: kernel_fsid_t,
+    namelen: c_uint,
+    frsize: c_uint,
+    flags: c_uint,
+    spare: [5]c_uint,
+} else if (native_arch.isMips()) extern struct {
+    type: c_long,
+    bsize: c_long,
+    frsize: c_long,
+    blocks: c_long,
+    bfree: c_long,
+    files: c_long,
+    ffree: c_long,
+    bavail: c_long,
+    fsid: kernel_fsid_t,
+    namelen: c_long,
+    flags: c_long,
+    spare: [5]c_long,
+} else extern struct {
+    type: statfs_word,
+    bsize: statfs_word,
+    blocks: statfs_word,
+    bfree: statfs_word,
+    bavail: statfs_word,
+    files: statfs_word,
+    ffree: statfs_word,
+    fsid: kernel_fsid_t,
+    namelen: statfs_word,
+    frsize: statfs_word,
+    flags: statfs_word,
+    spare: [4]statfs_word,
 };
 
 pub const addrinfo = extern struct {
