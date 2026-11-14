@@ -481,7 +481,7 @@ fn findModule(si: *SelfInfo, gpa: Allocator, io: Io, address: usize) Error!*Modu
             break :base info.fbase;
         },
     };
-    try si.mutex.lock(io);
+    si.mutex.lockUncancelable(io);
     errdefer si.mutex.unlock(io);
     const gop = try si.modules.getOrPutAdapted(gpa, @intFromPtr(text_base), Module.Adapter{});
     errdefer comptime unreachable;
