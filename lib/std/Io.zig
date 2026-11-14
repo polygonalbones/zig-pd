@@ -1080,15 +1080,15 @@ pub const Timestamp = struct {
     }
 
     pub fn toMicroseconds(t: Timestamp) i64 {
-        return @intCast(@divTrunc(t.nanoseconds, std.time.ns_per_us));
+        return @intCast(@divFloor(t.nanoseconds, std.time.ns_per_us));
     }
 
     pub fn toMilliseconds(t: Timestamp) i64 {
-        return @intCast(@divTrunc(t.nanoseconds, std.time.ns_per_ms));
+        return @intCast(@divFloor(t.nanoseconds, std.time.ns_per_ms));
     }
 
     pub fn toSeconds(t: Timestamp) i64 {
-        return @intCast(@divTrunc(t.nanoseconds, std.time.ns_per_s));
+        return @intCast(@divFloor(t.nanoseconds, std.time.ns_per_s));
     }
 
     pub fn toNanoseconds(t: Timestamp) i96 {
@@ -1115,6 +1115,195 @@ pub const Timestamp = struct {
         return math.compare(lhs.nanoseconds, op, rhs.nanoseconds);
     }
 };
+
+test "Timestamp.toMicroseconds rounds a positive fractional microsecond down" {
+    const timestamp = Timestamp{ .nanoseconds = 1_999 };
+    const expected = 1;
+
+    const actual = timestamp.toMicroseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toMicroseconds preserves an exact positive microsecond" {
+    const timestamp = Timestamp{ .nanoseconds = 1_000 };
+    const expected = 1;
+
+    const actual = timestamp.toMicroseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toMicroseconds rounds a positive sub-microsecond timestamp to zero" {
+    const timestamp = Timestamp{ .nanoseconds = 999 };
+    const expected = 0;
+
+    const actual = timestamp.toMicroseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toMicroseconds handles the Unix epoch" {
+    const timestamp = Timestamp{ .nanoseconds = 0 };
+    const expected = 0;
+
+    const actual = timestamp.toMicroseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toMicroseconds rounds a negative sub-microsecond timestamp to minus one" {
+    const timestamp = Timestamp{ .nanoseconds = -1 };
+    const expected = -1;
+
+    const actual = timestamp.toMicroseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toMicroseconds preserves an exact negative microsecond" {
+    const timestamp = Timestamp{ .nanoseconds = -1_000 };
+    const expected = -1;
+
+    const actual = timestamp.toMicroseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toMicroseconds rounds a negative fractional microsecond down" {
+    const timestamp = Timestamp{ .nanoseconds = -1_001 };
+    const expected = -2;
+
+    const actual = timestamp.toMicroseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toMilliseconds rounds a positive fractional millisecond down" {
+    const timestamp = Timestamp{ .nanoseconds = 1_999_999 };
+    const expected = 1;
+
+    const actual = timestamp.toMilliseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toMilliseconds preserves an exact positive millisecond" {
+    const timestamp = Timestamp{ .nanoseconds = 1_000_000 };
+    const expected = 1;
+
+    const actual = timestamp.toMilliseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toMilliseconds rounds a positive sub-millisecond timestamp to zero" {
+    const timestamp = Timestamp{ .nanoseconds = 999_999 };
+    const expected = 0;
+
+    const actual = timestamp.toMilliseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toMilliseconds handles the Unix epoch" {
+    const timestamp = Timestamp{ .nanoseconds = 0 };
+    const expected = 0;
+
+    const actual = timestamp.toMilliseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toMilliseconds rounds a negative sub-millisecond timestamp to minus one" {
+    const timestamp = Timestamp{ .nanoseconds = -1 };
+    const expected = -1;
+
+    const actual = timestamp.toMilliseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toMilliseconds preserves an exact negative millisecond" {
+    const timestamp = Timestamp{ .nanoseconds = -1_000_000 };
+    const expected = -1;
+
+    const actual = timestamp.toMilliseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toMilliseconds rounds a negative fractional millisecond down" {
+    const timestamp = Timestamp{ .nanoseconds = -1_000_001 };
+    const expected = -2;
+
+    const actual = timestamp.toMilliseconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toSeconds rounds a positive fractional second down" {
+    const timestamp = Timestamp{ .nanoseconds = 1_999_999_999 };
+    const expected = 1;
+
+    const actual = timestamp.toSeconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toSeconds preserves an exact positive second" {
+    const timestamp = Timestamp{ .nanoseconds = 1_000_000_000 };
+    const expected = 1;
+
+    const actual = timestamp.toSeconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toSeconds rounds a positive sub-second timestamp to zero" {
+    const timestamp = Timestamp{ .nanoseconds = 999_999_999 };
+    const expected = 0;
+
+    const actual = timestamp.toSeconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toSeconds handles the Unix epoch" {
+    const timestamp = Timestamp{ .nanoseconds = 0 };
+    const expected = 0;
+
+    const actual = timestamp.toSeconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toSeconds rounds a negative sub-second timestamp to minus one" {
+    const timestamp = Timestamp{ .nanoseconds = -1 };
+    const expected = -1;
+
+    const actual = timestamp.toSeconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toSeconds preserves an exact negative second" {
+    const timestamp = Timestamp{ .nanoseconds = -1_000_000_000 };
+    const expected = -1;
+
+    const actual = timestamp.toSeconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
+
+test "Timestamp.toSeconds rounds a negative fractional second down" {
+    const timestamp = Timestamp{ .nanoseconds = -1_000_000_001 };
+    const expected = -2;
+
+    const actual = timestamp.toSeconds();
+
+    try std.testing.expectEqual(expected, actual);
+}
 
 pub const Duration = struct {
     nanoseconds: i96,
