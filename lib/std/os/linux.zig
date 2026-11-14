@@ -102,7 +102,7 @@ pub fn clone(
     flags: u32,
     arg: usize,
     ptid: ?*pid_t,
-    tp: usize, // aka tls
+    tls: usize,
     ctid: ?*pid_t,
 ) usize {
     // Can't directly call a naked function; cast to C calling convention first.
@@ -114,7 +114,7 @@ pub fn clone(
         ?*pid_t,
         usize,
         ?*pid_t,
-    ) callconv(.c) usize, @ptrCast(&syscall_bits.clone))(func, stack, flags, arg, ptid, tp, ctid);
+    ) callconv(.c) usize, @ptrCast(&syscall_bits.clone))(func, stack, flags, arg, ptid, tls, ctid);
 }
 
 pub const ARCH = arch_bits.ARCH;
