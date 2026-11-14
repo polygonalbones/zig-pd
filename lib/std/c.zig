@@ -2704,6 +2704,9 @@ pub const SEEK = switch (native_os) {
     },
     else => void,
 };
+
+pub const ST = linux.ST; // not tested on non-linux
+
 pub const SHUT = switch (native_os) {
     .linux => linux.SHUT,
     .emscripten => emscripten.SHUT,
@@ -10530,6 +10533,42 @@ pub const fstatat = switch (native_os) {
     else => if (inode64) private.@"fstatat$INODE64" else private.fstatat,
 };
 
+pub const Statvfs = if (native_abi.isGnu())
+    extern struct {
+        bsize: blksize_t, // Filesystem block size
+        frsize: c_ulong, // Fragment size
+        blocks: c_ulong, // Size of fs in f_frsize units
+        bfree: c_ulong, // Number of free blocks
+        bavail: c_ulong, // Number of free blocks for unprivileged users
+        files: c_ulong, // Number of inodes
+        ffree: c_ulong, // Number of free inodes
+        favail: c_ulong, // Number of free inodes for unprivileged users
+        fsid: u64, // Filesystem ID
+        flags: linux.ST, // Mount flags
+        namemax: c_ulong, // Maximum filename length
+        type: c_uint, // this is nonstandard but apparently present in gnu ????
+        _padding: [5]c_int = @splat(0),
+    }
+else if (native_abi.isMusl())
+    extern struct {
+        bsize: blksize_t, // Filesystem block size
+        frsize: c_ulong, // Fragment size
+        blocks: blkcnt_t, // Size of fs in f_frsize units
+        bfree: blkcnt_t, // Number of free blocks
+        bavail: blkcnt_t, // Number of free blocks for unprivileged users
+        files: u64, // Number of inodes
+        ffree: u64, // Number of free inodes
+        favail: u64, // Number of free inodes for unprivileged users
+        fsid: u64, // Filesystem ID
+        flags: ST, // Mount flags
+        namemax: c_ulong, // Maximum filename length
+        _padding: [6]c_int = @splat(0),
+    }
+else
+    @compileError("TODO: implement statvfs struct for this abi");
+
+pub extern "c" fn statvfs(path: [*:0]const u8, buf: *Statvfs) c_int;
+pub extern "c" fn fstatvfs(file: fd_t, buf: *Statvfs) c_int;
 pub extern "c" fn statx(dirfd: fd_t, path: [*:0]const u8, flags: u32, mask: linux.STATX, buf: *linux.Statx) c_int;
 
 pub const getpwent = switch (native_os) {
