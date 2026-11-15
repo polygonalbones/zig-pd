@@ -755,7 +755,7 @@ pub fn innerParseFromValue(
                     return error.InvalidEnumTag;
                 },
                 .number_string, .string => |s| return sliceToEnum(T, s, options),
-                else => |t| return typeError(options.diagnostics, t, "enum (int, number or string)"),
+                else => |t| return typeError(options.diagnostics, t, "enum (int or string)"),
             }
         },
         .@"union" => |unionInfo| {
