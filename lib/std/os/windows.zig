@@ -5381,6 +5381,7 @@ pub const LDR = struct {
         LIBRARY_SEARCH_SYSTEM32: bool = false,
         LIBRARY_SEARCH_DEFAULT_DIRS: bool = false,
         LIBRARY_SAFE_CURRENT_DIRS: bool = false,
+        _: u18 = 0,
     };
 };
 
