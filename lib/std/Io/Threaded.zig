@@ -5535,7 +5535,7 @@ fn dirOpenDirPosix(
         } else switch (native_os) {
             .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => {
                 flags.EXEC = true;
-             },
+            },
             else => {},
         }
     }
