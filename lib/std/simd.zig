@@ -274,6 +274,27 @@ pub fn shiftElementsLeft(vec: anytype, comptime amount: VectorCount(@TypeOf(vec)
     return mergeShift(vec, @as(V, @splat(shift_in)), amount);
 }
 
+/// Returns a vector shuffled with itself.
+pub fn swizzle(
+    vec: anytype,
+    comptime mask: anytype,
+) @Vector(mask.len, std.meta.Child(@TypeOf(vec))) {
+    return @shuffle(
+        std.meta.Child(@TypeOf(vec)),
+        vec,
+        undefined,
+        // Reject negative indices
+        @as(@Vector(mask.len, usize), mask),
+    );
+}
+
+test swizzle {
+    const vec: @Vector(4, f32) = .{ 10, 20, 30, 40 };
+    const swizzled = swizzle(vec, .{ 3, 2, 1, 0, 0, 1, 2, 3 });
+    try std.testing.expectEqual(@Vector(8, f32), @TypeOf(swizzled));
+    try std.testing.expectEqual(@Vector(8, f32){ 40, 30, 20, 10, 10, 20, 30, 40 }, swizzled);
+}
+
 /// Elements are shifted leftwards (towards lower indices). Elements that leave to the left will reappear to the right in the same order.
 pub fn rotateElementsLeft(vec: anytype, comptime amount: VectorCount(@TypeOf(vec))) @TypeOf(vec) {
     return mergeShift(vec, vec, amount);
