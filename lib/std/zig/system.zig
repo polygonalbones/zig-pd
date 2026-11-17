@@ -405,15 +405,10 @@ pub fn resolveTargetQuery(
             .linux, .illumos => {
                 const uts = posix.uname();
                 const release = mem.sliceTo(&uts.release, 0);
-
-                // The release field sometimes has a weird format,
-                // `Version.parse` will attempt to find some meaningful interpretation.
-                if (std.SemanticVersion.parse(release)) |ver| {
-                    var stripped = ver;
-                    stripped.pre = null;
-                    stripped.build = null;
-                    os.version_range.linux.range.min = stripped;
-                    os.version_range.linux.range.max = stripped;
+                const version_end = mem.indexOfAny(u8, release, "-+") orelse release.len;
+                if (std.SemanticVersion.parse(release[0..version_end])) |ver| {
+                    os.version_range.linux.range.min = ver;
+                    os.version_range.linux.range.max = ver;
                 } else |err| switch (err) {
                     error.Overflow,
                     error.InvalidVersion,
