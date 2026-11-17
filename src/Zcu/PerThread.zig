@@ -1747,6 +1747,7 @@ fn analyzeNavVal(
 
     const ty_src = block.src(.{ .node_offset_var_decl_ty = .zero });
     const init_src = block.src(.{ .node_offset_var_decl_init = .zero });
+
     const align_src = block.src(.{ .node_offset_var_decl_align = .zero });
     const section_src = block.src(.{ .node_offset_var_decl_section = .zero });
     const addrspace_src = block.src(.{ .node_offset_var_decl_addrspace = .zero });
@@ -1787,7 +1788,14 @@ fn analyzeNavVal(
             assert(nav_ty.zigTypeTag(zcu) == .@"fn");
             break :is_const true;
         },
-        .@"const" => true,
+        .@"const" => {
+            if (zir_decl.linkage == .@"extern") try sema.validateExternConstType(
+                &block,
+                block.nodeOffset(.zero),
+                nav_ty,
+            );
+            break :is_const true;
+        },
         .@"var" => {
             try sema.validateVarType(
                 &block,
