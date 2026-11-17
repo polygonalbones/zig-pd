@@ -1791,8 +1791,9 @@ fn analyzeNavVal(
         .@"const" => {
             if (zir_decl.linkage == .@"extern") try sema.validateExternConstType(
                 &block,
-                block.nodeOffset(.zero),
+                ty_src,
                 nav_ty,
+                old_nav.analysis.?.zir_index,
             );
             break :is_const true;
         },

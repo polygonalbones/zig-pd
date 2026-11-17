@@ -1403,6 +1403,13 @@ pub const SrcLoc = struct {
                     .simple_var_decl,
                     .aligned_var_decl,
                     => tree.fullVarDecl(node).?,
+
+                    .fn_proto,
+                    .fn_proto_simple,
+                    .fn_proto_multi,
+                    .fn_proto_one,
+                    => return tree.nodeToSpan(node),
+
                     else => unreachable,
                 };
                 if (full.ast.type_node.unwrap()) |type_node| {
@@ -1458,6 +1465,13 @@ pub const SrcLoc = struct {
                     .aligned_var_decl,
                     .simple_var_decl,
                     => tree.fullVarDecl(node).?.ast.init_node.unwrap().?,
+
+                    .fn_proto,
+                    .fn_proto_simple,
+                    .fn_proto_multi,
+                    .fn_proto_one,
+                    => return tree.nodeToSpan(node),
+
                     .assign_destructure => tree.assignDestructure(node).ast.value_expr,
                     else => unreachable,
                 };
@@ -1720,8 +1734,13 @@ pub const SrcLoc = struct {
             .fn_proto_param, .fn_proto_param_type => |fn_proto_param| {
                 const tree = try src_loc.file_scope.getTree(zcu);
                 const node = fn_proto_param.fn_proto_node_offset.toAbsolute(src_loc.base_node);
+
                 var buf: [1]Ast.Node.Index = undefined;
-                const full = tree.fullFnProto(&buf, node).?;
+                const full = tree.fullFnProto(&buf, if (tree.fullVarDecl(node)) |decl|
+                    decl.ast.type_node.unwrap().?
+                else
+                    node).?;
+
                 var it = full.iterate(tree);
                 var i: usize = 0;
                 while (it.next()) |param| : (i += 1) {
@@ -1854,7 +1873,10 @@ pub const SrcLoc = struct {
                 const tree = try src_loc.file_scope.getTree(zcu);
                 const node = node_off.toAbsolute(src_loc.base_node);
                 var buf: [1]Ast.Node.Index = undefined;
-                const full = tree.fullFnProto(&buf, node).?;
+                const full = tree.fullFnProto(&buf, if (tree.fullVarDecl(node)) |decl|
+                    decl.ast.type_node.unwrap().?
+                else
+                    node).?;
                 return tree.nodeToSpan(full.ast.return_type.unwrap().?);
             },
             .node_offset_param => |node_off| {

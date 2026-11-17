@@ -25700,6 +25700,7 @@ pub fn validateExternConstType(
     block: *Block,
     src: LazySrcLoc,
     ty: Type,
+    maybe_func_decl_inst: ?InternPool.TrackedInst.Index,
 ) CompileError!void {
     const pt = sema.pt;
     const zcu = pt.zcu;
@@ -25728,7 +25729,7 @@ pub fn validateExternConstType(
             func_ty_info.param_types.get(ip),
             .fromInterned(func_ty_info.return_type),
             src,
-            null,
+            maybe_func_decl_inst,
         );
     }
 }
