@@ -1520,7 +1520,6 @@ pub const Object = struct {
             },
             .error_set => {
                 assert(ty.toIntern() != .anyerror_type); // handled specially in `updateConst`; will be populated by `emit` instead
-
                 // Error sets are just named wrappers around `anyerror`.
                 return o.builder.debugTypedefType(
                     name,
@@ -1573,7 +1572,6 @@ pub const Object = struct {
                 for (fn_info.param_types.get(ip)) |param_ty_ip| {
                     const param_ty: Type = .fromInterned(param_ty_ip);
                     if (!param_ty.hasRuntimeBits(zcu)) continue;
-
                     if (isByRef(param_ty, zcu)) {
                         const ptr_ty = try pt.singleConstPtrType(param_ty);
                         debug_param_types.appendAssumeCapacity(try o.getDebugType(pt, ptr_ty));
