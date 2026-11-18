@@ -27774,7 +27774,7 @@ fn elemValVector(
     try sema.validateRuntimeElemAccess(block, elem_index_src, elem_ty, vector_src);
     try sema.validateRuntimeValue(block, vector_src, vector);
 
-    return block.addBinOp(.array_elem_val, vector, elem_index);
+    return block.addBinOp(.vec_elem_val, vector, elem_index);
 }
 
 fn elemPtrVector(
@@ -30715,6 +30715,16 @@ fn coerceArrayLike(
     {
         try sema.requireRuntimeBlock(block, inst_src, null);
         return block.addTyOp(.array_to_vector, dest_ty, inst);
+    }
+
+    // As above, let the backend lower the conversion for vectors to arrays.
+    if (dest_ty.zigTypeTag(zcu) == .array and
+        inst_ty.isVector(zcu) and
+        inst_ty.childType(zcu).toIntern() == dest_elem_ty.toIntern() and
+        sema.resolveValue(inst) == null)
+    {
+        try sema.requireRuntimeBlock(block, inst_src, null);
+        return block.addTyOp(.vector_to_array, dest_ty, inst);
     }
 
     const dest_len_including_sent = try sema.usizeCast(block, dest_ty_src, dest_ty.arrayLenIncludingSentinel(zcu));

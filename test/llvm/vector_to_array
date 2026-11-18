@@ -1,0 +1,55 @@
+#skip amdgcn-amdhsa-none-baseline-whole-llvm-debug-lld
+
+#skip bpfeb-freestanding-none-baseline-whole-llvm-debug-lld
+
+#skip bpfel-freestanding-none-baseline-whole-llvm-debug-lld
+
+#skip csky-freestanding-f32-baseline-whole-llvm-debug-lld
+#skip csky-freestanding-none-baseline-whole-llvm-debug-lld
+#skip csky-freestanding-sf-baseline-whole-llvm-debug-lld
+#skip csky-linux-f32-baseline-whole-llvm-debug-lld
+#skip csky-linux-gnu-baseline-whole-llvm-debug-lld
+#skip csky-linux-gnusf-baseline-whole-llvm-debug-lld
+#skip csky-linux-none-baseline-whole-llvm-debug-lld
+#skip csky-linux-sf-baseline-whole-llvm-debug-lld
+
+#skip nvptx-cuda-none-baseline-whole-llvm-debug-lld
+#skip nvptx-nvcl-none-baseline-whole-llvm-debug-lld
+
+#skip nvptx64-cuda-none-baseline-whole-llvm-debug-lld
+#skip nvptx64-nvcl-none-baseline-whole-llvm-debug-lld
+
+#skip spirv32-opencl-none-baseline-whole-llvm-debug-lld
+#skip spirv32-opengl-none-baseline-whole-llvm-debug-lld
+#skip spirv32-vulkan-none-baseline-whole-llvm-debug-lld
+
+#skip spirv64-amdhsa-none-baseline-whole-llvm-debug-lld
+#skip spirv64-opencl-none-baseline-whole-llvm-debug-lld
+#skip spirv64-vulkan-none-baseline-whole-llvm-debug-lld
+
+#zig build-obj {
+--name test -ofmt=llvmir -fno-lld -fno-new-linker
+-Mroot=test.zig
+#}
+
+#write test.zig {
+export fn entry(arr: *[16]u8, vec: *const @Vector(16, u8)) void {
+    arr.* = vec.*;
+}
+#}
+#update "one vector store"
+#check llvm {
+...
+define ... void @test.entry(ptr ... %arr, ptr ... %vec) ... {
+  ...
+  %arr.local = alloca [16 x i8], align ?
+  ...
+  %vec.load = load <16 x i8>, ptr %vec, align ?, !...
+  store <16 x i8> %vec.load, ptr %arr.local, align ?, !...
+  ...
+  call void @llvm.memcpy.p0.p0.isize(ptr align 1 %arr, ptr align 1 %arr.local, isize 16, i1 false), !...
+  ...
+}
+
+...
+#}

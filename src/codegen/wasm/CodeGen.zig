@@ -40,6 +40,7 @@ pub fn legalizeFeatures(_: *const std.Target) *const Air.Legalize.Features {
         .expand_packed_aggregate_init,
         .expand_array_splat,
         .expand_array_to_vector,
+        .expand_vector_to_array,
 
         .scalarize_add,
         .scalarize_add_optimized,
@@ -1779,8 +1780,10 @@ fn genInst(cg: *CodeGen, inst: Air.Inst.Index) InnerError!void {
         .cmp_lte_errors_len => cg.airCmpLteErrorsLen(inst),
 
         .array_elem_val => cg.airArrayElemVal(inst),
+        .vec_elem_val => cg.airArrayElemVal(inst),
         .array_to_slice => cg.airArrayToSlice(inst),
         .array_to_vector => unreachable, // legalize .expand_array_to_vector
+        .vector_to_array => unreachable, // legalize .expand_vector_to_array
         .alloc => cg.airAlloc(inst),
         .arg => cg.airArg(inst),
         .block => cg.airBlock(inst),

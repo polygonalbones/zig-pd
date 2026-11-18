@@ -96,6 +96,7 @@ pub fn legalizeFeatures(_: *const std.Target) *const Air.Legalize.Features {
 
         .expand_array_splat,
         .expand_array_to_vector,
+        .expand_vector_to_array,
     });
 }
 
@@ -4001,12 +4002,14 @@ fn genInst(cg: *CodeGen, inst: Air.Inst.Index) Error!void {
         .ptr_slice_len_ptr => try cg.airStructFieldPtrIndex(inst, 1),
         .ptr_slice_ptr_ptr => try cg.airStructFieldPtrIndex(inst, 0),
         .array_elem_val => try cg.airArrayElemVal(inst),
+        .vec_elem_val => try cg.airArrayElemVal(inst),
         .slice_elem_val => try cg.airSliceElemVal(inst),
         .slice_elem_ptr => try cg.airSliceElemPtr(inst),
         .ptr_elem_val => try cg.airPtrElemVal(inst),
         .ptr_elem_ptr => try cg.airPtrElemPtr(inst),
         .array_to_slice => try cg.airArrayToSlice(inst),
         .array_to_vector => unreachable, // legalize .expand_array_to_vector
+        .vector_to_array => unreachable, // legalize .expand_vector_to_array
         .int_from_float => try cg.airIntFromFloat(inst),
         .float_from_int => try cg.airFloatFromInt(inst),
         .reduce, .reduce_optimized => try cg.airReduce(inst),

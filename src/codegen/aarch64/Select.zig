@@ -206,6 +206,7 @@ pub fn analyze(isel: *Select, air_body: []const Air.Inst.Index) !void {
         .cmp_neq,
         .cmp_neq_optimized,
         .array_elem_val,
+        .vec_elem_val,
         .slice_elem_val,
         .ptr_elem_val,
         => {
@@ -259,6 +260,7 @@ pub fn analyze(isel: *Select, air_body: []const Air.Inst.Index) !void {
         .work_group_id,
         .spirv_runtime_array_len,
         .array_to_vector,
+        .vector_to_array,
         => unreachable,
         .ret_ptr => {
             const ty = air_data[@backingInt(air_inst_index)].ty;
@@ -5991,7 +5993,7 @@ pub fn body(isel: *Select, air_body: []const Air.Inst.Index) codegen.Error!void 
             }
             if (air.next()) |next_air_tag| continue :air_tag next_air_tag;
         },
-        .array_elem_val => {
+        .array_elem_val, .vec_elem_val => {
             if (isel.live_values.fetchRemove(air.inst_index)) |elem_vi| unused: {
                 defer elem_vi.value.deref(isel);
 
@@ -6297,6 +6299,7 @@ pub fn body(isel: *Select, air_body: []const Air.Inst.Index) codegen.Error!void 
             if (air.next()) |next_air_tag| continue :air_tag next_air_tag;
         },
         .array_to_vector => unreachable, // legalize .expand_array_to_vector
+        .vector_to_array => unreachable, // legalize .expand_vector_to_array
         .array_to_slice => {
             if (isel.live_values.fetchRemove(air.inst_index)) |slice_vi| {
                 defer slice_vi.value.deref(isel);

@@ -80,6 +80,7 @@ pub fn legalizeFeatures(_: *const std.Target) *const Air.Legalize.Features {
         .expand_packed_aggregate_init,
         .expand_array_splat,
         .expand_array_to_vector,
+        .expand_vector_to_array,
     });
 }
 
@@ -103121,7 +103122,7 @@ fn genBody(cg: *CodeGen, body: []const Air.Inst.Index) InnerError!void {
                 try ops[0].toOffset(0, cg);
                 try ops[0].finish(inst, &.{ty_op.operand}, &ops, cg);
             },
-            .array_elem_val, .legalize_vec_elem_val => {
+            .array_elem_val, .vec_elem_val, .legalize_vec_elem_val => {
                 const bin_op = air_datas[@backingInt(inst)].bin_op;
                 const array_ty = cg.typeOf(bin_op.lhs);
                 const res_ty = array_ty.childType(zcu);
@@ -103505,6 +103506,7 @@ fn genBody(cg: *CodeGen, body: []const Air.Inst.Index) InnerError!void {
                 try ops[0].finish(inst, &.{ bin_op.lhs, bin_op.rhs }, &ops, cg);
             },
             .array_to_vector => unreachable, // legalize .expand_array_to_vector
+            .vector_to_array => unreachable, // legalize .expand_vector_to_array
             .array_to_slice => {
                 const ty_op = air_datas[@backingInt(inst)].ty_op;
                 var ops = try cg.tempsFromOperands(inst, .{ty_op.operand});

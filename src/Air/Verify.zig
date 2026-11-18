@@ -908,6 +908,21 @@ fn body(verify: *Verify, body_insts: []const Air.Inst.Index) Error!void {
                 }
             },
 
+            .vector_to_array => {
+                const ty_op = data[@backingInt(inst)].ty_op;
+                const array_ty = ty_op.ty;
+                const vector_ty = air.typeOf(ty_op.operand, ip);
+                if (array_ty.zigTypeTag(zcu) != .array) return verify.fail("result is not an array");
+                if (vector_ty.zigTypeTag(zcu) != .vector) return verify.fail("operand is not a vector");
+                if (array_ty.childType(zcu).toIntern() != vector_ty.childType(zcu).toIntern()) {
+                    return verify.fail("array element type does not match vector element type");
+                }
+                if (array_ty.arrayLen(zcu) != vector_ty.vectorLen(zcu)) return verify.fail("array length does not match vector length");
+                if (array_ty.classify(zcu) != .runtime) {
+                    return verify.fail("type lacks runtime bits or is comptime-only");
+                }
+            },
+
             .arg,
             .alloc,
             .ret_ptr,
@@ -964,6 +979,7 @@ fn body(verify: *Verify, body_insts: []const Air.Inst.Index) Error!void {
             .ptr_slice_len_ptr,
             .ptr_slice_ptr_ptr,
             .array_elem_val,
+            .vec_elem_val,
             .slice_elem_val,
             .slice_elem_ptr,
             .ptr_elem_val,

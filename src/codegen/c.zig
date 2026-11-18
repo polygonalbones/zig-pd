@@ -41,6 +41,7 @@ pub fn legalizeFeatures(_: *const std.Target) ?*const Air.Legalize.Features {
             .expand_packed_aggregate_init = true,
             .expand_array_splat = true,
             .expand_array_to_vector = true,
+            .expand_vector_to_array = true,
 
             .scalarize_bit_cast_array = true,
             .scalarize_bit_cast_vector_non_elementwise = true,
@@ -2910,6 +2911,7 @@ fn genBodyInner(f: *Function, body: []const Air.Inst.Index) Error!void {
             .struct_field_ptr => try airStructFieldPtr(f, inst),
             .array_to_slice   => try airArrayToSlice(f, inst),
             .array_to_vector  => unreachable, // legalize .expand_array_to_vector
+            .vector_to_array  => unreachable, // legalize .expand_vector_to_array
             .cmpxchg_weak     => try airCmpxchg(f, inst, "weak"),
             .cmpxchg_strong   => try airCmpxchg(f, inst, "strong"),
             .atomic_rmw       => try airAtomicRmw(f, inst),
@@ -2976,6 +2978,7 @@ fn genBodyInner(f: *Function, body: []const Air.Inst.Index) Error!void {
             .slice_elem_val     => try airSliceElemVal(f, inst),
             .slice_elem_ptr     => try airSliceElemPtr(f, inst),
             .array_elem_val     => try airArrayElemVal(f, inst),
+            .vec_elem_val       => try airArrayElemVal(f, inst),
 
             .unwrap_errunion_payload     => try airUnwrapErrUnionPay(f, inst, false),
             .unwrap_errunion_payload_ptr => try airUnwrapErrUnionPay(f, inst, true),

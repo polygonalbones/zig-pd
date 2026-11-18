@@ -497,6 +497,7 @@ fn genBody(self: *FuncGen, body: []const Air.Inst.Index, coverage_point: Air.Cov
 
             .array_to_slice => try self.airArrayToSlice(inst),
             .array_to_vector => try self.airArrayToVector(inst),
+            .vector_to_array => try self.airVectorToArray(inst),
             .float_from_int => try self.airFloatFromInt(inst),
             .cmpxchg_weak   => try self.airCmpxchg(inst, .weak),
             .cmpxchg_strong => try self.airCmpxchg(inst, .strong),
@@ -546,6 +547,7 @@ fn genBody(self: *FuncGen, body: []const Air.Inst.Index, coverage_point: Air.Cov
             .field_parent_ptr => try self.airFieldParentPtr(inst),
 
             .array_elem_val     => try self.airArrayElemVal(inst),
+            .vec_elem_val       => try self.airArrayElemVal(inst),
             .slice_elem_val     => try self.airSliceElemVal(inst),
             .slice_elem_ptr     => try self.airSliceElemPtr(inst),
             .ptr_elem_val       => try self.airPtrElemVal(inst),
@@ -2062,6 +2064,54 @@ fn airArrayToVector(fg: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.
         vector = try fg.wip.insertElement(vector, elem, try o.builder.intValue(.i32, elem_index), "");
     }
     return vector;
+}
+
+fn airVectorToArray(fg: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Value {
+    const o = fg.object;
+    const zcu = o.zcu;
+    const ty_op = fg.air.instructions.items(.data)[@backingInt(inst)].ty_op;
+    const vector_ty = fg.typeOf(ty_op.operand);
+    const array_ty = fg.typeOfIndex(inst);
+    const elem_ty = array_ty.childType(zcu);
+    const operand = try fg.resolveInst(ty_op.operand);
+
+    assert(vector_ty.vectorLen(zcu) == array_ty.arrayLen(zcu));
+    assert(vector_ty.childType(zcu).toIntern() == elem_ty.toIntern());
+
+    // A by-ref vector is lowered as `[n x T]` with the same element representation as the array,
+    // so the operand is already the result.
+    if (isByRef(vector_ty, zcu)) return operand;
+
+    // Arrays are by-ref, so lower as a memory type and return a pointer to the alloca.
+    const llvm_array_ty = try o.lowerType(array_ty, .in_memory);
+
+    // Allocate with vector alignment so the vector store below is properly aligned.
+    const alloca = try fg.buildAlloca(llvm_array_ty, vector_ty.abiAlignment(zcu).toLlvm());
+
+    if ((try o.lowerType(elem_ty, .memory_access)) == (try o.lowerType(elem_ty, .as_value)) and
+        !(elem_ty.isRuntimeFloat() and elem_ty.floatBits(zcu.getTarget()) == 80))
+    {
+        try fg.store(alloca, .none, operand, vector_ty, .normal);
+    } else {
+        // Fallback: element-wise extraction into alloca.
+        const llvm_usize = try o.lowerType(.usize, .as_value);
+        const elem_size = elem_ty.abiSize(zcu);
+        for (0..@intCast(array_ty.arrayLen(zcu))) |elem_index| {
+            const elem = try fg.wip.extractElement(
+                operand,
+                try o.builder.intValue(.i32, elem_index),
+                "",
+            );
+            const elem_ptr = try fg.ptraddScaled(
+                alloca,
+                try o.builder.intValue(llvm_usize, elem_index),
+                elem_size,
+            );
+            try fg.store(elem_ptr, .none, elem, elem_ty, .normal);
+        }
+    }
+
+    return alloca;
 }
 
 fn airFloatFromInt(fg: *FuncGen, inst: Air.Inst.Index) TodoError!Builder.Value {

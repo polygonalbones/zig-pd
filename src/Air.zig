@@ -723,11 +723,15 @@ pub const Inst = struct {
         /// Given a pointer to a slice, return a pointer to the pointer of the slice.
         /// Uses the `ty_op` field.
         ptr_slice_ptr_ptr,
-        /// Given an (array value or vector value) and element index, return the element value at
-        /// that index. If the lhs is a vector value, the index is guaranteed to be comptime-known.
+        /// Given an array value and element index, return the element value at
+        /// that index.
         /// Result type is the element type of the array operand.
         /// Uses the `bin_op` field.
         array_elem_val,
+        /// Given a vector value and element index, return the element value at that index.
+        /// Result type is the element type of the vector operand.
+        /// Uses the `bin_op` field.
+        vec_elem_val,
         /// Given a slice value, and element index, return the element value at that index.
         /// Result type is the element type of the slice operand.
         /// Uses the `bin_op` field.
@@ -758,6 +762,15 @@ pub const Inst = struct {
         ///
         /// Uses the `ty_op` field.
         array_to_vector,
+        /// Given a vector, return an array with the same element type and length.
+        ///
+        /// Vectors have no well-defined in-memory layout, so only the backend can know whether
+        /// the vector representation may be reinterpreted rather than copied element-by-element.
+        /// Backends which do not lower this directly can enable
+        /// `Air.Legalize.Feature.expand_vector_to_array`.
+        ///
+        /// Uses the `ty_op` field.
+        vector_to_array,
         /// Given a float operand, return the integer with the closest mathematical meaning.
         /// Uses the `ty_op` field.
         int_from_float,
@@ -1765,6 +1778,7 @@ pub fn typeOfIndex(air: *const Air, inst: Air.Inst.Index, ip: *const InternPool)
         .struct_field_ptr_index_3,
         .array_to_slice,
         .array_to_vector,
+        .vector_to_array,
         .int_from_float,
         .int_from_float_optimized,
         .int_from_float_safe,
@@ -1836,7 +1850,7 @@ pub fn typeOfIndex(air: *const Air, inst: Air.Inst.Index, ip: *const InternPool)
             return .fromInterned(ip.funcTypeReturnType(callee_ty.toIntern()));
         },
 
-        .slice_elem_val, .ptr_elem_val, .array_elem_val, .legalize_vec_elem_val => {
+        .slice_elem_val, .ptr_elem_val, .array_elem_val, .vec_elem_val, .legalize_vec_elem_val => {
             const ptr_ty = air.typeOf(datas[@backingInt(inst)].bin_op.lhs, ip);
             return ptr_ty.childTypeIp(ip);
         },
@@ -2114,10 +2128,12 @@ pub fn mustLower(air: Air, inst: Air.Inst.Index, ip: *const InternPool) bool {
         .ptr_slice_len_ptr,
         .ptr_slice_ptr_ptr,
         .array_elem_val,
+        .vec_elem_val,
         .slice_elem_ptr,
         .ptr_elem_ptr,
         .array_to_slice,
         .array_to_vector,
+        .vector_to_array,
         .int_from_float,
         .int_from_float_optimized,
         .float_from_int,

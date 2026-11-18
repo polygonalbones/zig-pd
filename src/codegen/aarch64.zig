@@ -10,6 +10,7 @@ pub fn legalizeFeatures(_: *const std.Target) *const Air.Legalize.Features {
         .expand_bit_cast_safe,
         .expand_array_splat,
         .expand_array_to_vector,
+        .expand_vector_to_array,
     });
 }
 

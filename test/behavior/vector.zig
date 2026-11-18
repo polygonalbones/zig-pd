@@ -229,6 +229,25 @@ test "array to vector" {
     try comptime S.doTheTest();
 }
 
+test "vector to array" {
+    if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
+    const S = struct {
+        fn doTheTest() !void {
+            var foo: f32 = 3.14;
+            _ = &foo;
+            const vec: @Vector(4, f32) = .{ foo, 1.5, 0.0, 0.0 };
+            const arr: [4]f32 = vec;
+            try expect(mem.eql(f32, &arr, &[4]f32{ foo, 1.5, 0.0, 0.0 }));
+        }
+    };
+    try S.doTheTest();
+    try comptime S.doTheTest();
+}
+
 test "array of abi-sized integer to vector of same type" {
     if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
@@ -480,6 +499,261 @@ test "array to vector with element type coercion" {
             const arr32 = [4]f32{ foo, 1.5, 0.0, 0.0 };
             const vec: @Vector(4, f32) = [4]f16{ foo, 1.5, 0.0, 0.0 };
             try std.testing.expect(std.mem.eql(f32, &@as([4]f32, vec), &arr32));
+        }
+    };
+    try S.doTheTest();
+    try comptime S.doTheTest();
+}
+
+test "vector of abi-sized integer to array of same type" {
+    if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+
+    const S = struct {
+        const one: u32 = 1;
+        const two: u32 = 2;
+
+        fn doTheTest() !void {
+            {
+                var vec: @Vector(8, u8) = .{ 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF };
+                const arr: [8]u8 = vec;
+                vec[0] = 0; // should not affect `arr`
+                try expect(arr[0] == 0x01);
+                try expect(arr[1] == 0x23);
+                try expect(arr[2] == 0x45);
+                try expect(arr[3] == 0x67);
+                try expect(arr[4] == 0x89);
+                try expect(arr[5] == 0xAB);
+                try expect(arr[6] == 0xCD);
+                try expect(arr[7] == 0xEF);
+            }
+
+            {
+                var vec: @Vector(4, u16) = .{ 0x0123, 0x4567, 0x89AB, 0xCDEF };
+                const arr: [4]u16 = vec;
+                vec[0] = 0; // should not affect `arr`
+                try expect(arr[0] == 0x0123);
+                try expect(arr[1] == 0x4567);
+                try expect(arr[2] == 0x89AB);
+                try expect(arr[3] == 0xCDEF);
+            }
+
+            {
+                var vec: @Vector(2, u32) = .{ 0x01234567, 0x89ABCDEF };
+                const arr: [2]u32 = vec;
+                vec[0] = 0; // should not affect `arr`
+                try expect(arr[0] == 0x01234567);
+                try expect(arr[1] == 0x89ABCDEF);
+            }
+
+            {
+                var vec: @Vector(1, u64) = .{0x0123456789ABCDEF};
+                const arr: [1]u64 = vec;
+                vec[0] = 0; // should not affect `arr`
+                try expect(arr[0] == 0x0123456789ABCDEF);
+            }
+
+            {
+                var vec: @Vector(5, u16) = .{ 0x0123, 0x4567, 0x89AB, 0xCDEF, 0xDEAD };
+                const arr: [5]u16 = vec;
+                vec[0] = 0; // should not affect `arr`
+                try expect(arr[0] == 0x0123);
+                try expect(arr[1] == 0x4567);
+                try expect(arr[2] == 0x89AB);
+                try expect(arr[3] == 0xCDEF);
+                try expect(arr[4] == 0xDEAD);
+            }
+
+            {
+                var vec: @Vector(3, u32) = .{ 0x01234567, 0x89ABCDEF, 0xDEADBEEF };
+                const arr: [3]u32 = vec;
+                vec[0] = 0; // should not affect `arr`
+                try expect(arr[0] == 0x01234567);
+                try expect(arr[1] == 0x89ABCDEF);
+                try expect(arr[2] == 0xDEADBEEF);
+            }
+
+            {
+                var vec: @Vector(2, *const u32) = .{ &one, &two };
+                const arr: [2]*const u32 = vec;
+                vec[0] = &two; // should not affect `arr`
+                try expect(arr[0] == &one);
+                try expect(arr[1] == &two);
+            }
+
+            {
+                var vec: @Vector(0, u32) = .{};
+                _ = &vec;
+                const arr: [0]u32 = vec;
+                try expect(arr.len == 0);
+            }
+        }
+    };
+    try S.doTheTest();
+    try comptime S.doTheTest();
+}
+
+test "vector of float to array of same type" {
+    if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest; // TODO
+
+    const S = struct {
+        fn doTheTest() !void {
+            {
+                var vec: @Vector(4, f16) = .{ 1.5, 2.5, 3.5, 4.5 };
+                const arr: [4]f16 = vec;
+                vec[0] = 0; // should not affect `arr`
+                try expect(arr[0] == 1.5);
+                try expect(arr[1] == 2.5);
+                try expect(arr[2] == 3.5);
+                try expect(arr[3] == 4.5);
+            }
+
+            {
+                var vec: @Vector(4, f32) = .{ 1.5, 2.5, 3.5, 4.5 };
+                const arr: [4]f32 = vec;
+                vec[0] = 0; // should not affect `arr`
+                try expect(arr[0] == 1.5);
+                try expect(arr[1] == 2.5);
+                try expect(arr[2] == 3.5);
+                try expect(arr[3] == 4.5);
+            }
+
+            {
+                var vec: @Vector(4, f64) = .{ 1.5, 2.5, 3.5, 4.5 };
+                const arr: [4]f64 = vec;
+                vec[0] = 0; // should not affect `arr`
+                try expect(arr[0] == 1.5);
+                try expect(arr[1] == 2.5);
+                try expect(arr[2] == 3.5);
+                try expect(arr[3] == 4.5);
+            }
+
+            {
+                var vec: @Vector(2, f80) = .{ 1.5, 2.5 };
+                const arr: [2]f80 = vec;
+                vec[0] = 0; // should not affect `arr`
+                try expect(arr[0] == 1.5);
+                try expect(arr[1] == 2.5);
+            }
+
+            {
+                var vec: @Vector(2, f128) = .{ 3.5, 4.5 };
+                const arr: [2]f128 = vec;
+                vec[0] = 0; // should not affect `arr`
+                try expect(arr[0] == 3.5);
+                try expect(arr[1] == 4.5);
+            }
+        }
+    };
+    try S.doTheTest();
+    try comptime S.doTheTest();
+}
+
+test "vector of non-abi-sized integer to array of same type" {
+    if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+
+    const S = struct {
+        fn doTheTest() !void {
+            {
+                var vec: @Vector(5, bool) = .{ false, true, false, true, true };
+                const arr: [5]bool = vec;
+                vec[0] = true; // should not affect `arr`
+                try expect(arr[0] == false);
+                try expect(arr[1] == true);
+                try expect(arr[2] == false);
+                try expect(arr[3] == true);
+                try expect(arr[4] == true);
+            }
+
+            {
+                var vec: @Vector(4, u1) = .{ 1, 0, 1, 1 };
+                const arr: [4]u1 = vec;
+                vec[0] = 0; // should not affect `arr`
+                try expect(arr[0] == 1);
+                try expect(arr[1] == 0);
+                try expect(arr[2] == 1);
+                try expect(arr[3] == 1);
+            }
+
+            {
+                var vec: @Vector(4, u3) = .{ 0, 3, 5, 7 };
+                const arr: [4]u3 = vec;
+                vec[0] = 1; // should not affect `arr`
+                try expect(arr[0] == 0);
+                try expect(arr[1] == 3);
+                try expect(arr[2] == 5);
+                try expect(arr[3] == 7);
+            }
+
+            {
+                var vec: @Vector(3, u24) = .{ 0x010203, 0x040506, 0xFF0000 };
+                const arr: [3]u24 = vec;
+                vec[0] = 0; // should not affect `arr`
+                try expect(arr[0] == 0x010203);
+                try expect(arr[1] == 0x040506);
+                try expect(arr[2] == 0xFF0000);
+            }
+        }
+    };
+    try S.doTheTest();
+    try comptime S.doTheTest();
+}
+
+test "store vector to array of same type" {
+    if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+
+    const S = struct {
+        fn doTheTest() !void {
+            {
+                var arr: [4]f32 = undefined;
+                const vec: @Vector(4, f32) = .{ 1.5, 2.5, 3.5, 4.5 };
+                arr = vec;
+                try expect(arr[0] == 1.5);
+                try expect(arr[1] == 2.5);
+                try expect(arr[2] == 3.5);
+                try expect(arr[3] == 4.5);
+            }
+
+            {
+                var arr: [4]u32 = undefined;
+                const vec: @Vector(4, u32) = .{ 0x01234567, 0x89ABCDEF, 0xDEADBEEF, 0xCAFEBABE };
+                arr = vec;
+                try expect(arr[0] == 0x01234567);
+                try expect(arr[1] == 0x89ABCDEF);
+                try expect(arr[2] == 0xDEADBEEF);
+                try expect(arr[3] == 0xCAFEBABE);
+            }
+
+            {
+                var arr: [4]u1 = undefined;
+                const vec: @Vector(4, u1) = .{ 1, 0, 1, 1 };
+                arr = vec;
+                try expect(arr[0] == 1);
+                try expect(arr[1] == 0);
+                try expect(arr[2] == 1);
+                try expect(arr[3] == 1);
+            }
+
+            {
+                var buf: [16]u64 = @splat(0);
+                buf[4..12].* = makev();
+                try expect(buf[4] == 1 and buf[11] == 8);
+            }
+        }
+        fn makev() @Vector(8, u64) {
+            return .{ 1, 2, 3, 4, 5, 6, 7, 8 };
         }
     };
     try S.doTheTest();

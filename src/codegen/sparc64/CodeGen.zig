@@ -44,6 +44,7 @@ pub fn legalizeFeatures(_: *const std.Target) ?*const Air.Legalize.Features {
     return comptime &.initMany(&.{
         .expand_array_splat,
         .expand_array_to_vector,
+        .expand_vector_to_array,
         .expand_loop_switch_br,
     });
 }
@@ -584,6 +585,7 @@ fn genBody(self: *Self, body: []const Air.Inst.Index) InnerError!void {
             .agg_field_val   => try self.airAggFieldVal(inst),
             .array_to_slice  => try self.airArrayToSlice(inst),
             .array_to_vector => unreachable, // legalize .expand_array_to_vector
+            .vector_to_array => unreachable, // legalize .expand_vector_to_array
             .float_from_int    => try self.airFloatFromInt(inst),
             .int_from_float    => try self.airIntFromFloat(inst),
             .cmpxchg_strong,
@@ -654,6 +656,7 @@ fn genBody(self: *Self, body: []const Air.Inst.Index) InnerError!void {
             .ptr_slice_ptr_ptr => try self.airPtrSlicePtrPtr(inst),
 
             .array_elem_val      => try self.airArrayElemVal(inst),
+            .vec_elem_val        => try self.airArrayElemVal(inst),
             .slice_elem_val      => try self.airSliceElemVal(inst),
             .slice_elem_ptr      => @panic("TODO try self.airSliceElemPtr(inst)"),
             .ptr_elem_val        => try self.airPtrElemVal(inst),

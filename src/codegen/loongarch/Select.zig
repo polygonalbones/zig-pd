@@ -2501,6 +2501,7 @@ pub fn analyze(isel: *Select, air_body: []const Air.Inst.Index) !void {
             .cmp_neq,
             .cmp_neq_optimized,
             .array_elem_val,
+            .vec_elem_val,
             .slice_elem_val,
             .ptr_elem_val,
             => {

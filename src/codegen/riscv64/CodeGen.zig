@@ -61,6 +61,7 @@ pub fn legalizeFeatures(_: *const std.Target) *const Air.Legalize.Features {
 
         .expand_array_splat,
         .expand_array_to_vector,
+        .expand_vector_to_array,
     });
 }
 
@@ -1483,6 +1484,7 @@ fn genBody(func: *Func, body: []const Air.Inst.Index) InnerError!void {
             .slice           => try func.airSlice(inst),
             .array_to_slice  => try func.airArrayToSlice(inst),
             .array_to_vector => unreachable, // legalize .expand_array_to_vector
+            .vector_to_array => unreachable, // legalize .expand_vector_to_array
 
             .slice_ptr       => try func.airSlicePtr(inst),
             .slice_len       => try func.airSliceLen(inst),
@@ -1598,6 +1600,7 @@ fn genBody(func: *Func, body: []const Air.Inst.Index) InnerError!void {
             .ptr_slice_ptr_ptr => try func.airPtrSlicePtrPtr(inst),
 
             .array_elem_val      => try func.airArrayElemVal(inst),
+            .vec_elem_val        => try func.airArrayElemVal(inst),
 
             .slice_elem_val      => try func.airSliceElemVal(inst),
             .slice_elem_ptr      => try func.airSliceElemPtr(inst),

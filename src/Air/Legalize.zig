@@ -209,6 +209,8 @@ pub const Feature = enum {
     expand_array_to_slice,
     /// Replace `array_to_vector` with an `array_elem_val` per element followed by an `aggregate_init`.
     expand_array_to_vector,
+    /// Replace `vector_to_array` with a `vec_elem_val` per element followed by an `aggregate_init`.
+    expand_vector_to_array,
 
     /// Replace `slice_elem_ptr` with a `slice_ptr` followed by a `ptr_elem_ptr`.
     expand_slice_elem_ptr,
@@ -900,6 +902,7 @@ fn legalizeBody(l: *Legalize, body_start: usize, body_len: usize) Error!void {
             .ptr_slice_len_ptr,
             .ptr_slice_ptr_ptr,
             .array_elem_val,
+            .vec_elem_val,
             .slice_elem_val,
             .ptr_elem_ptr,
             => {},
@@ -908,6 +911,9 @@ fn legalizeBody(l: *Legalize, body_start: usize, body_len: usize) Error!void {
             },
             .array_to_vector => if (l.features.has(.expand_array_to_vector)) {
                 continue :inst l.replaceInst(inst, .block, try l.arrayToVectorBlockPayload(inst));
+            },
+            .vector_to_array => if (l.features.has(.expand_vector_to_array)) {
+                continue :inst l.replaceInst(inst, .block, try l.vectorToArrayBlockPayload(inst));
             },
             .array_to_slice => if (l.features.has(.expand_array_to_slice)) {
                 continue :inst l.replaceInst(inst, .block, try l.arrayToSliceBlockPayload(inst));
@@ -3176,6 +3182,48 @@ fn arrayToVectorBlockPayload(l: *Legalize, orig_inst: Air.Inst.Index) Error!Air.
 
     return .{ .ty_pl = .{
         .ty = vec_ty,
+        .payload = try l.addBlockBody(main_block.body()),
+    } };
+}
+
+fn vectorToArrayBlockPayload(l: *Legalize, orig_inst: Air.Inst.Index) Error!Air.Inst.Data {
+    const pt = l.pt;
+    const zcu = pt.zcu;
+    const gpa = zcu.gpa;
+
+    const orig_ty_op = l.air_instructions.items(.data)[@backingInt(orig_inst)].ty_op;
+    const array_ty = orig_ty_op.ty;
+    const len: usize = @intCast(array_ty.arrayLen(zcu));
+
+    var bfa_buf: [64 + 2]Air.Inst.Index = undefined;
+    var bfa_state: std.heap.BufferFirstAllocator = .init(@ptrCast(&bfa_buf), gpa);
+    const bfa = bfa_state.allocator();
+
+    const inst_buf = try bfa.alloc(Air.Inst.Index, len + 2);
+    defer bfa.free(inst_buf);
+
+    var main_block: Block = .init(inst_buf);
+    try l.air_instructions.ensureUnusedCapacity(gpa, inst_buf.len);
+    try l.air_extra.ensureUnusedCapacity(gpa, len);
+
+    const elems_start: u32 = @intCast(l.air_extra.items.len);
+    for (0..len) |elem_index| {
+        const index_ref: Air.Inst.Ref = .fromValue(try pt.intValue(.usize, elem_index));
+        const elem = main_block.addBinOp(l, .vec_elem_val, orig_ty_op.operand, index_ref).toRef();
+        l.air_extra.appendAssumeCapacity(@backingInt(elem));
+    }
+
+    const result = main_block.add(l, .{
+        .tag = .aggregate_init,
+        .data = .{ .ty_pl = .{
+            .ty = orig_ty_op.ty,
+            .payload = elems_start,
+        } },
+    }).toRef();
+    main_block.addBr(l, orig_inst, result);
+
+    return .{ .ty_pl = .{
+        .ty = orig_ty_op.ty,
         .payload = try l.addBlockBody(main_block.body()),
     } };
 }

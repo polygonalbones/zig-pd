@@ -38,6 +38,7 @@ pub fn legalizeFeatures(_: *const std.Target) *const Air.Legalize.Features {
         .expand_packed_agg_field_val,
         .expand_packed_aggregate_init,
         .expand_array_to_vector,
+        .expand_vector_to_array,
         .expand_ptr_elem_val,
         .expand_array_to_slice,
         .expand_loop_switch_br,
@@ -243,6 +244,7 @@ fn genInst(cg: *CodeGen, inst: Air.Inst.Index) codegen.Error!void {
         .cmp_vector,
 
         .array_elem_val,
+        .vec_elem_val,
         .array_to_slice,
         .alloc,
         .arg,
@@ -412,6 +414,7 @@ fn genInst(cg: *CodeGen, inst: Air.Inst.Index) codegen.Error!void {
         .int_cast_safe,
         .agg_field_val,
         .array_to_vector,
+        .vector_to_array,
         .int_from_float_safe,
         .int_from_float_optimized_safe,
         .shuffle_one,
