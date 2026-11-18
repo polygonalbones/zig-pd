@@ -180,6 +180,19 @@ test "rw constraint (x86_64)" {
     try expectEqual(@as(i32, 18), res);
 }
 
+test "N constraint (x86_64)" {
+    if (builtin.zig_backend == .stage2_c) return error.SkipZigTest;
+    if (builtin.target.cpu.arch != .x86_64) return error.SkipZigTest;
+
+    // "N" is an unsigned 8 bit immediate, as used by the port number of in/out.
+    var res: u32 = 0x1234;
+    asm ("addl %[b], %[a]"
+        : [a] "+r" (res),
+        : [b] "N" (@as(u8, 0x10)),
+        : .{ .flags = true });
+    try expectEqual(@as(u32, 0x1244), res);
+}
+
 test "asm modifiers (AArch64)" {
     if (!builtin.target.cpu.arch.isAarch64()) return error.SkipZigTest;
 

@@ -179127,6 +179127,18 @@ fn airAsm(self: *CodeGen, inst: Air.Inst.Index) !void {
                     in.constraint,
                 }),
             }
+        else if (std.mem.eql(u8, in.constraint, "N"))
+            switch (input_mcv) {
+                .immediate => |imm| if (imm <= std.math.maxInt(u8))
+                    .{ .immediate = imm }
+                else
+                    return self.fail("immediate operand out of range for '{s}': {d}", .{
+                        in.constraint, imm,
+                    }),
+                else => return self.fail("immediate operand requires comptime value: '{s}'", .{
+                    in.constraint,
+                }),
+            }
         else if (std.mem.eql(u8, in.constraint, "m")) arg: {
             switch (input_mcv) {
                 .memory => |addr| if (std.math.cast(i32, @as(i64, @bitCast(addr)))) |_|
