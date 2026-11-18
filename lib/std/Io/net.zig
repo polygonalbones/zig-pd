@@ -316,7 +316,7 @@ pub const IpAddress = union(enum) {
         ConnectionResetByPeer,
         HostUnreachable,
         NetworkUnreachable,
-        Timeout,
+        ConnectionTimedOut,
         /// One of the `ConnectOptions` is not supported by the Io
         /// implementation.
         OptionUnsupported,
