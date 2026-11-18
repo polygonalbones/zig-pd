@@ -27500,8 +27500,6 @@ fn elemVal(
 
     try sema.checkIndexable(block, src, indexable_ty);
 
-    // TODO in case of a vector of pointers, we need to detect whether the element
-    // index is a scalar or vector instead of unconditionally casting to usize.
     const elem_index = try sema.coerce(block, .usize, elem_index_uncasted, elem_index_src);
 
     switch (indexable_ty.zigTypeTag(zcu)) {
@@ -27553,10 +27551,7 @@ fn elemVal(
             }
         },
         .array => return sema.elemValArray(block, src, indexable_src, indexable, elem_index_src, elem_index, oob_safety),
-        .vector => {
-            // TODO: If the index is a vector, the result should be a vector.
-            return sema.elemValVector(block, indexable_src, indexable, elem_index_src, elem_index);
-        },
+        .vector => return sema.elemValVector(block, indexable_src, indexable, elem_index_src, elem_index),
         .@"struct" => {
             // Tuple field access.
             const index_val = try sema.resolveConstDefinedValue(block, elem_index_src, elem_index, .{ .simple = .tuple_field_index });
