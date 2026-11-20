@@ -2703,10 +2703,10 @@ fn buildOutputType(
                     linker_print_icf_sections = true;
                 } else if (mem.eql(u8, arg, "--print-map")) {
                     linker_print_map = true;
-                } else if (mem.eql(u8, arg, "--icf")) {
-                    const arg1 = linker_args_it.nextOrFatal();
-                    linker_icf = stringToEnum(link.File.Lld.Elf.Icf, arg1) orelse {
-                        fatal("expected [none|safe|all] after --icf, found {q}", .{arg1});
+                } else if (mem.eql(u8, arg, "--icf") or mem.startsWith(u8, arg, "--icf=")) {
+                    const mode = if (mem.eql(u8, arg, "--icf")) linker_args_it.nextOrFatal() else arg["--icf=".len..];
+                    linker_icf = stringToEnum(link.File.Lld.Elf.Icf, mode) orelse {
+                        fatal("expected [none|safe|all] after --icf, found {q}", .{mode});
                     };
                 } else if (mem.eql(u8, arg, "-n") or mem.eql(u8, arg, "--nmagic")) {
                     linker_nmagic = true;
