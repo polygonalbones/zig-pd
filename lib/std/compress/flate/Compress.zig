@@ -1244,8 +1244,8 @@ const huffman = struct {
 
     fn buildValues(freqs: []const u16, out_codes: []u16, bits: []u4, bit_counts: [16]u16) u32 {
         var code: u16 = 0;
-        // its initialized to 0 and not undefined to make @bitReverse bellow not complain when run at comptime
-        var base: [16]u16 = @splat(0);
+        var base: [16]u16 = undefined;
+        base[0] = 0;
         assert(bit_counts[0] == 0);
         for (bit_counts[1..], base[1..]) |c, *b| {
             b.* = code;
@@ -1255,7 +1255,7 @@ const huffman = struct {
         var freq_sums: [16]u16 = @splat(0);
         for (out_codes, bits, freqs) |*c, b, f| {
             c.* = @bitReverse(base[b]) >> -%b;
-            base[b] += 1; // For `b == 0` this is fine since v is specified to be 0.
+            base[b] += 1;
             freq_sums[b] += f;
         }
         return @reduce(.Add, @as(@Vector(16, u32), freq_sums) * std.simd.iota(u32, 16));
@@ -2651,7 +2651,7 @@ fn testFuzzedHuffmanInput(fbufs: *const [2][65536]u8, smith: *std.testing.Smith)
 
 test "compress at comptime" {
     comptime {
-       for (flate.Container.list) |container| {
+        for (flate.Container.list) |container| {
             @setEvalBranchQuota(10000);
             var discard_buffer: [100]u8 = undefined;
             var discard: std.Io.Writer.Discarding = .init(&discard_buffer);
