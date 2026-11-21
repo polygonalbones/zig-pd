@@ -2651,12 +2651,14 @@ fn testFuzzedHuffmanInput(fbufs: *const [2][65536]u8, smith: *std.testing.Smith)
 
 test "compress at comptime" {
     comptime {
-        @setEvalBranchQuota(3000);
-        var discard_buffer: [100]u8 = undefined;
-        var discard: std.Io.Writer.Discarding = .init(&discard_buffer);
-        var compress_buffer: [std.compress.flate.max_window_len]u8 = undefined;
-        var compress = try std.compress.flate.Compress.init(&discard.writer, &compress_buffer, .gzip, .default);
-        try compress.writer.writeAll("some random text");
-        try compress.finish();
+       for (flate.Container.list) |container| {
+            @setEvalBranchQuota(10000);
+            var discard_buffer: [100]u8 = undefined;
+            var discard: std.Io.Writer.Discarding = .init(&discard_buffer);
+            var compress_buffer: [flate.max_window_len]u8 = undefined;
+            var compress = try init(&discard.writer, &compress_buffer, container, .default);
+            try compress.writer.writeAll("some random text");
+            try compress.finish();
+        }
     }
 }
