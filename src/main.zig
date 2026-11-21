@@ -2703,11 +2703,10 @@ fn buildOutputType(
                     linker_print_icf_sections = true;
                 } else if (mem.eql(u8, arg, "--print-map")) {
                     linker_print_map = true;
-                } else if (mem.eql(u8, arg, "--icf") or mem.startsWith(u8, arg, "--icf=")) {
-                    const mode = if (mem.eql(u8, arg, "--icf")) linker_args_it.nextOrFatal() else arg["--icf=".len..];
-                    linker_icf = stringToEnum(link.File.Lld.Elf.Icf, mode) orelse {
-                        fatal("expected [none|safe|all] after --icf, found {q}", .{mode});
-                    };
+                } else if (mem.eql(u8, arg, "--icf")) {
+                    linker_icf = parseIcf(linker_args_it.nextOrFatal());
+                } else if (mem.cutPrefix(u8, arg, "--icf=")) |mode| {
+                    linker_icf = parseIcf(mode);
                 } else if (mem.eql(u8, arg, "-n") or mem.eql(u8, arg, "--nmagic")) {
                     linker_nmagic = true;
                 } else if (mem.eql(u8, arg, "--fatal-warnings")) {
@@ -5993,6 +5992,11 @@ fn warnAboutForeignBinaries(io: Io, arena: Allocator, opts: struct {
             });
         },
     }
+}
+
+fn parseIcf(arg: []const u8) link.File.Lld.Elf.Icf {
+    return stringToEnum(link.File.Lld.Elf.Icf, arg) orelse
+        fatal("expected [none|safe|all] after --icf, found {q}", .{arg});
 }
 
 fn parseSubsystem(arg: []const u8) !std.zig.Subsystem {
