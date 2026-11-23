@@ -1415,7 +1415,14 @@ pub fn perf_event_open(
             .INTR => unreachable, // Mixed perf and ftrace handling for a uprobe.
             .MFILE => return error.ProcessResources,
             .NODEV => return error.EventRequiresUnsupportedCpuFeature,
-            .NOENT => unreachable, // Invalid type setting.
+            .NOENT => {
+                if (@backingInt(attr.type) >= 0 and
+                    @backingInt(attr.type) < @backingInt(linux.PERF.TYPE.MAX))
+                {
+                    return error.EventNotSupported;
+                }
+                unreachable; // Invalid type setting.
+            },
             .NOSPC => return error.TooManyBreakpoints,
             .NOSYS => return error.SampleStackNotSupported,
             .OPNOTSUPP => return error.EventNotSupported,
