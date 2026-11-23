@@ -1494,6 +1494,25 @@ test Compress {
     try std.testing.fuzz(fbufs, testFuzzedCompressInput, .{});
 }
 
+test "Compress at comptime" {
+    const actual = comptime blk: {
+        @setEvalBranchQuota(3000);
+        var buffer: [100]u8 = undefined;
+        var writer: std.Io.Writer = .fixed(&buffer);
+
+        var compress_buffer: [flate.max_window_len]u8 = undefined;
+        var compress = try init(&writer, &compress_buffer, .raw, .default);
+        try compress.writer.writeAll("random text");
+        try compress.finish();
+
+        break :blk writer.buffered().*;
+    };
+
+    // copied from output of expectEqualSlices and verified to be identical to pythons zlib
+    const expected: []const u8 = &.{ 0x2B, 0x4A, 0xCC, 0x4B, 0xC9, 0xCF, 0x55, 0x28, 0x49, 0xAD, 0x28, 0x01, 0x00 };
+    try std.testing.expectEqualSlices(u8, expected, &actual);
+}
+
 fn testFuzzedCompressInput(fbufs: *const [2][65536]u8, smith: *std.testing.Smith) !void {
     @disableInstrumentation();
     const container = smith.value(flate.Container);
@@ -2647,18 +2666,4 @@ fn testFuzzedHuffmanInput(fbufs: *const [2][65536]u8, smith: *std.testing.Smith)
     if (flate_w.buffered().len > max_space) return error.OverheadTooLarge;
 
     try testingCheckDecompressedMatches(flate_w.buffered(), expected_size, expected_hash);
-}
-
-test "compress at comptime" {
-    comptime {
-        for (flate.Container.list) |container| {
-            @setEvalBranchQuota(10000);
-            var discard_buffer: [100]u8 = undefined;
-            var discard: std.Io.Writer.Discarding = .init(&discard_buffer);
-            var compress_buffer: [flate.max_window_len]u8 = undefined;
-            var compress = try init(&discard.writer, &compress_buffer, container, .default);
-            try compress.writer.writeAll("some random text");
-            try compress.finish();
-        }
-    }
 }
