@@ -31,7 +31,7 @@ const glibc_targets = [_]LibCTarget{
     .{ .arch = .arm, .abi = .gnu, .dest = "arm-linux-gnu" },
     .{ .arch = .arm, .abi = .gnusf, .dest = "arm-linux-gnu" },
     .{ .arch = .aarch64, .abi = .gnu, .dest = "aarch64-linux-gnu" },
-    .{ .arch = .aarch64_be, .abi = .gnu, .dest = "aarch64-linux-gnu" },
+    .{ .arch = .aarch64be, .abi = .gnu, .dest = "aarch64-linux-gnu" },
     .{ .arch = .csky, .abi = .gnu, .dest = "csky-linux-gnu" },
     .{ .arch = .loongarch32, .abi = .gnu, .dest = "loongarch-linux-gnu" },
     .{ .arch = .loongarch32, .abi = .gnusf, .dest = "loongarch-linux-gnu" },
@@ -87,7 +87,6 @@ const freebsd_targets = [_]LibCTarget{
     .{ .arch = .aarch64, .abi = .none },
     .{ .arch = .powerpc64, .abi = .none },
     .{ .arch = .riscv64, .abi = .none },
-    .{ .arch = .x86, .abi = .none },
     .{ .arch = .x86_64, .abi = .none },
 };
 
@@ -206,11 +205,9 @@ pub fn main(init: std.process.Init) !void {
             .musl => std.zig.target.muslArchName(libc_target.arch, libc_target.abi),
             .freebsd => switch (libc_target.arch) {
                 .arm => "armv7",
-                .x86 => "i386",
                 .x86_64 => "amd64",
 
                 .aarch64,
-                .powerpc,
                 .powerpc64,
                 .riscv64,
                 => |a| @tagName(a),

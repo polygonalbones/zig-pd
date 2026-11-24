@@ -19,10 +19,6 @@ const is_ppc = native_arch.isPowerpc();
 const is_riscv = native_arch.isRiscv();
 const is_sparc = native_arch.isSparc();
 const is_hppa = native_arch.isHppa();
-const iovec = std.posix.iovec;
-const iovec_const = std.posix.iovec_const;
-const winsize = std.posix.winsize;
-const ACCMODE = std.posix.ACCMODE;
 
 test {
     if (builtin.os.tag == .linux) {
@@ -31,7 +27,7 @@ test {
 }
 
 const arch_bits = switch (native_arch) {
-    .aarch64, .aarch64_be => @import("linux/aarch64.zig"),
+    .aarch64, .aarch64be => @import("linux/aarch64.zig"),
     .alpha => @import("linux/alpha.zig"),
     .arc, .arceb => @import("linux/arc.zig"),
     .arm, .armeb, .thumb, .thumbeb => @import("linux/arm.zig"),
@@ -148,7 +144,7 @@ pub const SECCOMP = @import("linux/seccomp.zig");
 pub const syscalls = @import("linux/syscalls.zig");
 pub const SYS = switch (native_arch) {
     .arc, .arceb => syscalls.Arc,
-    .aarch64, .aarch64_be => syscalls.Arm64,
+    .aarch64, .aarch64be => syscalls.Arm64,
     .alpha => syscalls.Alpha,
     .arm, .armeb, .thumb, .thumbeb => syscalls.Arm,
     .csky => syscalls.CSky,
@@ -230,7 +226,7 @@ pub const MAP = switch (native_arch) {
         UNINITIALIZED: bool = false,
         _: u5 = 0,
     },
-    .aarch64, .aarch64_be, .arm, .armeb, .thumb, .thumbeb => bitpack struct(u32) {
+    .aarch64, .aarch64be, .arm, .armeb, .thumb, .thumbeb => bitpack struct(u32) {
         TYPE: MAP_TYPE,
         FIXED: bool = false,
         ANONYMOUS: bool = false,
@@ -486,7 +482,7 @@ pub const O = switch (native_arch) {
         TMPFILE: bool = false,
         _23: u9 = 0,
     },
-    .aarch64, .aarch64_be, .arm, .armeb, .thumb, .thumbeb => bitpack struct(u32) {
+    .aarch64, .aarch64be, .arm, .armeb, .thumb, .thumbeb => bitpack struct(u32) {
         ACCMODE: ACCMODE = .RDONLY,
         _2: u4 = 0,
         CREAT: bool = false,
@@ -690,7 +686,7 @@ pub const O = switch (native_arch) {
 };
 
 pub const HWCAP = switch (native_arch) {
-    .aarch64, .aarch64_be => struct {
+    .aarch64, .aarch64be => struct {
         pub const FP = 1 << 0;
         pub const ASIMD = 1 << 1;
         pub const EVTSTRM = 1 << 2;
@@ -1825,6 +1821,15 @@ pub fn readv(fd: fd_t, iov: [*]const iovec, count: usize) usize {
 
 pub fn preadv(fd: fd_t, iov: [*]const iovec, count: usize, offset: off_t) usize {
     const offset_u: u64 = @bitCast(offset);
+    if (native_abi.isX32()) {
+        return syscall4(
+            .preadv,
+            @as(u32, @bitCast(fd)),
+            @intFromPtr(iov),
+            count,
+            offset_u,
+        );
+    }
     return syscall5(
         .preadv,
         @as(u32, @bitCast(fd)),
@@ -1833,21 +1838,31 @@ pub fn preadv(fd: fd_t, iov: [*]const iovec, count: usize, offset: off_t) usize 
         // Kernel expects the offset is split into largest natural word-size.
         // See following link for detail:
         // https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=601cc11d054ae4b5e9b5babec3d8e4667a2cb9b5
-        @truncate(offset_u),
-        if (@sizeOf(syscall_arg_t) < @sizeOf(u64)) @truncate(offset_u >> 32) else 0,
+        @as(usize, @truncate(offset_u)),
+        if (@sizeOf(usize) < @sizeOf(u64)) @as(usize, @truncate(offset_u >> 32)) else 0,
     );
 }
 
 pub fn preadv2(fd: fd_t, iov: [*]const iovec, count: usize, offset: off_t, flags: kernel_rwf) usize {
     const offset_u: u64 = @bitCast(offset);
+    if (native_abi.isX32()) {
+        return syscall5(
+            .preadv2,
+            @as(u32, @bitCast(fd)),
+            @intFromPtr(iov),
+            count,
+            offset_u,
+            flags,
+        );
+    }
     return syscall6(
         .preadv2,
         @as(u32, @bitCast(fd)),
         @intFromPtr(iov),
         count,
         // See comments in preadv
-        @truncate(offset_u),
-        if (@sizeOf(syscall_arg_t) < @sizeOf(u64)) @truncate(offset_u >> 32) else 0,
+        @as(usize, @truncate(offset_u)),
+        if (@sizeOf(usize) < @sizeOf(u64)) @as(usize, @truncate(offset_u >> 32)) else 0,
         flags,
     );
 }
@@ -1896,27 +1911,46 @@ pub fn writev(fd: fd_t, iov: [*]const iovec_const, count: usize) usize {
 
 pub fn pwritev(fd: fd_t, iov: [*]const iovec_const, count: usize, offset: off_t) usize {
     const offset_u: u64 = @bitCast(offset);
+    if (native_abi.isX32()) {
+        return syscall4(
+            .pwritev,
+            @as(u32, @bitCast(fd)),
+            @intFromPtr(iov),
+            count,
+            offset_u,
+        );
+    }
     return syscall5(
         .pwritev,
         @as(u32, @bitCast(fd)),
         @intFromPtr(iov),
         count,
         // See comments in preadv
-        @truncate(offset_u),
-        if (@sizeOf(syscall_arg_t) < @sizeOf(u64)) @truncate(offset_u >> 32) else 0,
+        @as(usize, @truncate(offset_u)),
+        if (@sizeOf(usize) < @sizeOf(u64)) @as(usize, @truncate(offset_u >> 32)) else 0,
     );
 }
 
 pub fn pwritev2(fd: fd_t, iov: [*]const iovec_const, count: usize, offset: off_t, flags: kernel_rwf) usize {
     const offset_u: u64 = @bitCast(offset);
+    if (native_abi.isX32()) {
+        return syscall5(
+            .pwritev2,
+            @as(u32, @bitCast(fd)),
+            @intFromPtr(iov),
+            count,
+            offset_u,
+            flags,
+        );
+    }
     return syscall6(
         .pwritev2,
         @as(u32, @bitCast(fd)),
         @intFromPtr(iov),
         count,
         // See comments in preadv
-        @truncate(offset_u),
-        if (@sizeOf(syscall_arg_t) < @sizeOf(u64)) @truncate(offset_u >> 32) else 0,
+        @as(usize, @truncate(offset_u)),
+        if (@sizeOf(usize) < @sizeOf(u64)) @as(usize, @truncate(offset_u >> 32)) else 0,
         flags,
     );
 }
@@ -3579,6 +3613,35 @@ pub fn tee(src: fd_t, dest: fd_t, len: usize, flags: u32) usize {
         flags,
     );
 }
+
+pub const iovec = extern struct {
+    base: [*]u8,
+    len: usize,
+};
+pub const iovec_const = extern struct {
+    base: [*]const u8,
+    len: usize,
+};
+
+pub const winsize = extern struct {
+    row: u16,
+    col: u16,
+    xpixel: u16,
+    ypixel: u16,
+};
+
+pub const ACCMODE = enum(u2) {
+    RDONLY = 0,
+    WRONLY = 1,
+    RDWR = 2,
+};
+
+pub const LOCK = struct {
+    pub const SH = 1;
+    pub const EX = 2;
+    pub const NB = 4;
+    pub const UN = 8;
+};
 
 pub const Sysinfo = if (native_abi.isX32())
     extern struct {
@@ -7460,7 +7523,7 @@ pub const cap_t = extern struct {
 
 pub const cap_user_header_t = extern struct {
     version: u32,
-    pid: usize,
+    pid: pid_t,
 };
 
 pub const cap_user_data_t = extern struct {
@@ -7561,7 +7624,7 @@ pub const MINSIGSTKSZ = switch (native_arch) {
     .sparc64,
     => 4096,
     .aarch64,
-    .aarch64_be,
+    .aarch64be,
     => 5120,
     .powerpc64,
     .powerpc64le,
@@ -7612,7 +7675,7 @@ pub const SIGSTKSZ = switch (native_arch) {
     .xtensaeb,
     => 8192,
     .aarch64,
-    .aarch64_be,
+    .aarch64be,
     .loongarch32,
     .loongarch64,
     .sparc,
@@ -8442,7 +8505,7 @@ pub const STATX = bitpack struct(u32) {
 /// See [FS_IOC_SETFLAGS(2const)](https://man7.org/linux/man-pages/man2/FS_IOC_GETFLAGS.2const.html)
 /// for more.
 pub const STATX_ATTR = bitpack struct(u64) {
-    __pad1: u3 = 0,
+    __pad1: u2 = 0,
     /// [I] File is compressed by the fs.
     COMPRESSED: bool = false,
     __pad2: u1 = 0,
@@ -8452,12 +8515,14 @@ pub const STATX_ATTR = bitpack struct(u64) {
     APPEND: bool = false,
     /// [I] File is not to be dumped.
     NODUMP: bool = false,
+    __pad3: u4 = 0,
     /// [I] File requires a key to decrypt in the filesystem.
     ENCRYPTED: bool = false,
     /// File names a directory that triggers an automount.
     AUTOMOUNT: bool = false,
     /// File names the root of a mount.
     MOUNT_ROOT: bool = false,
+    __pad4: u6 = 0,
     /// [I] File is protected by the `dm-verity` device.
     VERITY: bool = false,
     /// File is currently in the CPU direct access state.
@@ -8465,7 +8530,7 @@ pub const STATX_ATTR = bitpack struct(u64) {
     DAX: bool = false,
     /// File supports atomic write operations.
     WRITE_ATOMIC: bool = false,
-    __pad3: u50 = 0,
+    __pad5: u41 = 0,
 };
 
 pub const statx_timestamp = extern struct {
@@ -9171,7 +9236,12 @@ pub const V = if (is_mips) enum(u32) {
     EOL2 = 16,
 };
 
-pub const TCSA = std.posix.TCSA;
+pub const TCSA = enum(c_uint) {
+    NOW,
+    DRAIN,
+    FLUSH,
+    _,
+};
 
 pub const sgttyb = if (is_mips or is_ppc or is_sparc) extern struct {
     ispeed: c_char,

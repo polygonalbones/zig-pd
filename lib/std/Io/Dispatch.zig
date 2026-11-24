@@ -4577,7 +4577,6 @@ fn execvPath(
 
 fn childWait(userdata: ?*anyopaque, child: *process.Child) process.Child.WaitError!process.Child.Term {
     const ev: *Evented = @ptrCast(@alignCast(userdata));
-    defer ev.childCleanup(child);
     const pid = child.id.?;
     const source = c.dispatch.source_create(
         .PROC,
@@ -4594,6 +4593,7 @@ fn childWait(userdata: ?*anyopaque, child: *process.Child) process.Child.WaitErr
     const ru_ptr = if (child.request_resource_usage_statistics) &ru else null;
     while (true) switch (c.errno(c.wait4(pid, &status, 0, ru_ptr))) {
         .SUCCESS => {
+            ev.childCleanup(child);
             if (ru_ptr) |p| child.resource_usage_statistics.rusage = p.*;
             return statusToTerm(@bitCast(status));
         },
@@ -4654,7 +4654,7 @@ fn scanEnviron(context: ?*anyopaque) callconv(.c) void {
 fn now(userdata: ?*anyopaque, clock: Io.Clock) Io.Timestamp {
     const ev: *Evented = @ptrCast(@alignCast(userdata));
     _ = ev;
-    const clock_id: c.clockid_t = clockToPosix(clock);
+    const clock_id: c.clockid_t = clockToPosix(clock).?; // All clocks are available on darwin
     var timespec: c.timespec = undefined;
     switch (c.errno(c.clock_gettime(clock_id, &timespec))) {
         .SUCCESS => return timestampFromPosix(&timespec),
@@ -4665,7 +4665,7 @@ fn now(userdata: ?*anyopaque, clock: Io.Clock) Io.Timestamp {
 fn clockResolution(userdata: ?*anyopaque, clock: Io.Clock) Io.Clock.ResolutionError!Io.Duration {
     const ev: *Evented = @ptrCast(@alignCast(userdata));
     _ = ev;
-    const clock_id: c.clockid_t = clockToPosix(clock);
+    const clock_id: c.clockid_t = clockToPosix(clock).?; // All clocks are available on darwin
     var timespec: c.timespec = undefined;
     return switch (c.errno(c.clock_getres(clock_id, &timespec))) {
         .SUCCESS => .fromNanoseconds(nanosecondsFromPosix(&timespec)),

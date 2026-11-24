@@ -4,7 +4,7 @@
 pub const Native = if (@hasDecl(root, "debug") and @hasDecl(root.debug, "CpuContext"))
     root.debug.CpuContext
 else switch (native_arch) {
-    .aarch64, .aarch64_be => Aarch64,
+    .aarch64, .aarch64be => Aarch64,
     .alpha => Alpha,
     .arc, .arceb => Arc,
     .arm, .armeb, .thumb, .thumbeb => Arm,
@@ -139,7 +139,7 @@ pub fn fromPosixSignalContext(ctx_ptr: ?*const anyopaque) ?Native {
         .arm, .armeb, .thumb, .thumbeb => .{
             .r = uc.mcontext.r ++ [_]Arm.Gpr{uc.mcontext.pc},
         },
-        .aarch64, .aarch64_be => .{
+        .aarch64, .aarch64be => .{
             .x = uc.mcontext.x ++ [_]Aarch64.Gpr{uc.mcontext.lr},
             .sp = uc.mcontext.sp,
             .pc = uc.mcontext.pc,
@@ -2036,7 +2036,7 @@ const signal_ucontext_t = switch (native_os) {
         },
         // https://github.com/torvalds/linux/blob/cd5a0afbdf8033dc83786315d63f8b325bdba2fd/arch/arm64/include/uapi/asm/ucontext.h
         .aarch64,
-        .aarch64_be,
+        .aarch64be,
         // https://github.com/torvalds/linux/blob/cd5a0afbdf8033dc83786315d63f8b325bdba2fd/arch/loongarch/include/uapi/asm/ucontext.h
         .loongarch32,
         .loongarch64,
@@ -2054,7 +2054,7 @@ const signal_ucontext_t = switch (native_os) {
             _unused: [120]u8,
             mcontext: switch (native_arch) {
                 // https://github.com/torvalds/linux/blob/cd5a0afbdf8033dc83786315d63f8b325bdba2fd/arch/arm64/include/uapi/asm/sigcontext.h
-                .aarch64, .aarch64_be => extern struct {
+                .aarch64, .aarch64be => extern struct {
                     _fault_address: u64 align(16),
                     x: [30]u64,
                     lr: u64,
@@ -2418,28 +2418,6 @@ const signal_ucontext_t = switch (native_os) {
                 pc: u64,
             },
             // https://github.com/freebsd/freebsd-src/blob/55c28005f544282b984ae0e15dacd0c108d8ab12/sys/x86/include/ucontext.h
-            .x86 => extern struct {
-                _onstack: i32 align(16),
-                _gs: i32,
-                _fs: i32,
-                _es: i32,
-                _ds: i32,
-                edi: u32,
-                esi: u32,
-                ebp: u32,
-                _isp: i32,
-                ebx: u32,
-                edx: u32,
-                ecx: u32,
-                eax: u32,
-                _trapno: i32,
-                _err: i32,
-                eip: u32,
-                _cs: i32,
-                _eflags: i32,
-                esp: u32,
-            },
-            // https://github.com/freebsd/freebsd-src/blob/55c28005f544282b984ae0e15dacd0c108d8ab12/sys/x86/include/ucontext.h
             .x86_64 => extern struct {
                 _onstack: i64 align(16),
                 rdi: u64,
@@ -2736,7 +2714,7 @@ const signal_ucontext_t = switch (native_os) {
         _stack: std.c.stack_t,
         mcontext: switch (native_arch) {
             // https://github.com/NetBSD/src/blob/861008c62187bf7bc0aac4d81e52ed6eee4d0c74/sys/arch/arm/include/mcontext.h
-            .aarch64, .aarch64_be => extern struct {
+            .aarch64, .aarch64be => extern struct {
                 x: [30]u64 align(16),
                 lr: u64,
                 sp: u64,
@@ -2991,48 +2969,6 @@ const signal_ucontext_t = switch (native_os) {
                 s2_11: [10]u64,
                 t3_6: [4]u64,
                 pc: u64,
-            },
-            // https://github.com/haiku/haiku/blob/47538c534fe0aadc626c09d121773fee8ea10d71/headers/posix/arch/x86/signal.h
-            .x86 => extern struct {
-                eip: u32,
-                _eflags: u32,
-                eax: u32,
-                ecx: u32,
-                edx: u32,
-                esp: u32,
-                ebp: u32,
-                _reserved: u32,
-                _xregs: extern struct {
-                    _fp_control: u16,
-                    _fp_status: u16,
-                    _fp_tag: u16,
-                    _fp_opcode: u16,
-                    _fp_eip: u32,
-                    _fp_cs: u16,
-                    _reserved1: u16,
-                    _fp_datap: u32,
-                    _fp_ds: u16,
-                    _reserved2: u16,
-                    _mxcsr: u32,
-                    _mxcsr_mask: u32,
-                    _mmx: [8][16]u8,
-                    _xmmx: [8][16]u8,
-                    _reserved3: [176]u8,
-                    _fault_address: u32,
-                    _error_code: u32,
-                    _cs: u16,
-                    _ds: u16,
-                    _es: u16,
-                    _fs: u16,
-                    _gs: u16,
-                    _ss: u16,
-                    _trap_number: u8,
-                    _reserved4: [27]u8,
-                    _format: u32,
-                },
-                edi: u32,
-                esi: u32,
-                ebx: u32,
             },
             // https://github.com/haiku/haiku/blob/47538c534fe0aadc626c09d121773fee8ea10d71/headers/posix/arch/x86_64/signal.h
             .x86_64 => extern struct {

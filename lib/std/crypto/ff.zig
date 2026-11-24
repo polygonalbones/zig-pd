@@ -12,6 +12,7 @@ const builtin = @import("builtin");
 const crypto = std.crypto;
 const math = std.math;
 const mem = std.mem;
+const timing_safe = crypto.timing_safe;
 const testing = std.testing;
 const assert = std.debug.assert;
 const Endian = std.builtin.Endian;
@@ -76,7 +77,7 @@ pub fn Uint(comptime max_bits: comptime_int) type {
         limbs_len: usize,
 
         /// Number of bytes required to serialize an integer.
-        pub const encoded_bytes = @divCeil(max_bits, 8);
+        pub const encoded_length = @divCeil(max_bits, 8);
 
         /// Constant slice of active limbs.
         fn limbsConst(self: *const Self) []const Limb {
@@ -204,12 +205,12 @@ pub fn Uint(comptime max_bits: comptime_int) type {
 
         /// Returns `true` if both integers are equal.
         pub fn eql(x: Self, y: Self) bool {
-            return crypto.timing_safe.eql([max_limbs_count]Limb, x.limbs_buffer, y.limbs_buffer);
+            return timing_safe.eql([max_limbs_count]Limb, x.limbs_buffer, y.limbs_buffer);
         }
 
         /// Compares two integers.
         pub fn compare(x: Self, y: Self) math.Order {
-            return crypto.timing_safe.compare(
+            return timing_safe.compare(
                 Limb,
                 &x.limbs_buffer,
                 &y.limbs_buffer,
@@ -219,7 +220,7 @@ pub fn Uint(comptime max_bits: comptime_int) type {
 
         /// Returns `true` if the integer is zero.
         pub fn isZero(x: Self) bool {
-            return ct.eql(orLimbs(x.limbsConst()), 0);
+            return timing_safe.isZero([]const Limb, x.limbsConst());
         }
 
         /// Returns `true` if the integer is odd.
@@ -229,7 +230,7 @@ pub fn Uint(comptime max_bits: comptime_int) type {
 
         pub fn isOne(x: Self) bool {
             const x_limbs = x.limbsConst();
-            return ct.eql((x_limbs[0] ^ 1) | orLimbs(x_limbs[1..]), 0);
+            return timing_safe.isZero(Limb, (x_limbs[0] ^ 1) | orLimbs(x_limbs[1..]));
         }
 
         /// Adds `y` to `x`, wrapping at the larger active width. Returns 1 on overflow.
@@ -254,7 +255,7 @@ pub fn Uint(comptime max_bits: comptime_int) type {
             @memcpy(wide[0..n], acc.limbsConst());
             mulAddWide(wide[0 .. 2 * n], x.limbsConst(), y.limbsConst());
             @memcpy(acc.limbs(), wide[0..n]);
-            return @intFromBool(!ct.eql(orLimbs(wide[n..][0..n]), 0));
+            return @intFromBool(!timing_safe.isZero([]const Limb, wide[n..][0..n]));
         }
 
         /// Returns the bit length, or 0 for zero.
@@ -356,18 +357,20 @@ pub fn Uint(comptime max_bits: comptime_int) type {
 
         // Replaces the limbs of `x` with the limbs of `y` if `on` is `true`.
         fn cmov(x: *Self, on: bool, y: Self) void {
+            const choice: timing_safe.Choice = .fromBool(on);
             for (x.limbs(), y.limbsConst()) |*x_limb, y_limb| {
-                x_limb.* = ct.select(on, y_limb, x_limb.*);
+                x_limb.* = timing_safe.select(Limb, choice, y_limb, x_limb.*);
             }
         }
 
         // Zeroed unused limbs allow `y` to be narrower than `x`.
         fn conditionalAddWithOverflow(x: *Self, on: bool, y: Self) u1 {
+            const choice: timing_safe.Choice = .fromBool(on);
             var carry: u1 = 0;
             assert(y.limbs_len <= x.limbs_len);
             for (x.limbs(), 0..) |*x_limb, i| {
                 const res = x_limb.* + y.limbs_buffer[i] + carry;
-                x_limb.* = ct.select(on, @as(TLimb, @truncate(res)), x_limb.*);
+                x_limb.* = timing_safe.select(Limb, choice, @as(TLimb, @truncate(res)), x_limb.*);
                 carry = @truncate(res >> t_bits);
             }
             return carry;
@@ -375,14 +378,29 @@ pub fn Uint(comptime max_bits: comptime_int) type {
 
         // Zeroed unused limbs allow `y` to be narrower than `x`.
         fn conditionalSubWithOverflow(x: *Self, on: bool, y: Self) u1 {
+            const choice: timing_safe.Choice = .fromBool(on);
             var borrow: u1 = 0;
             assert(y.limbs_len <= x.limbs_len);
             for (x.limbs(), 0..) |*x_limb, i| {
                 const res = x_limb.* -% y.limbs_buffer[i] -% borrow;
-                x_limb.* = ct.select(on, @as(TLimb, @truncate(res)), x_limb.*);
+                x_limb.* = timing_safe.select(Limb, choice, @as(TLimb, @truncate(res)), x_limb.*);
                 borrow = @truncate(res >> t_bits);
             }
             return borrow;
+        }
+
+        // Subtracts `bound` if `x`, with the extra high bit `top`, is at least `bound`.
+        // When `top` is set, that value must be below 2 * bound. Returns whether it subtracted.
+        fn reduceOnce(x: *Self, top: u1, bound: Self) bool {
+            if (std.options.side_channels_mitigations == .none) {
+                const need_sub = timing_safe.eql(u1, top, @intFromBool(ct.limbsCmpLt(x.*, bound)));
+                _ = x.conditionalSubWithOverflow(need_sub, bound);
+                return need_sub;
+            }
+            var reduced = x.*;
+            const need_sub = timing_safe.eql(u1, top, reduced.subWithOverflow(bound));
+            x.cmov(need_sub, reduced);
+            return need_sub;
         }
 
         fn shiftLeft(x: *Self, shift: usize) void {
@@ -422,7 +440,7 @@ pub fn Uint(comptime max_bits: comptime_int) type {
 }
 
 /// A field element.
-fn Fe_(comptime bits: comptime_int) type {
+fn FieldElement(comptime bits: comptime_int) type {
     return struct {
         const Self = @This();
 
@@ -435,10 +453,10 @@ fn Fe_(comptime bits: comptime_int) type {
         montgomery: bool = false,
 
         /// The maximum number of bytes required to encode a field element.
-        pub const encoded_bytes = FeUint.encoded_bytes;
+        pub const encoded_length = FeUint.encoded_length;
 
         // The number of active limbs to represent the field element.
-        fn limbs_count(self: Self) usize {
+        fn limbsCount(self: Self) usize {
             return self.v.limbs_len;
         }
 
@@ -475,15 +493,15 @@ fn Fe_(comptime bits: comptime_int) type {
         /// Decodes and reduces a byte string whose value is below 2^m.bits().
         pub fn fromBytesReduced(m: Modulus(bits), bytes: []const u8, comptime endian: Endian) OverflowError!Self {
             var fe = Self{ .v = FeUint.zero };
-            const m_limbs_count = m.limbs_count();
+            const m_limbs_count = m.limbsCount();
             const fe_limbs = fe.v.limbs()[0..m_limbs_count];
             var acc = decodeBytes(fe_limbs, bytes, endian);
 
             acc |= math.shr(Limb, fe_limbs[m_limbs_count - 1], t_bits - m.leading);
-            if (!ct.eql(acc, 0)) return error.Overflow;
+            if (!timing_safe.isZero(Limb, acc)) return error.Overflow;
             fe.v.limbs_len = m_limbs_count;
 
-            _ = fe.v.conditionalSubWithOverflow(ct.limbsCmpGeq(fe.v, m.v), m.v);
+            for (0..3) |_| _ = fe.v.reduceOnce(0, m.v); // can be almost 4m with fromUintSecret()
             return fe;
         }
 
@@ -591,13 +609,14 @@ fn mulAddWide(z: []Limb, x: []const Limb, y: []const Limb) void {
 /// A modulus, defining a finite field.
 /// All operations within the field are performed modulo this modulus, without heap allocations.
 /// `max_bits` represents the number of bits in the maximum value the modulus can be set to.
+/// The modulus is treated as public, unless it was created with fromUintSecret().
 pub fn Modulus(comptime max_bits: comptime_int) type {
     return struct {
         const Self = @This();
 
         /// A field element, representing a value within the field defined by this modulus.
         /// Use elements only with the modulus that created them, even if another modulus has the same size.
-        pub const Fe = Fe_(max_bits);
+        pub const Fe = FieldElement(max_bits);
 
         const FeUint = Fe.FeUint;
 
@@ -615,19 +634,19 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
 
         /// R^2 for the Montgomery representation.
         rr: Fe,
-        /// Inverse of the first limb
+        /// Minus the inverse of the first limb, modulo 2^t_bits
         m0inv: Limb,
         /// Number of leading zero bits in the modulus.
         leading: usize,
 
         // Number of active limbs in the modulus.
-        fn limbs_count(self: Self) usize {
+        fn limbsCount(self: Self) usize {
             return self.v.limbs_len;
         }
 
         /// Actual size of the modulus, in bits.
         pub fn bits(self: Self) usize {
-            return self.limbs_count() * t_bits - self.leading;
+            return self.limbsCount() * t_bits - self.leading;
         }
 
         /// Returns the encoded length, in bytes.
@@ -682,7 +701,6 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
         }
 
         /// Creates a new modulus from a `Uint` value.
-        /// The modulus must be odd and larger than 2.
         pub fn fromUint(v_: FeUint) InvalidModulusError!Self {
             if (!v_.isOdd()) return error.EvenModulus;
 
@@ -696,7 +714,7 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
 
             var m = initWithoutRR(v, @clz(hi) - carry_bits, computeM0Inv(lo));
 
-            computeRR(&m);
+            computeRR(&m, m.bits() - 1);
 
             return m;
         }
@@ -710,6 +728,22 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
         /// Creates a new modulus from a byte string.
         pub fn fromBytes(bytes: []const u8, comptime endian: Endian) (InvalidModulusError || OverflowError)!Self {
             return fromBytesWithOptions(bytes, endian, .{});
+        }
+
+        /// Creates a secret modulus, such as a blinded RSA prime.
+        /// The modulus must be odd and between 2^(announced_bits-2) and 2^announced_bits
+        pub fn fromUintSecret(v: FeUint, announced_bits: usize) (InvalidModulusError || OverflowError)!Self {
+            if (announced_bits < 2) return error.ModulusTooSmall;
+            if (announced_bits > FeUint.capacity_bits) return error.Overflow;
+
+            var mv = v;
+            mv.limbs_len = @divCeil(announced_bits, t_bits);
+            @memset(mv.limbs_buffer[mv.limbs_len..], 0);
+
+            var m = initWithoutRR(mv, mv.limbs_len * t_bits - announced_bits, computeM0Inv(mv.limbsConst()[0]));
+            computeRR(&m, announced_bits - 2); // 2^(announced_bits-2) < v
+
+            return m;
         }
 
         /// Creates a new modulus from a Uint value, with options.
@@ -783,15 +817,15 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
 
         /// Rejects field elements that are not in the canonical form.
         pub fn rejectNonCanonical(self: Self, fe: Fe) error{NonCanonical}!void {
-            if (fe.limbs_count() != self.limbs_count() or ct.limbsCmpGeq(fe.v, self.v)) {
+            if (fe.limbsCount() != self.limbsCount() or ct.limbsCmpGeq(fe.v, self.v)) {
                 return error.NonCanonical;
             }
         }
 
         // Makes the number of active limbs in a field element match the one of the modulus.
         fn shrink(self: Self, fe: *Fe) OverflowError!void {
-            const new_len = self.limbs_count();
-            if (fe.limbs_count() < new_len) return error.Overflow;
+            const new_len = self.limbsCount();
+            if (fe.limbsCount() < new_len) return error.Overflow;
             var acc: Limb = 0;
             for (fe.v.limbsConst()[new_len..]) |limb| {
                 acc |= limb;
@@ -808,12 +842,13 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
         }
 
         // Computes R^2 for the Montgomery representation.
-        fn computeRR(self: *Self) void {
-            const n = self.limbs_count();
+        fn computeRR(self: *Self, start: usize) void {
+            const n = self.limbsCount();
             var rr = self.zero;
 
             if (n < 3) {
                 rr.v.limbs()[n - 1] = 1;
+                _ = rr.v.reduceOnce(0, self.v); // required if the modulus is secret
                 for ((n - 1)..(2 * n)) |_| {
                     self.shiftIn(&rr, 0);
                 }
@@ -821,7 +856,6 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
                 return;
             }
 
-            const start = self.bits() - 1; // largest power of two < m.
             const log_r = n * t_bits;
             rr.v.limbs()[start / t_bits] = math.shl(Limb, 1, start % t_bits);
             for (start..log_r) |_| {
@@ -858,8 +892,8 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
             while (true) : (i -= 1) {
                 var carry: u1 = @truncate(math.shr(Limb, y, i));
                 var borrow: u1 = 0;
-                for (0..self.limbs_count()) |j| {
-                    const l = ct.select(need_sub, d_limbs[j], x_limbs[j]);
+                for (0..self.limbsCount()) |j| {
+                    const l = timing_safe.select(Limb, .fromBool(need_sub), d_limbs[j], x_limbs[j]);
                     var res = (l << 1) + carry;
                     x_limbs[j] = @as(TLimb, @truncate(res));
                     carry = @truncate(res >> t_bits);
@@ -869,7 +903,7 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
 
                     borrow = @truncate(res >> t_bits);
                 }
-                need_sub = ct.eql(carry, borrow);
+                need_sub = timing_safe.eql(u1, carry, borrow);
                 if (i == 0) break;
             }
             x.v.cmov(need_sub, d.v);
@@ -878,10 +912,7 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
         // Adds y to x. Returns whether reduction was needed.
         fn addAndReduce(x: *FeUint, y: FeUint, bound: FeUint) bool {
             const overflow = x.addWithOverflow(y);
-            const underflow: u1 = @bitCast(ct.limbsCmpLt(x.*, bound));
-            const need_sub = ct.eql(overflow, underflow);
-            _ = x.conditionalSubWithOverflow(need_sub, bound);
-            return need_sub;
+            return x.reduceOnce(overflow, bound);
         }
 
         /// Adds two field elements (mod m).
@@ -938,6 +969,27 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
                 _ = ca.shiftRightByOneWithCarry(0);
                 _ = cb.shiftRightByOneWithCarry(0);
             }
+        }
+
+        // If `on` is set, replaces x with (x + y) / 2, or just x / 2 if `add_y` isn't set.
+        fn conditionalAddAndHalve(x: *FeUint, y: FeUint, add_y: timing_safe.Choice, on: timing_safe.Choice) void {
+            const limbs = x.limbs();
+            var sum = limbs[0] + timing_safe.select(Limb, add_y, y.limbs_buffer[0], 0);
+            for (1..limbs.len) |i| {
+                const next = limbs[i] + timing_safe.select(Limb, add_y, y.limbs_buffer[i], 0) + (sum >> t_bits);
+                const half = (@as(TLimb, @truncate(sum)) >> 1) | ((next & 1) << (t_bits - 1));
+                limbs[i - 1] = timing_safe.select(Limb, on, half, limbs[i - 1]);
+                sum = next;
+            }
+            limbs[limbs.len - 1] = timing_safe.select(Limb, on, sum >> 1, limbs[limbs.len - 1]);
+        }
+
+        fn conditionalHalveWithCoeffs(val: *FeUint, ca: *FeUint, cb: *FeUint, m: FeUint, a: FeUint, on: bool) void {
+            const halve: timing_safe.Choice = .fromBool(on);
+            const any_odd: timing_safe.Choice = .fromBool(ca.isOdd() | cb.isOdd());
+            conditionalAddAndHalve(val, m, comptime .fromBool(false), halve);
+            conditionalAddAndHalve(ca, m, any_odd, halve);
+            conditionalAddAndHalve(cb, a, any_odd, halve);
         }
 
         /// Returns the inverse of x, or null if it doesn't have one.
@@ -999,6 +1051,96 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
             return out;
         }
 
+        /// Returns the inverse of x, or null if it doesn't have one.
+        ///
+        /// With this function, x can be secret. For public values, invertPublic() is available and is faster.
+        pub fn invert(self: Self, x: Fe) ?Fe {
+            var plain = x;
+            if (plain.montgomery) {
+                self.fromMontgomery(&plain) catch unreachable;
+            }
+
+            const both_even = !plain.v.isOdd() & !self.v.isOdd();
+            const invalid = plain.v.isZero() | both_even;
+            var a = plain.v;
+            a.cmov(invalid, self.one().v); // With invalid input (zero, or when x and the modulus are both even), just invert 1 so we don't leak what's wrong
+
+            const m = self.v;
+            assert(a.limbs_len == m.limbs_len);
+
+            var u = a;
+            var v = m;
+
+            var coeff_a = self.one().v;
+            var coeff_b = self.zero.v;
+            var coeff_c = self.zero.v;
+            var coeff_d = self.one().v;
+
+            comptime assert(FeUint.capacity_bits <= math.maxInt(usize) / 2);
+            const n = self.limbsCount();
+
+            // Same algorithm as invertPublic(), but always run the same number of iterations and don't branch on secrets.
+
+            for (0..2 * self.bits()) |_| {
+                const both_odd = u.isOdd() & v.isOdd();
+                const v_lt_u = ct.limbsCmpLt(v, u);
+                const update_u = both_odd & v_lt_u;
+                const update_v = both_odd & !v_lt_u;
+
+                _ = u.conditionalSubWithOverflow(update_u, v);
+                _ = v.conditionalSubWithOverflow(update_v, u);
+
+                var sum_ac: [FeUint.max_limbs_count]Limb = undefined;
+                var sum_bd: [FeUint.max_limbs_count]Limb = undefined;
+                var sub_ac: [FeUint.max_limbs_count]Limb = undefined;
+                var sub_bd: [FeUint.max_limbs_count]Limb = undefined;
+                var carry_ac: Limb = 0;
+                var carry_bd: Limb = 0;
+                var borrow_ac: Limb = 0;
+                var borrow_bd: Limb = 0;
+                for (0..n) |i| {
+                    const ac = coeff_a.limbs_buffer[i] + coeff_c.limbs_buffer[i] + carry_ac;
+                    const bd = coeff_b.limbs_buffer[i] + coeff_d.limbs_buffer[i] + carry_bd;
+                    sum_ac[i] = @as(TLimb, @truncate(ac));
+                    sum_bd[i] = @as(TLimb, @truncate(bd));
+                    carry_ac = ac >> t_bits;
+                    carry_bd = bd >> t_bits;
+                    const ac_sub = sum_ac[i] -% m.limbs_buffer[i] -% borrow_ac;
+                    const bd_sub = sum_bd[i] -% a.limbs_buffer[i] -% borrow_bd;
+                    sub_ac[i] = @as(TLimb, @truncate(ac_sub));
+                    sub_bd[i] = @as(TLimb, @truncate(bd_sub));
+                    borrow_ac = ac_sub >> t_bits;
+                    borrow_bd = bd_sub >> t_bits;
+                }
+                const need_sub: timing_safe.Choice = .fromBool(timing_safe.eql(Limb, carry_ac, borrow_ac));
+                const choice_u: timing_safe.Choice = .fromBool(update_u);
+                const choice_v: timing_safe.Choice = .fromBool(update_v);
+                for (0..n) |i| {
+                    const ac = timing_safe.select(Limb, need_sub, sub_ac[i], sum_ac[i]);
+                    const bd = timing_safe.select(Limb, need_sub, sub_bd[i], sum_bd[i]);
+                    coeff_a.limbs_buffer[i] = timing_safe.select(Limb, choice_u, ac, coeff_a.limbs_buffer[i]);
+                    coeff_b.limbs_buffer[i] = timing_safe.select(Limb, choice_u, bd, coeff_b.limbs_buffer[i]);
+                    coeff_c.limbs_buffer[i] = timing_safe.select(Limb, choice_v, ac, coeff_c.limbs_buffer[i]);
+                    coeff_d.limbs_buffer[i] = timing_safe.select(Limb, choice_v, bd, coeff_d.limbs_buffer[i]);
+                }
+
+                const halve_u = !u.isOdd();
+                const halve_v = !v.isOdd();
+                conditionalHalveWithCoeffs(&u, &coeff_a, &coeff_b, m, a, halve_u);
+                conditionalHalveWithCoeffs(&v, &coeff_c, &coeff_d, m, a, halve_v);
+            }
+
+            const invertible = !invalid & v.isZero() & u.isOne();
+
+            var out = Fe{ .v = coeff_a };
+            if (x.montgomery) {
+                self.toMontgomery(&out) catch unreachable;
+            }
+            if (!invertible) return null;
+
+            return out;
+        }
+
         /// Converts a field element to the Montgomery form.
         /// Rejects even moduli, which have no Montgomery form.
         pub fn toMontgomery(self: Self, x: *Fe) RepresentationError!void {
@@ -1023,10 +1165,27 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
 
         /// Reduces an arbitrary `Uint`, converting it to a field element.
         pub fn reduce(self: Self, x: anytype) Fe {
+            assert(x.limbs_len >= self.limbsCount()); // Input must have at least as many active limbs as the modulus
+            if (self.v.isOdd()) {
+                const n = self.limbsCount();
+                var acc = self.zero;
+                var k = (x.limbs_len - 1) / n;
+                while (true) : (k -= 1) {
+                    const chunk = x.limbsConst()[k * n .. @min((k + 1) * n, x.limbs_len)];
+                    var c = self.zero;
+                    @memcpy(c.v.limbs()[0..chunk.len], chunk);
+                    _ = addAndReduce(&acc.v, self.montgomeryMul(c, self.rr).v, self.v);
+                    if (k == 0) break;
+                    acc = self.montgomeryMul(acc, self.rr);
+                }
+                acc.montgomery = true;
+                self.fromMontgomery(&acc) catch unreachable;
+                return acc;
+            }
             var out = self.zero;
             var i = x.limbs_len - 1;
-            if (self.limbs_count() >= 2) {
-                const start = @min(i, self.limbs_count() - 2);
+            if (self.limbsCount() >= 2) {
+                const start = @min(i, self.limbsCount() - 2);
                 var j = start;
                 while (true) : (j -= 1) {
                     out.v.limbs()[j] = x.limbsConst()[i];
@@ -1042,7 +1201,7 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
         }
 
         fn montgomeryLoop(self: *const Self, noalias d: *Fe, x: *const Fe, y: *const Fe) u1 {
-            if (self.limbs_count() == FeUint.max_limbs_count) {
+            if (self.limbsCount() == FeUint.max_limbs_count) {
                 return montgomeryLoopWithWidth(true, self, d, x, y);
             }
             return montgomeryLoopWithWidth(false, self, d, x, y);
@@ -1050,12 +1209,12 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
 
         fn montgomeryLoopWithWidth(comptime full_width: bool, self: *const Self, noalias d: *Fe, x: *const Fe, y: *const Fe) u1 {
             assert(d != x and d != y);
-            assert(d.limbs_count() == x.limbs_count());
-            assert(d.limbs_count() == y.limbs_count());
-            assert(d.limbs_count() == self.limbs_count());
+            assert(d.limbsCount() == x.limbsCount());
+            assert(d.limbsCount() == y.limbsCount());
+            assert(d.limbsCount() == self.limbsCount());
             assert(self.v.isOdd());
 
-            const n = if (full_width) FeUint.max_limbs_count else self.limbs_count();
+            const n = if (full_width) FeUint.max_limbs_count else self.limbsCount();
             const a_limbs = x.v.limbs_buffer[0..n];
             const b_limbs = y.v.limbs_buffer[0..n];
             const d_limbs = d.v.limbs_buffer[0..n];
@@ -1099,30 +1258,26 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
 
         fn montgomeryMul(self: Self, x: Fe, y: Fe) Fe {
             var d = self.zero;
-            assert(x.limbs_count() == self.limbs_count());
-            assert(y.limbs_count() == self.limbs_count());
+            assert(x.limbsCount() == self.limbsCount());
+            assert(y.limbsCount() == self.limbsCount());
             const overflow = self.montgomeryLoop(&d, &x, &y);
-            const underflow = 1 -% @intFromBool(ct.limbsCmpGeq(d.v, self.v));
-            const need_sub = ct.eql(overflow, underflow);
-            _ = d.v.conditionalSubWithOverflow(need_sub, self.v);
+            _ = d.v.reduceOnce(overflow, self.v);
             d.montgomery = x.montgomery == y.montgomery;
             return d;
         }
 
         fn montgomerySq(self: Self, x: Fe) Fe {
             var d = self.zero;
-            assert(x.limbs_count() == self.limbs_count());
+            assert(x.limbsCount() == self.limbsCount());
             const overflow = self.montgomeryLoop(&d, &x, &x);
-            const underflow = 1 -% @intFromBool(ct.limbsCmpGeq(d.v, self.v));
-            const need_sub = ct.eql(overflow, underflow);
-            _ = d.v.conditionalSubWithOverflow(need_sub, self.v);
+            _ = d.v.reduceOnce(overflow, self.v);
             d.montgomery = true;
             return d;
         }
 
         fn plainMul(self: Self, x: Fe, y: Fe) Fe {
-            assert(x.limbs_count() == self.limbs_count());
-            assert(y.limbs_count() == self.limbs_count());
+            assert(x.limbsCount() == self.limbsCount());
+            assert(y.limbsCount() == self.limbsCount());
             return self.reduce(fullProduct(x.v.limbsConst(), y.v.limbsConst()));
         }
 
@@ -1134,14 +1289,14 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
 
             // Modulus parity is public; even moduli need plain arithmetic.
             if (!self.v.isOdd()) {
-                return self.powLadder(x, e, endian, public, false);
+                return self.powFixedWindow(x, e, endian, public, false);
             }
 
             var x_m = x;
             if (!x.montgomery) {
                 self.toMontgomery(&x_m) catch unreachable;
             }
-            var out = self.powLadder(x_m, e, endian, public, true);
+            var out = self.powFixedWindow(x_m, e, endian, public, true);
             if (!x.montgomery) {
                 self.fromMontgomery(&out) catch unreachable;
             }
@@ -1149,7 +1304,7 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
         }
 
         // `x` and the result use the representation selected by `montgomery`; the exponent must be nonzero.
-        fn powLadder(self: Self, x: Fe, e: []const u8, endian: Endian, comptime public: bool, comptime montgomery: bool) Fe {
+        fn powFixedWindow(self: Self, x: Fe, e: []const u8, endian: Endian, comptime public: bool, comptime montgomery: bool) Fe {
             if (public and
                 (e.len < 3 or (e.len == 3 and e[if (endian == .big) 0 else 2] <= 0b1111)))
             {
@@ -1193,14 +1348,14 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
                         t0 = pc[k - 1];
                     } else {
                         for (pc, 0..) |t, i| {
-                            t0.v.cmov(ct.eql(k, @truncate(i + 1)), t.v);
+                            t0.v.cmov(timing_safe.eql(u8, k, @truncate(i + 1)), t.v);
                         }
                     }
                     const t1 = if (montgomery) self.montgomeryMul(out, t0) else self.plainMul(out, t0);
                     if (public) {
                         @memcpy(out.v.limbs(), t1.v.limbsConst());
                     } else {
-                        out.v.cmov(!ct.eql(k, 0), t1.v);
+                        out.v.cmov(!timing_safe.isZero(u8, k), t1.v);
                     }
                 }
             }
@@ -1251,7 +1406,7 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
             }
         }
 
-        const max_encoded_bytes = @divCeil(FeUint.capacity_bits, 8);
+        const max_encoded_length = @divCeil(FeUint.capacity_bits, 8);
 
         /// Returns x^e (mod m) in constant time.
         pub fn pow(self: Self, x: Fe, e: Fe) (NullExponentError || RepresentationError)!Fe {
@@ -1259,7 +1414,7 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
                 return error.UnexpectedRepresentation;
             }
 
-            var buf: [max_encoded_bytes]u8 = undefined;
+            var buf: [max_encoded_length]u8 = undefined;
             const len = self.encodedLen();
             e.toBytes(buf[0..len], native_endian) catch unreachable;
             return self.powWithEncodedExponent(x, buf[0..len], native_endian);
@@ -1271,7 +1426,7 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
             if (e.montgomery) {
                 return error.UnexpectedRepresentation;
             }
-            var buf_: [max_encoded_bytes]u8 = undefined;
+            var buf_: [max_encoded_length]u8 = undefined;
             const buf = buf_[0..@divCeil(e.v.bitLenPublic(), 8)];
             e.toBytes(buf, .little) catch unreachable;
             return self.powWithEncodedPublicExponent(x, buf, .little);
@@ -1297,34 +1452,9 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
     };
 }
 
-fn valueBarrier(x: Limb) Limb {
-    if (@inComptime()) return x;
-    switch (builtin.zig_backend) {
-        .stage2_c, .stage2_wasm => return x,
-        else => {},
-    }
-    return asm (""
-        : [ret] "=r" (-> Limb),
-        : [x] "0" (x),
-    );
-}
-
 const ct = if (std.options.side_channels_mitigations == .none) ct_unprotected else ct_protected;
 
 const ct_protected = struct {
-    // Returns x if on is true, otherwise y.
-    fn select(on: bool, x: Limb, y: Limb) Limb {
-        const mask = valueBarrier(@as(Limb, 0) -% @intFromBool(on));
-        return y ^ (mask & (y ^ x));
-    }
-
-    // Compares two values in constant time.
-    fn eql(x: anytype, y: @TypeOf(x)) bool {
-        const c1 = @subWithOverflow(x, y)[1];
-        const c2 = @subWithOverflow(y, x)[1];
-        return @bitCast(1 - (c1 | c2));
-    }
-
     // Compares two big integers in constant time, returning true if x < y.
     fn limbsCmpLt(x: anytype, y: @TypeOf(x)) bool {
         var c: u1 = 0;
@@ -1359,17 +1489,7 @@ const ct_protected = struct {
 };
 
 const ct_unprotected = struct {
-    // Returns x if on is true, otherwise y.
-    fn select(on: bool, x: Limb, y: Limb) Limb {
-        return if (on) x else y;
-    }
-
-    // Compares two values in constant time.
-    fn eql(x: anytype, y: @TypeOf(x)) bool {
-        return x == y;
-    }
-
-    // Compares two big integers in constant time, returning true if x < y.
+    // Compares two big integers, returning true if x < y.
     fn limbsCmpLt(x: anytype, y: @TypeOf(x)) bool {
         const x_limbs = x.limbsConst();
         const y_limbs = y.limbsConst();
@@ -1385,7 +1505,7 @@ const ct_unprotected = struct {
         return false;
     }
 
-    // Compares two big integers in constant time, returning true if x >= y.
+    // Compares two big integers, returning true if x >= y.
     fn limbsCmpGeq(x: anytype, y: @TypeOf(x)) bool {
         return !limbsCmpLt(x, y);
     }
@@ -1499,13 +1619,6 @@ test "finite field arithmetic" {
 }
 
 fn testCt(ct_: anytype) !void {
-    const l0: Limb = 0;
-    const l1: Limb = 1;
-    try testing.expectEqual(l1, ct_.select(true, l1, l0));
-    try testing.expectEqual(l0, ct_.select(false, l1, l0));
-    try testing.expectEqual(false, ct_.eql(l1, l0));
-    try testing.expectEqual(true, ct_.eql(l1, l1));
-
     const M = Modulus(256);
     const m = try M.fromPrimitive(u256, 3429938563481314093726330772853735541133072814650493833233);
     const x = try M.Fe.fromPrimitive(u256, m, 80169837251094269539116136208111827396136208141182357733);
@@ -1819,12 +1932,15 @@ test "modular inversion" {
         const m = try Modulus(256).fromPrimitiveWithOptions(u256, v[2], .{ .allow_even = true });
         const x = try Modulus(256).Fe.fromPrimitive(u256, m, v[1]);
         try testing.expectEqual(v[0], try m.invertPublic(x).?.toPrimitive(u256));
+        try testing.expectEqual(v[0], try m.invert(x).?.toPrimitive(u256));
     }
 
     for ([_]u16{ 2, 15, 16, 17 }) |m_val| {
         const m = try Modulus(16).fromPrimitiveWithOptions(u16, m_val, .{ .allow_even = true });
         for (0..m_val) |a_val| {
-            const inv = m.invertPublic(try Modulus(16).Fe.fromPrimitive(u16, m, @intCast(a_val)));
+            const a = try Modulus(16).Fe.fromPrimitive(u16, m, @intCast(a_val));
+            const inv = m.invertPublic(a);
+            try testing.expectEqual(inv, m.invert(a));
             if (math.gcd(a_val, m_val) == 1) {
                 const inv_val = try inv.?.toPrimitive(u16);
                 try testing.expectEqual(1, (inv_val * a_val) % m_val);
@@ -1832,5 +1948,57 @@ test "modular inversion" {
                 try testing.expect(inv == null);
             }
         }
+    }
+
+    const moduli = [_]u256{
+        (1 << 255) - 19,
+        ((1 << 127) - 1) * 97,
+        (1 << 256) - 2,
+        (1 << (2 * t_bits)) - 1,
+    };
+    for (moduli) |m_val| {
+        const m = try Modulus(256).fromPrimitiveWithOptions(u256, m_val, .{ .allow_even = true });
+        for ([_]u256{ 2, 97, (1 << t_bits) + 1, 0x24ebd835a70be4e2, m_val - 1 }) |a_val| {
+            const a = try Modulus(256).Fe.fromPrimitive(u256, m, a_val);
+            var a_mont = a;
+            if (m_val % 2 == 1) try m.toMontgomery(&a_mont);
+            for ([_]Modulus(256).Fe{ a, a_mont }) |x| {
+                const inv = m.invert(x);
+                try testing.expectEqual(m.invertPublic(x), inv);
+                if (inv) |y| {
+                    try testing.expect(m.isOne(m.mul(x, y)));
+                } else {
+                    try testing.expect(math.gcd(a_val, m_val) != 1);
+                }
+            }
+        }
+    }
+
+    const M = Modulus(2048);
+    const p = try Uint(2048).fromPrimitive(u1024, (1 << 1024) - 1);
+    const q = try Uint(2048).fromPrimitive(u1024, (1 << 1023) + 1);
+    const odd = try M.fromProduct(p.normalize(), q.normalize());
+    const even = try M.fromPrimitiveWithOptions(u2048, math.maxInt(u2048) - 1, .{ .allow_even = true });
+    try testing.expect(odd.invert(odd.reduce(p)) == null);
+    try testing.expect(even.invert(try M.Fe.fromPrimitive(u8, even, 2)) == null);
+    for ([_]M{ odd, even }) |m| {
+        const x = m.subOne(m.zero);
+        try testing.expect(m.isOne(m.mul(x, m.invert(x).?)));
+    }
+}
+
+test "secret modulus" {
+    if (builtin.zig_backend == .stage2_c) return error.SkipZigTest;
+
+    for ([_]usize{ t_bits + 1, 2 * t_bits + 1 }) |bits| {
+        const mv = math.shl(u128, 1, bits - 2) + 1;
+        const m = try Modulus(128).fromUintSecret(try Uint(128).fromPrimitive(u128, mv), bits);
+        var buf: [16]u8 = undefined;
+        const max = math.shl(u128, 1, bits) - 1;
+        mem.writeInt(u128, &buf, max, .big);
+        const x = try Modulus(128).Fe.fromBytesReduced(m, &buf, .big);
+        const r: u256 = max % mv;
+        try testing.expectEqual(r, try x.toPrimitive(u128));
+        try testing.expectEqual((r * r) % mv, try m.sq(x).toPrimitive(u128));
     }
 }

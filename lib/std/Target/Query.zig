@@ -237,7 +237,10 @@ pub fn parse(args: ParseOptions) !Query {
     const arch_name = it.first();
     const arch_is_native = mem.eql(u8, arch_name, "native");
     if (!arch_is_native) {
-        result.cpu_arch = std.meta.stringToEnum(Target.Cpu.Arch, arch_name) orelse {
+        result.cpu_arch = std.meta.stringToEnum(Target.Cpu.Arch, arch_name) orelse compat: {
+            // Deprecated compatibility aliases; to be removed in 0.19.0.
+            if (std.mem.eql(u8, arch_name, "aarch64_be")) break :compat Target.Cpu.Arch.aarch64be;
+
             diags.unknown_architecture_name = arch_name;
             return error.UnknownArchitecture;
         };
@@ -254,18 +257,20 @@ pub fn parse(args: ParseOptions) !Query {
     const opt_abi_text = it.next();
     if (opt_abi_text) |abi_text| {
         var abi_it = mem.splitScalar(u8, abi_text, '.');
-        const abi = std.meta.stringToEnum(Target.Abi, abi_it.first()) orelse compat: {
+        const abi_name = abi_it.first();
+        const abi = std.meta.stringToEnum(Target.Abi, abi_name) orelse compat: {
             // Deprecated compatibility aliases; to be removed in 0.19.0.
-            if (std.mem.eql(u8, abi_it.first(), "abin32")) break :compat Target.Abi.n32;
-            if (std.mem.eql(u8, abi_it.first(), "eabi")) break :compat Target.Abi.sf;
-            if (std.mem.eql(u8, abi_it.first(), "eabihf")) break :compat Target.Abi.none;
-            if (std.mem.eql(u8, abi_it.first(), "gnuabi64")) break :compat Target.Abi.gnu;
-            if (std.mem.eql(u8, abi_it.first(), "gnuabin32")) break :compat Target.Abi.gnun32;
-            if (std.mem.eql(u8, abi_it.first(), "gnueabihf")) break :compat Target.Abi.none;
-            if (std.mem.eql(u8, abi_it.first(), "muslabi64")) break :compat Target.Abi.musl;
-            if (std.mem.eql(u8, abi_it.first(), "muslabin32")) break :compat Target.Abi.musln32;
-            if (std.mem.eql(u8, abi_it.first(), "musleabi")) break :compat Target.Abi.muslsf;
-            if (std.mem.eql(u8, abi_it.first(), "musleabihf")) break :compat Target.Abi.musl;
+            if (std.mem.eql(u8, abi_name, "abin32")) break :compat Target.Abi.n32;
+            if (std.mem.eql(u8, abi_name, "eabi")) break :compat Target.Abi.sf;
+            if (std.mem.eql(u8, abi_name, "eabihf")) break :compat Target.Abi.none;
+            if (std.mem.eql(u8, abi_name, "gnuabi64")) break :compat Target.Abi.gnu;
+            if (std.mem.eql(u8, abi_name, "gnuabin32")) break :compat Target.Abi.gnun32;
+            if (std.mem.eql(u8, abi_name, "gnueabi")) break :compat Target.Abi.gnusf;
+            if (std.mem.eql(u8, abi_name, "gnueabihf")) break :compat Target.Abi.gnu;
+            if (std.mem.eql(u8, abi_name, "muslabi64")) break :compat Target.Abi.musl;
+            if (std.mem.eql(u8, abi_name, "muslabin32")) break :compat Target.Abi.musln32;
+            if (std.mem.eql(u8, abi_name, "musleabi")) break :compat Target.Abi.muslsf;
+            if (std.mem.eql(u8, abi_name, "musleabihf")) break :compat Target.Abi.musl;
             break :compat null;
         } orelse return error.UnknownApplicationBinaryInterface;
         result.abi = abi;
@@ -643,7 +648,9 @@ test parse {
             .arch_os_abi = "x86_64-linux-gnu",
             .cpu_features = "x86_64-sse-sse2-avx-cx8",
         });
-        const target = try std.zig.system.resolveTargetQuery(io, query);
+        var diags: std.zig.system.ResolveTargetDiagnostics = .none;
+        const target = try std.zig.system.resolveTargetQuery(io, std.testing.allocator, query, &diags);
+        try std.testing.expect(diags.isEmpty());
 
         try std.testing.expect(target.os.tag == .linux);
         try std.testing.expect(target.abi == .gnu);
@@ -668,7 +675,9 @@ test parse {
             .arch_os_abi = "arm-linux-musl",
             .cpu_features = "armv7a+no_unaligned_access",
         });
-        const target = try std.zig.system.resolveTargetQuery(io, query);
+        var diags: std.zig.system.ResolveTargetDiagnostics = .none;
+        const target = try std.zig.system.resolveTargetQuery(io, std.testing.allocator, query, &diags);
+        try std.testing.expect(diags.isEmpty());
 
         try std.testing.expect(target.os.tag == .linux);
         try std.testing.expect(target.abi == .musl);
@@ -685,7 +694,9 @@ test parse {
             .arch_os_abi = "aarch64-linux.3.10...4.4.1-gnu.2.27",
             .cpu_features = "armv8a",
         });
-        const target = try std.zig.system.resolveTargetQuery(io, query);
+        var diags: std.zig.system.ResolveTargetDiagnostics = .none;
+        const target = try std.zig.system.resolveTargetQuery(io, std.testing.allocator, query, &diags);
+        try std.testing.expect(diags.isEmpty());
 
         try std.testing.expect(target.cpu.arch == .aarch64);
         try std.testing.expect(target.os.tag == .linux);
@@ -708,7 +719,9 @@ test parse {
         const query = try Query.parse(.{
             .arch_os_abi = "aarch64-linux.3.10...4.4.1-android.30",
         });
-        const target = try std.zig.system.resolveTargetQuery(io, query);
+        var diags: std.zig.system.ResolveTargetDiagnostics = .none;
+        const target = try std.zig.system.resolveTargetQuery(io, std.testing.allocator, query, &diags);
+        try std.testing.expect(diags.isEmpty());
 
         try std.testing.expect(target.cpu.arch == .aarch64);
         try std.testing.expect(target.os.tag == .linux);
@@ -729,7 +742,9 @@ test parse {
         const query = try Query.parse(.{
             .arch_os_abi = "x86-windows.xp...win8-msvc",
         });
-        const target = try std.zig.system.resolveTargetQuery(io, query);
+        var diags: std.zig.system.ResolveTargetDiagnostics = .none;
+        const target = try std.zig.system.resolveTargetQuery(io, std.testing.allocator, query, &diags);
+        try std.testing.expect(diags.isEmpty());
 
         try std.testing.expect(target.cpu.arch == .x86);
         try std.testing.expect(target.os.tag == .windows);

@@ -11930,7 +11930,7 @@ fn fileWriteFilePositional(
 }
 
 fn nowPosix(clock: Io.Clock) Io.Timestamp {
-    const clock_id: posix.clockid_t = clockToPosix(clock);
+    const clock_id: posix.clockid_t = clockToPosix(clock) orelse return .zero;
     var timespec: posix.timespec = undefined;
     switch (posix.errno(posix.system.clock_gettime(clock_id, &timespec))) {
         .SUCCESS => return timestampFromPosix(&timespec),
@@ -11989,7 +11989,7 @@ fn clockResolution(userdata: ?*anyopaque, clock: Io.Clock) Io.Clock.ResolutionEr
 }
 
 fn clockResolutionPosix(clock: Io.Clock) Io.Clock.ResolutionError!Io.Duration {
-    const clock_id: posix.clockid_t = clockToPosix(clock);
+    const clock_id: posix.clockid_t = clockToPosix(clock) orelse return error.ClockUnavailable;
     var timespec: posix.timespec = undefined;
     return switch (posix.errno(posix.system.clock_getres(clock_id, &timespec))) {
         .SUCCESS => .fromNanoseconds(nanosecondsFromPosix(&timespec)),
@@ -12085,11 +12085,14 @@ fn sleep(userdata: ?*anyopaque, timeout: Io.Timeout) Io.Cancelable!void {
 }
 
 fn sleepPosix(timeout: Io.Timeout) Io.Cancelable!void {
-    const clock_id: posix.clockid_t = clockToPosix(switch (timeout) {
+    const clock: Io.Clock = switch (timeout) {
         .none => .awake,
         .duration => |d| d.clock,
         .deadline => |d| d.clock,
-    });
+    };
+    // Unsupported clock is treated the same as clock_nanosleep returning EINVAL,
+    // i.e. asuming a resolution of 0.
+    const clock_id: posix.clockid_t = clockToPosix(clock) orelse return;
     const deadline_nanoseconds: i96 = switch (timeout) {
         .none => std.math.maxInt(i96),
         .duration => |duration| duration.raw.nanoseconds,
@@ -12624,6 +12627,7 @@ fn netConnectIpWindows(
         .CANCELLED => unreachable,
         .INSUFFICIENT_RESOURCES => return error.SystemResources,
         .CONNECTION_REFUSED => return error.ConnectionRefused,
+        .IO_TIMEOUT => return error.Timeout,
         else => |status| return windows.unexpectedStatus(status),
     }
     return .{ .handle = socket_handle, .address = bound_address };
@@ -13353,7 +13357,7 @@ fn netSendManyPosix(
                 .iov = iovec[0..1],
                 .iovlen = 1,
                 .control = @constCast(message.control.ptr),
-                .controllen = message.control.len,
+                .controllen = @intCast(message.control.len),
                 .flags = 0,
             },
             .len = undefined, // Populated by calling sendmmsg below.
@@ -14674,7 +14678,7 @@ pub fn recoverableOsBugDetected() void {
     if (is_debug) unreachable;
 }
 
-pub fn clockToPosix(clock: Io.Clock) posix.clockid_t {
+pub fn clockToPosix(clock: Io.Clock) ?posix.clockid_t {
     return switch (clock) {
         .real => posix.CLOCK.REALTIME,
         .awake => switch (native_os) {
@@ -14693,8 +14697,18 @@ pub fn clockToPosix(clock: Io.Clock) posix.clockid_t {
             // ticks while suspended.
             else => posix.CLOCK.MONOTONIC,
         },
-        .cpu_process => posix.CLOCK.PROCESS_CPUTIME_ID,
-        .cpu_thread => posix.CLOCK.THREAD_CPUTIME_ID,
+        .cpu_process => switch (native_os) {
+            // Support for PROCESS_CPUTIME_ID is optional, indicated by the
+            // _POSIX_CPUTIME macro being defined.
+            .serenity => null,
+            else => posix.CLOCK.PROCESS_CPUTIME_ID,
+        },
+        .cpu_thread => switch (native_os) {
+            // Support for THREAD_CPUTIME_ID is optional, indicated by the
+            // _POSIX_THREAD_CPUTIME macro being defined.
+            .serenity => null,
+            else => posix.CLOCK.THREAD_CPUTIME_ID,
+        },
     };
 }
 
@@ -15002,8 +15016,8 @@ fn lookupDns(
             const recv_err, const recv_n = socket.receiveManyTimeout(t_io, &message_buffer, buf, .{}, timeout);
             for (message_buffer[0..recv_n]) |*received_message| {
                 const reply = received_message.data;
-                // Ignore non-identifiable packets.
-                if (reply.len < 4) continue;
+                // Ignore non-identifiable or truncated packets.
+                if (reply.len < 4 or received_message.flags.trunc) continue;
 
                 // Ignore replies from addresses we didn't send to.
                 const ns = for (mapped_nameservers) |*ns| {
@@ -15024,7 +15038,9 @@ fn lookupDns(
                 // server failure, and ignore all other codes such as refusal.
                 switch (reply[3] & 15) {
                     0, 3 => {
-                        answer.* = reply;
+                        const saved = answer_buffer[answer_buffer_i..][0..reply.len];
+                        @memmove(saved, reply);
+                        answer.* = saved;
                         answer_buffer_i += reply.len;
                         answers_remaining -= 1;
                         if (answer_buffer.len - answer_buffer_i == 0) break :send;
@@ -15865,8 +15881,6 @@ fn childCleanupWindows(child: *process.Child) void {
 }
 
 fn childWaitPosix(child: *process.Child) process.Child.WaitError!process.Child.Term {
-    defer childCleanupPosix(child);
-
     const pid = child.id.?;
 
     var ru: posix.rusage = undefined;
@@ -15878,6 +15892,7 @@ fn childWaitPosix(child: *process.Child) process.Child.WaitError!process.Child.T
         while (true) switch (posix.errno(posix.system.wait4(pid, &status, 0, ru_ptr))) {
             .SUCCESS => {
                 syscall.finish();
+                childCleanupPosix(child);
                 if (ru_ptr) |p| child.resource_usage_statistics.rusage = p.*;
                 return statusToTerm(@bitCast(status));
             },
@@ -15897,6 +15912,7 @@ fn childWaitPosix(child: *process.Child) process.Child.WaitError!process.Child.T
         while (true) switch (linux.errno(linux.waitid(.PID, pid, &info, linux.W.EXITED, ru_ptr))) {
             .SUCCESS => {
                 syscall.finish();
+                childCleanupPosix(child);
                 if (ru_ptr) |p| child.resource_usage_statistics.rusage = p.*;
                 const status: u32 = @bitCast(info.fields.common.second.sigchld.status);
                 const code: linux.CLD = @fromBackingInt(@intCast(info.code));
@@ -15921,6 +15937,7 @@ fn childWaitPosix(child: *process.Child) process.Child.WaitError!process.Child.T
     while (true) switch (posix.errno(posix.system.waitpid(pid, &status, 0))) {
         .SUCCESS => {
             syscall.finish();
+            childCleanupPosix(child);
             return statusToTerm(@bitCast(status));
         },
         .INTR => {
@@ -19056,7 +19073,7 @@ fn unpark(tids: []const UnparkTid, addr_hint: ?*const anyopaque) void {
         .windows => {
             // TODO: this condition is currently disabled because mingw-w64 does not contain this
             // symbol. Once it's added, enable this check to use the new bulk API where possible.
-            if (false and (builtin.os.version_range.windows.isAtLeast(.win11_dt) orelse false)) {
+            if (false and (builtin.os.version_range.windows.isAtLeast(.win11_ge) orelse false)) {
                 _ = windows.ntdll.NtAlertMultipleThreadByThreadId(tids.ptr, @intCast(tids.len), null, null);
             } else {
                 for (tids) |tid| {
