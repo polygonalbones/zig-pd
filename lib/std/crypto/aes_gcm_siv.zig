@@ -30,7 +30,7 @@ pub const Aes256GcmSiv = AesGcmSiv(crypto.core.aes.Aes256);
 /// Performance: Slightly slower than AES-GCM due to the additional key derivation step.
 ///
 /// Defined in RFC 8452.
-fn AesGcmSiv(comptime Aes: anytype) type {
+fn AesGcmSiv(comptime Aes: |_|) type {
     debug.assert(Aes.block.block_length == 16);
 
     return struct {

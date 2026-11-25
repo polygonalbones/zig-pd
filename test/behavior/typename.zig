@@ -228,7 +228,7 @@ test "local variable" {
     try expectEqualStrings("behavior.typename.test.local variable.Quux", @typeName(Quux));
 }
 
-test "comptime parameters not converted to anytype in function type" {
+test "comptime parameters not converted to type capture in function type" {
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
     if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;

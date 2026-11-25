@@ -72,7 +72,7 @@ pub fn Log2Int(comptime Type: type) type {
 pub fn Log2IntCeil(comptime Type: type) type {
     return ChangeScalar(Type, math.Log2IntCeil(Scalar(Type)));
 }
-pub fn sign(rhs: anytype) ChangeScalar(@TypeOf(rhs), bool) {
+pub fn sign(rhs: |_|) ChangeScalar(@TypeOf(rhs), bool) {
     const Int = ChangeScalar(@TypeOf(rhs), switch (@typeInfo(Scalar(@TypeOf(rhs)))) {
         .int, .comptime_int => Scalar(@TypeOf(rhs)),
         .float => |float| @Int(.signed, float.bits),
@@ -80,7 +80,7 @@ pub fn sign(rhs: anytype) ChangeScalar(@TypeOf(rhs), bool) {
     });
     return @as(Int, @bitCast(rhs)) < @as(Int, @splat(0));
 }
-pub fn select(cond: anytype, lhs: anytype, rhs: @TypeOf(lhs)) @TypeOf(lhs) {
+pub fn select(cond: |_|, lhs: |_|, rhs: @TypeOf(lhs)) @TypeOf(lhs) {
     return switch (@typeInfo(@TypeOf(cond))) {
         .bool => if (cond) lhs else rhs,
         .vector => @select(Scalar(@TypeOf(lhs)), cond, lhs, rhs),
@@ -90,7 +90,7 @@ pub fn select(cond: anytype, lhs: anytype, rhs: @TypeOf(lhs)) @TypeOf(lhs) {
 
 pub const Compare = enum { strict, relaxed, approx, approx_int, approx_or_overflow };
 // noinline for a more helpful stack trace
-pub noinline fn checkExpected(expected: anytype, actual: @TypeOf(expected), comptime compare: Compare) !void {
+pub noinline fn checkExpected(expected: |_|, actual: @TypeOf(expected), comptime compare: Compare) !void {
     const Expected = @TypeOf(expected);
     const unexpected = unexpected: switch (@typeInfo(Scalar(Expected))) {
         else => expected != actual,

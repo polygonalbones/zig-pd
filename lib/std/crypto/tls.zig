@@ -594,14 +594,14 @@ pub fn hmac(comptime Hmac: type, message: []const u8, key: [Hmac.key_length]u8) 
     return result;
 }
 
-pub fn extension(et: ExtensionType, bytes: anytype) [2 + 2 + bytes.len]u8 {
+pub fn extension(et: ExtensionType, bytes: |_|) [2 + 2 + bytes.len]u8 {
     return int(u16, @backingInt(et)) ++ array(u16, u8, bytes);
 }
 
 pub fn array(
     comptime Len: type,
     comptime Elem: type,
-    elems: anytype,
+    elems: |_|,
 ) [@divExact(@bitSizeOf(Len), 8) + @divExact(@bitSizeOf(Elem), 8) * elems.len]u8 {
     const len_size = @divExact(@bitSizeOf(Len), 8);
     const elem_size = @divExact(@bitSizeOf(Elem), 8);

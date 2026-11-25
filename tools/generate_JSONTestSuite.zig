@@ -60,7 +60,7 @@ const n_structure_open_array_object = str: {
     break :str s ++ "\n";
 };
 
-fn writeString(writer: anytype, s: []const u8) !void {
+fn writeString(writer: |_|, s: []const u8) !void {
     if (s.len > 200) {
         // There are a few of these we can compress with Zig expressions.
         if (std.mem.eql(u8, s, i_structure_500_nested_arrays)) {

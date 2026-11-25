@@ -322,7 +322,7 @@ pub fn updateArSize(self: *ZigObject) void {
     self.output_ar_state.size = self.data.items.len;
 }
 
-pub fn writeAr(self: ZigObject, writer: anytype) !void {
+pub fn writeAr(self: ZigObject, writer: |_|) !void {
     // Header
     const size = std.math.cast(usize, self.output_ar_state.size) orelse return error.Overflow;
     try Archive.writeHeader(self.basename, size, writer);
@@ -524,7 +524,7 @@ pub fn calcSymtabSize(self: *ZigObject, macho_file: *MachO) void {
     }
 }
 
-pub fn writeSymtab(self: ZigObject, macho_file: *MachO, ctx: anytype) void {
+pub fn writeSymtab(self: ZigObject, macho_file: *MachO, ctx: |_|) void {
     const tracy = trace(@src());
     defer tracy.end();
 

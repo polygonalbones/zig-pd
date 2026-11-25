@@ -345,11 +345,11 @@ pub const IPTOS = struct {
     pub const CLASS_CS7 = 0xe0;
     pub const CLASS_DEFAULT = CLASS_CS0;
     pub const CLASS_MASK = 0xe0;
-    pub fn CLASS(t: anytype) @TypeOf(t) {
+    pub fn CLASS(t: |_|) @TypeOf(t) {
         return t & CLASS_MASK;
     }
     pub const DSCP_MASK = 0xfc;
-    pub fn DSCP(t: anytype) @TypeOf(t) {
+    pub fn DSCP(t: |_|) @TypeOf(t) {
         return t & DSCP_MASK;
     }
     pub const ECN_NOTECT = 0x00;
@@ -357,7 +357,7 @@ pub const IPTOS = struct {
     pub const ECN_ECT0 = 0x02;
     pub const ECN_CE = 0x03;
     pub const ECN_MASK = 0x03;
-    pub fn ECN(t: anytype) @TypeOf(t) {
+    pub fn ECN(t: |_|) @TypeOf(t) {
         return t & ECN_MASK;
     }
     pub const ECN_NOT_ECT = 0x00;

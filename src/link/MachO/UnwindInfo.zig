@@ -418,7 +418,7 @@ pub const Encoding = extern struct {
         };
     }
 
-    pub fn setMode(enc: *Encoding, mode: anytype) void {
+    pub fn setMode(enc: *Encoding, mode: |_|) void {
         comptime assert(macho.UNWIND_ARM64_MODE_MASK == macho.UNWIND_X86_64_MODE_MASK);
         const shift = comptime @ctz(macho.UNWIND_ARM64_MODE_MASK);
         enc.enc |= @as(u32, @intCast(@backingInt(mode))) << shift;

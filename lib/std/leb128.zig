@@ -15,7 +15,7 @@ pub fn writeUnsignedFixed(comptime l: usize, ptr: *[l]u8, int: @Int(.unsigned, l
 
 /// Same as `writeUnsignedFixed` but with a runtime-known length.
 /// Asserts `slice.len > 0`.
-pub fn writeUnsignedExtended(slice: []u8, arg: anytype) void {
+pub fn writeUnsignedExtended(slice: []u8, arg: |_|) void {
     const Arg = @TypeOf(arg);
     const Int = switch (Arg) {
         comptime_int => std.math.IntFittingRange(arg, arg),

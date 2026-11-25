@@ -220,7 +220,7 @@ test "type coercion from int to float" {
     const check = struct {
         // Check that an integer value can be coerced to a float type and
         // then converted back to the original value without rounding issues.
-        fn value(Float: type, int: anytype) !void {
+        fn value(Float: type, int: |_|) !void {
             const float: Float = int;
             const Int = @TypeOf(int);
             try std.testing.expectEqual(int, @as(Int, @intFromFloat(float)));
@@ -305,12 +305,12 @@ fn testIntFromFloats() !void {
     try expectCeilCast(f32, -128.2, i8, -128);
 }
 
-test "rounding builtins with anytype and context propagation" {
+test "rounding builtins with type capture and context propagation" {
     if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
 
     const S = struct {
         const x: i32 = 10;
-        fn check(expected: anytype, actual: anytype) !void {
+        fn check(expected: |_|, actual: |_|) !void {
             try expectEqual(expected, actual);
         }
     };
@@ -3210,13 +3210,13 @@ test "coerce enum to union with zero-bit fields through local variables" {
 test "coercing a coerced function" {
     const S = struct {
         fn doTheTest() !void {
-            const bar: fn (anytype, anytype) void = foo;
+            const bar: fn (|_|, |_|) void = foo;
             higherOrder(1, bar);
         }
 
-        fn foo(_: anytype, _: void) void {}
+        fn foo(_: |_|, _: void) void {}
 
-        fn higherOrder(x: anytype, f: fn (@TypeOf(x), void) void) void {
+        fn higherOrder(x: |_|, f: fn (@TypeOf(x), void) void) void {
             _ = f(x, {});
         }
     };

@@ -16,7 +16,7 @@ pub fn decode(comptime T: type, encoded: []const u8) !T {
 }
 
 /// Caller owns returned memory.
-pub fn encode(allocator: std.mem.Allocator, value: anytype) ![]u8 {
+pub fn encode(allocator: std.mem.Allocator, value: |_|) ![]u8 {
     var encoder = Encoder.init(allocator);
     defer encoder.deinit();
     try encoder.any(value);

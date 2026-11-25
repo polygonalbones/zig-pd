@@ -1,6 +1,6 @@
 const expectEqual = @import("std").testing.expectEqual;
 
-fn addFortyTwo(x: anytype) @TypeOf(x) {
+fn addFortyTwo(x: |_|) @TypeOf(x) {
     return x + 42;
 }
 

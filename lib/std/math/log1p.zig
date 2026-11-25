@@ -18,7 +18,7 @@ const expectEqual = std.testing.expectEqual;
 ///  - log1p(-1)    = -inf
 ///  - log1p(x)     = nan if x < -1
 ///  - log1p(nan)   = nan
-pub fn log1p(x: anytype) @TypeOf(x) {
+pub fn log1p(x: |_|) @TypeOf(x) {
     const T = @TypeOf(x);
     return switch (T) {
         f32 => log1p_32(x),

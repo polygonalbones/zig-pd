@@ -506,7 +506,7 @@ fn dbgAdvancePCAndLine(emit: *Emit, line: u32, column: u32) !void {
     }
 }
 
-fn fail(emit: *Emit, comptime format: []const u8, args: anytype) InnerError {
+fn fail(emit: *Emit, comptime format: []const u8, args: |_|) InnerError {
     @branchHint(.cold);
     assert(emit.err_msg == null);
     const comp = emit.bin_file.comp;

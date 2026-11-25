@@ -8,7 +8,7 @@ const testing = std.testing;
 ///  - log10(0)     = -inf
 ///  - log10(x)     = nan if x < 0
 ///  - log10(nan)   = nan
-pub fn log10(x: anytype) @TypeOf(x) {
+pub fn log10(x: |_|) @TypeOf(x) {
     const T = @TypeOf(x);
     switch (@typeInfo(T)) {
         .comptime_float => {
@@ -38,7 +38,7 @@ pub fn log10(x: anytype) @TypeOf(x) {
 
 /// Return the log base 10 of integer value x, rounding down to the
 /// nearest integer.
-pub fn log10_int(x: anytype) std.math.Log2Int(@TypeOf(x)) {
+pub fn log10_int(x: |_|) std.math.Log2Int(@TypeOf(x)) {
     const T = @TypeOf(x);
     const OutT = std.math.Log2Int(T);
     if (@typeInfo(T) != .int or @typeInfo(T).int.signedness != .unsigned)

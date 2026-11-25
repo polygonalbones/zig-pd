@@ -33,7 +33,7 @@ test "more tuple concatenation" {
     if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
 
     const T = struct {
-        fn consume_tuple(tuple: anytype, len: usize) !void {
+        fn consume_tuple(tuple: |_|, len: usize) !void {
             try expect(tuple.len == len);
         }
 
@@ -91,7 +91,7 @@ test "more tuple concatenation" {
 
 test "pass tuple to comptime var parameter" {
     const S = struct {
-        fn Foo(comptime args: anytype) !void {
+        fn Foo(comptime args: |_|) !void {
             try expect(args[0] == 1);
         }
 
@@ -250,7 +250,7 @@ test "tuple in tuple passed to generic function" {
             return .{ x, y };
         }
 
-        fn foo(x: anytype) !void {
+        fn foo(x: |_|) !void {
             try expect(x[0][0] == 1.5);
             try expect(x[0][1] == 2.5);
         }
@@ -313,7 +313,7 @@ test "branching inside tuple literal" {
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
     const S = struct {
-        fn foo(a: anytype) !void {
+        fn foo(a: |_|) !void {
             try expect(a[0] == 1234);
         }
     };

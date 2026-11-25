@@ -336,7 +336,7 @@ pub const PackageOptions = struct {
         }
     };
 
-    fn fromArgs(arena: Allocator, map: *PackageOptions.Map, args: anytype) void {
+    fn fromArgs(arena: Allocator, map: *PackageOptions.Map, args: |_|) void {
         const args_info = @typeInfo(@TypeOf(args)).@"struct";
         inline for (args_info.field_names, args_info.field_types) |field_name, field_type| {
             if (field_type == @TypeOf(null)) continue;
@@ -831,7 +831,7 @@ pub fn addRunFile(b: *Build, executable: LazyPath) *Step.Run {
 pub fn addConfigHeader(
     b: *Build,
     options: Step.ConfigHeader.Options,
-    values: anytype,
+    values: |_|,
 ) *Step.ConfigHeader {
     var options_copy = options;
     if (options_copy.first_ret_addr == null)
@@ -1569,7 +1569,7 @@ pub fn pathResolve(b: *Build, paths: []const []const u8) []u8 {
     return fs.path.resolve(arena, paths) catch @panic("OOM");
 }
 
-pub fn fmt(b: *Build, comptime format: []const u8, args: anytype) []u8 {
+pub fn fmt(b: *Build, comptime format: []const u8, args: |_|) []u8 {
     const graph = b.graph;
     const arena = graph.arena;
     return arena.print(format, args) catch @panic("OOM");
@@ -1955,7 +1955,7 @@ fn markNeededLazyDep(b: *Build, pkg_hash: []const u8) void {
 }
 
 /// Deprecated in favor of `dependencyLazy`.
-pub fn lazyDependency(b: *Build, name: []const u8, args: anytype) ?*Dependency {
+pub fn lazyDependency(b: *Build, name: []const u8, args: |_|) ?*Dependency {
     return dependencyLazy(b, name, args) catch |err| switch (err) {
         error.LazyDependencyNeeded => null,
     };
@@ -2003,7 +2003,7 @@ pub fn declareDependencyStep(b: *Build, s: *Step, name: []const u8) void {
 /// * `dependencyLazy`
 /// * `declareDependency`
 /// * `declareDependencyStep`
-pub fn dependencyStep(b: *Build, s: *Step, name: []const u8, args: anytype) ?*Dependency {
+pub fn dependencyStep(b: *Build, s: *Step, name: []const u8, args: |_|) ?*Dependency {
     const pkg_hash = findPkgHashOrFatal(b, name);
     const graph = b.graph;
     const arena = graph.arena;
@@ -2035,7 +2035,7 @@ pub fn dependencyStep(b: *Build, s: *Step, name: []const u8, args: anytype) ?*De
 /// * `dependencyStep`
 /// * `declareDependency`
 /// * `declareDependencyStep`
-pub fn dependencyLazy(b: *Build, name: []const u8, args: anytype) error{LazyDependencyNeeded}!*Dependency {
+pub fn dependencyLazy(b: *Build, name: []const u8, args: |_|) error{LazyDependencyNeeded}!*Dependency {
     const pkg_hash = findPkgHashOrFatal(b, name);
     const entry = package_map.get(pkg_hash) orelse unreachable;
     if (!entry.available) {
@@ -2091,7 +2091,7 @@ pub const package_map: std.StaticStringMap(PackageEntry) = blk: {
 /// instead, handling `error.LazyDependencyNeeded` in a way that marks multiple
 /// potentially lazy dependencies as required before eventually returning
 /// that error from the top level build function.
-pub fn dependency(b: *Build, name: []const u8, args: anytype) *Dependency {
+pub fn dependency(b: *Build, name: []const u8, args: |_|) *Dependency {
     return dependencyLazy(b, name, args) catch |err| switch (err) {
         error.LazyDependencyNeeded => {
             assert(b.graph.unlazy_deps.count() != 0);
@@ -2151,7 +2151,7 @@ pub fn dependencyFromBuildZig(
     /// The build.zig struct of the dependency, normally obtained by `@import` of the dependency.
     /// If called from the build.zig file itself, use `@This` to obtain a reference to the struct.
     comptime build_zig: type,
-    args: anytype,
+    args: |_|,
 ) *Dependency {
     const arena = b.graph.arena;
 
@@ -2216,7 +2216,7 @@ fn dependencyResolved(
 }
 
 /// Build system implementation detail.
-pub inline fn runPackageScript(b: *Build, comptime build_zig: anytype) void {
+pub inline fn runPackageScript(b: *Build, comptime build_zig: |_|) void {
     const result: anyerror!void = build_zig.build(b);
     result catch |err| switch (err) {
         error.LazyDependencyNeeded => assert(b.graph.unlazy_deps.count() != 0),
@@ -2537,7 +2537,7 @@ fn dumpBadDirnameHelp(
     fail_step: ?*Step,
     asking_step: ?*Step,
     comptime msg: []const u8,
-    args: anytype,
+    args: |_|,
 ) anyerror!void {
     const stderr = std.debug.lockStderr(&.{}).terminal();
     defer std.debug.unlockStderr();

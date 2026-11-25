@@ -43,7 +43,7 @@ const constants: Constants = blk: {
 /// Note: A comptime-known upper bound of this value that may be used
 /// instead if `scalar` is not already comptime-known is
 /// `calcTwosCompLimbCount(@typeInfo(@TypeOf(scalar)).int.bits)`
-pub fn calcLimbLen(scalar: anytype) usize {
+pub fn calcLimbLen(scalar: |_|) usize {
     switch (@typeInfo(@TypeOf(scalar))) {
         .int, .comptime_int => {
             if (scalar == 0) return 1;
@@ -243,7 +243,7 @@ pub const Mutable = struct {
     /// `value` is a primitive integer type.
     /// Asserts the value fits within the provided `limbs_buffer`.
     /// Note: `calcLimbLen` can be used to figure out how big an array to allocate for `limbs_buffer`.
-    pub fn init(limbs_buffer: []Limb, value: anytype) Mutable {
+    pub fn init(limbs_buffer: []Limb, value: |_|) Mutable {
         limbs_buffer[0] = 0;
         var self: Mutable = .{
             .limbs = limbs_buffer,
@@ -304,7 +304,7 @@ pub const Mutable = struct {
     /// Asserts the value fits within the limbs buffer.
     /// Note: `calcLimbLen` can be used to figure out how big the limbs buffer
     /// needs to be to store a specific value.
-    pub fn set(self: *Mutable, value: anytype) void {
+    pub fn set(self: *Mutable, value: |_|) void {
         const T = @TypeOf(value);
         const needed_limbs = calcLimbLen(value);
         assert(needed_limbs <= self.limbs.len); // value too big
@@ -485,7 +485,7 @@ pub const Mutable = struct {
 
     /// Sets the Mutable to a float value rounded according to `round`.
     /// Returns whether the conversion was exact (`round` had no effect on the result).
-    pub fn setFloat(self: *Mutable, value: anytype, round: Round) Exactness {
+    pub fn setFloat(self: *Mutable, value: |_|, round: Round) Exactness {
         const Float = @TypeOf(value);
         if (Float == comptime_float) return self.setFloat(@as(f128, value), round);
         const abs_value = @abs(value);
@@ -549,7 +549,7 @@ pub const Mutable = struct {
     ///
     /// Asserts the result fits in `r`. An upper bound on the number of limbs needed by
     /// r is `@max(a.limbs.len, calcLimbLen(scalar)) + 1`.
-    pub fn addScalar(r: *Mutable, a: Const, scalar: anytype) void {
+    pub fn addScalar(r: *Mutable, a: Const, scalar: |_|) void {
         // Normally we could just determine the number of limbs needed with calcLimbLen,
         // but that is not comptime-known when scalar is not a comptime_int.  Instead, we
         // use calcTwosCompLimbCount for a non-comptime_int scalar, which can be pessimistic
@@ -2650,7 +2650,7 @@ pub const Const = struct {
     }
 
     /// Same as `order` but the right-hand operand is a primitive integer.
-    pub fn orderAgainstScalar(lhs: Const, scalar: anytype) math.Order {
+    pub fn orderAgainstScalar(lhs: Const, scalar: |_|) math.Order {
         // Normally we could just determine the number of limbs needed with calcLimbLen,
         // but that is not comptime-known when scalar is not a comptime_int.  Instead, we
         // use calcTwosCompLimbCount for a non-comptime_int scalar, which can be pessimistic
@@ -2820,7 +2820,7 @@ pub const Managed = struct {
     /// Creates a new `Managed` with value `value`.
     ///
     /// This is identical to an `init`, followed by a `set`.
-    pub fn initSet(allocator: Allocator, value: anytype) !Managed {
+    pub fn initSet(allocator: Allocator, value: |_|) !Managed {
         var s = try Managed.init(allocator);
         errdefer s.deinit();
         try s.set(value);
@@ -2987,7 +2987,7 @@ pub const Managed = struct {
     }
 
     /// Sets an Managed to value. Value must be an primitive integer type.
-    pub fn set(self: *Managed, value: anytype) Allocator.Error!void {
+    pub fn set(self: *Managed, value: |_|) Allocator.Error!void {
         try self.ensureCapacity(calcLimbLen(value));
         var m = self.toMutable();
         m.set(value);
@@ -3113,7 +3113,7 @@ pub const Managed = struct {
     /// r and a may be aliases.
     ///
     /// Returns an error if memory could not be allocated.
-    pub fn addScalar(r: *Managed, a: *const Managed, scalar: anytype) Allocator.Error!void {
+    pub fn addScalar(r: *Managed, a: *const Managed, scalar: |_|) Allocator.Error!void {
         const needed = @max(a.len(), calcLimbLen(scalar)) + 1;
         const aliased = limbsAliasDistinct(r, a);
         try r.ensureAliasAwareCapacity(needed, aliased);
@@ -3314,7 +3314,7 @@ pub const Managed = struct {
     }
 
     /// Use this function before doing `addScalar` if some of your parameters alias each other
-    pub fn ensureAddScalarCapacity(r: *Managed, a: *const Managed, scalar: anytype) !void {
+    pub fn ensureAddScalarCapacity(r: *Managed, a: *const Managed, scalar: |_|) !void {
         try r.ensureCapacity(@max(a.len(), calcLimbLen(scalar)) + 1);
     }
 

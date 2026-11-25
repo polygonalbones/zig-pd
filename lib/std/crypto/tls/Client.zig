@@ -1334,7 +1334,7 @@ fn failRead(c: *Client, err: ReadError) error{ReadFailed} {
     return error.ReadFailed;
 }
 
-fn logSecrets(w: *Writer, context: anytype, secrets: anytype) void {
+fn logSecrets(w: *Writer, context: |_|, secrets: |_|) void {
     inline for (@typeInfo(@TypeOf(secrets)).@"struct".field_names) |field_name| w.print("{s}" ++
         (if (@hasField(@TypeOf(context), "counter")) "_{d}" else "") ++ " {x} {x}\n", .{field_name} ++
         (if (@hasField(@TypeOf(context), "counter")) .{context.counter} else .{}) ++ .{
@@ -1343,7 +1343,7 @@ fn logSecrets(w: *Writer, context: anytype, secrets: anytype) void {
     }) catch {};
 }
 
-fn big(x: anytype) @TypeOf(x) {
+fn big(x: |_|) @TypeOf(x) {
     return switch (native_endian) {
         .big => x,
         .little => @byteSwap(x),

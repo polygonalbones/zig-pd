@@ -227,7 +227,7 @@ test "hardcoded address in typeof expression" {
 
 test "array access of generic param in typeof expression" {
     const S = struct {
-        fn first(comptime items: anytype) @TypeOf(items[0]) {
+        fn first(comptime items: |_|) @TypeOf(items[0]) {
             return items[0];
         }
     };
@@ -357,11 +357,11 @@ test "Extern function calls in @TypeOf" {
     _ = E;
 
     const Test = struct {
-        fn test_fn_1(a: anytype, b: anytype) @TypeOf(c_printf("%d %s\n", a, b)) {
+        fn test_fn_1(a: |_|, b: |_|) @TypeOf(c_printf("%d %s\n", a, b)) {
             return 0;
         }
 
-        fn test_fn_2(s: anytype, a: anytype) @TypeOf(s.s_do_thing(a)) {
+        fn test_fn_2(s: |_|, a: |_|) @TypeOf(s.s_do_thing(a)) {
             return 1;
         }
 
@@ -400,7 +400,7 @@ test "Extern function calls, dereferences and field access in @TypeOf" {
             return .{ .dummy_field = 0 };
         }
 
-        fn test_fn_2(a: anytype) @TypeOf(c_fopen("test", "r").*.dummy_field) {
+        fn test_fn_2(a: |_|) @TypeOf(c_fopen("test", "r").*.dummy_field) {
             _ = a;
             return 255;
         }

@@ -1353,7 +1353,7 @@ pub fn printInstruction(dis: Disassemble, inst: aarch64.encoding.Instruction, wr
     });
 }
 
-fn fmtCase(tag: anytype, case: Case) struct {
+fn fmtCase(tag: |_|, case: Case) struct {
     tag: []const u8,
     case: Case,
     pub fn format(data: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {

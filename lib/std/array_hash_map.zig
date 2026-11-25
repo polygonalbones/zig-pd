@@ -310,12 +310,12 @@ pub fn Custom(
             }
             return gop;
         }
-        pub fn getOrPutAdapted(self: *Self, gpa: Allocator, key: anytype, key_ctx: anytype) Oom!GetOrPutResult {
+        pub fn getOrPutAdapted(self: *Self, gpa: Allocator, key: |_|, key_ctx: |_|) Oom!GetOrPutResult {
             if (@sizeOf(Context) != 0)
                 @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call getOrPutContextAdapted instead.");
             return self.getOrPutContextAdapted(gpa, key, key_ctx, undefined);
         }
-        pub fn getOrPutContextAdapted(self: *Self, gpa: Allocator, key: anytype, key_ctx: anytype, ctx: Context) Oom!GetOrPutResult {
+        pub fn getOrPutContextAdapted(self: *Self, gpa: Allocator, key: |_|, key_ctx: |_|, ctx: Context) Oom!GetOrPutResult {
             self.ensureTotalCapacityContext(gpa, self.entries.len + 1, ctx) catch |err| {
                 // "If key exists this function cannot fail."
                 const index = self.getIndexAdapted(key, key_ctx) orelse return err;
@@ -356,7 +356,7 @@ pub fn Custom(
         /// both the key and the value.
         /// If a new entry needs to be stored, this function asserts there
         /// is enough capacity to store it.
-        pub fn getOrPutAssumeCapacityAdapted(self: *Self, key: anytype, ctx: anytype) GetOrPutResult {
+        pub fn getOrPutAssumeCapacityAdapted(self: *Self, key: |_|, ctx: |_|) GetOrPutResult {
             const header = self.index_header orelse {
                 // Linear scan.
                 const h = if (store_hash) checkedHash(ctx, key) else {};
@@ -560,7 +560,7 @@ pub fn Custom(
         pub fn getEntryContext(self: Self, key: K, ctx: Context) ?Entry {
             return self.getEntryAdapted(key, ctx);
         }
-        pub fn getEntryAdapted(self: Self, key: anytype, ctx: anytype) ?Entry {
+        pub fn getEntryAdapted(self: Self, key: |_|, ctx: |_|) ?Entry {
             const index = self.getIndexAdapted(key, ctx) orelse return null;
             const slice = self.entries.slice();
             return Entry{
@@ -578,7 +578,7 @@ pub fn Custom(
         pub fn getIndexContext(self: Self, key: K, ctx: Context) ?usize {
             return self.getIndexAdapted(key, ctx);
         }
-        pub fn getIndexAdapted(self: Self, key: anytype, ctx: anytype) ?usize {
+        pub fn getIndexAdapted(self: Self, key: |_|, ctx: |_|) ?usize {
             const header = self.index_header orelse {
                 // Linear scan.
                 const h = if (store_hash) checkedHash(ctx, key) else {};
@@ -598,7 +598,7 @@ pub fn Custom(
                 .u32 => return self.getIndexWithHeaderGeneric(key, ctx, header, u32),
             }
         }
-        fn getIndexWithHeaderGeneric(self: Self, key: anytype, ctx: anytype, header: *IndexHeader, comptime I: type) ?usize {
+        fn getIndexWithHeaderGeneric(self: Self, key: |_|, ctx: |_|, header: *IndexHeader, comptime I: type) ?usize {
             const indexes = header.indexes(I);
             const slot = self.getSlotByKey(key, ctx, header, I, indexes) orelse return null;
             return indexes[slot].entry_index;
@@ -613,7 +613,7 @@ pub fn Custom(
         pub fn getContext(self: Self, key: K, ctx: Context) ?V {
             return self.getAdapted(key, ctx);
         }
-        pub fn getAdapted(self: Self, key: anytype, ctx: anytype) ?V {
+        pub fn getAdapted(self: Self, key: |_|, ctx: |_|) ?V {
             const index = self.getIndexAdapted(key, ctx) orelse return null;
             return self.values()[index];
         }
@@ -627,7 +627,7 @@ pub fn Custom(
         pub fn getPtrContext(self: Self, key: K, ctx: Context) ?*V {
             return self.getPtrAdapted(key, ctx);
         }
-        pub fn getPtrAdapted(self: Self, key: anytype, ctx: anytype) ?*V {
+        pub fn getPtrAdapted(self: Self, key: |_|, ctx: |_|) ?*V {
             const index = self.getIndexAdapted(key, ctx) orelse return null;
             return &self.values()[index];
         }
@@ -641,7 +641,7 @@ pub fn Custom(
         pub fn getKeyContext(self: Self, key: K, ctx: Context) ?K {
             return self.getKeyAdapted(key, ctx);
         }
-        pub fn getKeyAdapted(self: Self, key: anytype, ctx: anytype) ?K {
+        pub fn getKeyAdapted(self: Self, key: |_|, ctx: |_|) ?K {
             const index = self.getIndexAdapted(key, ctx) orelse return null;
             return self.keys()[index];
         }
@@ -655,7 +655,7 @@ pub fn Custom(
         pub fn getKeyPtrContext(self: Self, key: K, ctx: Context) ?*K {
             return self.getKeyPtrAdapted(key, ctx);
         }
-        pub fn getKeyPtrAdapted(self: Self, key: anytype, ctx: anytype) ?*K {
+        pub fn getKeyPtrAdapted(self: Self, key: |_|, ctx: |_|) ?*K {
             const index = self.getIndexAdapted(key, ctx) orelse return null;
             return &self.keys()[index];
         }
@@ -669,7 +669,7 @@ pub fn Custom(
         pub fn containsContext(self: Self, key: K, ctx: Context) bool {
             return self.containsAdapted(key, ctx);
         }
-        pub fn containsAdapted(self: Self, key: anytype, ctx: anytype) bool {
+        pub fn containsAdapted(self: Self, key: |_|, ctx: |_|) bool {
             return self.getIndexAdapted(key, ctx) != null;
         }
 
@@ -685,12 +685,12 @@ pub fn Custom(
         pub fn fetchSwapRemoveContext(self: *Self, key: K, ctx: Context) ?KV {
             return self.fetchSwapRemoveContextAdapted(key, ctx, ctx);
         }
-        pub fn fetchSwapRemoveAdapted(self: *Self, key: anytype, ctx: anytype) ?KV {
+        pub fn fetchSwapRemoveAdapted(self: *Self, key: |_|, ctx: |_|) ?KV {
             if (@sizeOf(ByIndexContext) != 0)
                 @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call fetchSwapRemoveContextAdapted instead.");
             return self.fetchSwapRemoveContextAdapted(key, ctx, undefined);
         }
-        pub fn fetchSwapRemoveContextAdapted(self: *Self, key: anytype, key_ctx: anytype, ctx: Context) ?KV {
+        pub fn fetchSwapRemoveContextAdapted(self: *Self, key: |_|, key_ctx: |_|, ctx: Context) ?KV {
             self.pointer_stability.lock();
             defer self.pointer_stability.unlock();
 
@@ -709,12 +709,12 @@ pub fn Custom(
         pub fn fetchOrderedRemoveContext(self: *Self, key: K, ctx: Context) ?KV {
             return self.fetchOrderedRemoveContextAdapted(key, ctx, ctx);
         }
-        pub fn fetchOrderedRemoveAdapted(self: *Self, key: anytype, ctx: anytype) ?KV {
+        pub fn fetchOrderedRemoveAdapted(self: *Self, key: |_|, ctx: |_|) ?KV {
             if (@sizeOf(ByIndexContext) != 0)
                 @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call fetchOrderedRemoveContextAdapted instead.");
             return self.fetchOrderedRemoveContextAdapted(key, ctx, undefined);
         }
-        pub fn fetchOrderedRemoveContextAdapted(self: *Self, key: anytype, key_ctx: anytype, ctx: Context) ?KV {
+        pub fn fetchOrderedRemoveContextAdapted(self: *Self, key: |_|, key_ctx: |_|, ctx: Context) ?KV {
             self.pointer_stability.lock();
             defer self.pointer_stability.unlock();
 
@@ -733,12 +733,12 @@ pub fn Custom(
         pub fn swapRemoveContext(self: *Self, key: K, ctx: Context) bool {
             return self.swapRemoveContextAdapted(key, ctx, ctx);
         }
-        pub fn swapRemoveAdapted(self: *Self, key: anytype, ctx: anytype) bool {
+        pub fn swapRemoveAdapted(self: *Self, key: |_|, ctx: |_|) bool {
             if (@sizeOf(ByIndexContext) != 0)
                 @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call swapRemoveContextAdapted instead.");
             return self.swapRemoveContextAdapted(key, ctx, undefined);
         }
-        pub fn swapRemoveContextAdapted(self: *Self, key: anytype, key_ctx: anytype, ctx: Context) bool {
+        pub fn swapRemoveContextAdapted(self: *Self, key: |_|, key_ctx: |_|, ctx: Context) bool {
             self.pointer_stability.lock();
             defer self.pointer_stability.unlock();
 
@@ -757,12 +757,12 @@ pub fn Custom(
         pub fn orderedRemoveContext(self: *Self, key: K, ctx: Context) bool {
             return self.orderedRemoveContextAdapted(key, ctx, ctx);
         }
-        pub fn orderedRemoveAdapted(self: *Self, key: anytype, ctx: anytype) bool {
+        pub fn orderedRemoveAdapted(self: *Self, key: |_|, ctx: |_|) bool {
             if (@sizeOf(ByIndexContext) != 0)
                 @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call orderedRemoveContextAdapted instead.");
             return self.orderedRemoveContextAdapted(key, ctx, undefined);
         }
-        pub fn orderedRemoveContextAdapted(self: *Self, key: anytype, key_ctx: anytype, ctx: Context) bool {
+        pub fn orderedRemoveContextAdapted(self: *Self, key: |_|, key_ctx: |_|, ctx: Context) bool {
             self.pointer_stability.lock();
             defer self.pointer_stability.unlock();
 
@@ -924,7 +924,7 @@ pub fn Custom(
         /// `sort_ctx` must have this method:
         /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
         /// Uses a stable sorting algorithm.
-        pub inline fn sort(self: *Self, sort_ctx: anytype) void {
+        pub inline fn sort(self: *Self, sort_ctx: |_|) void {
             if (@sizeOf(ByIndexContext) != 0)
                 @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call sortContext instead.");
             return sortContextInternal(self, .stable, sort_ctx, undefined);
@@ -934,24 +934,24 @@ pub fn Custom(
         /// `sort_ctx` must have this method:
         /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
         /// Uses an unstable sorting algorithm.
-        pub inline fn sortUnstable(self: *Self, sort_ctx: anytype) void {
+        pub inline fn sortUnstable(self: *Self, sort_ctx: |_|) void {
             if (@sizeOf(ByIndexContext) != 0)
                 @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call sortUnstableContext instead.");
             return self.sortContextInternal(.unstable, sort_ctx, undefined);
         }
 
-        pub inline fn sortContext(self: *Self, sort_ctx: anytype, ctx: Context) void {
+        pub inline fn sortContext(self: *Self, sort_ctx: |_|, ctx: Context) void {
             return sortContextInternal(self, .stable, sort_ctx, ctx);
         }
 
-        pub inline fn sortUnstableContext(self: *Self, sort_ctx: anytype, ctx: Context) void {
+        pub inline fn sortUnstableContext(self: *Self, sort_ctx: |_|, ctx: Context) void {
             return sortContextInternal(self, .unstable, sort_ctx, ctx);
         }
 
         fn sortContextInternal(
             self: *Self,
             comptime mode: std.sort.Mode,
-            sort_ctx: anytype,
+            sort_ctx: |_|,
             ctx: Context,
         ) void {
             self.pointer_stability.lock();
@@ -1059,8 +1059,8 @@ pub fn Custom(
 
         fn fetchRemoveByKey(
             self: *Self,
-            key: anytype,
-            key_ctx: anytype,
+            key: |_|,
+            key_ctx: |_|,
             ctx: ByIndexContext,
             comptime removal_type: RemovalType,
         ) ?KV {
@@ -1094,8 +1094,8 @@ pub fn Custom(
         }
         fn fetchRemoveByKeyGeneric(
             self: *Self,
-            key: anytype,
-            key_ctx: anytype,
+            key: |_|,
+            key_ctx: |_|,
             ctx: ByIndexContext,
             header: *IndexHeader,
             comptime I: type,
@@ -1114,8 +1114,8 @@ pub fn Custom(
 
         fn removeByKey(
             self: *Self,
-            key: anytype,
-            key_ctx: anytype,
+            key: |_|,
+            key_ctx: |_|,
             ctx: ByIndexContext,
             comptime removal_type: RemovalType,
         ) bool {
@@ -1143,7 +1143,7 @@ pub fn Custom(
                 .u32 => self.removeByKeyGeneric(key, key_ctx, ctx, header, u32, removal_type),
             };
         }
-        fn removeByKeyGeneric(self: *Self, key: anytype, key_ctx: anytype, ctx: ByIndexContext, header: *IndexHeader, comptime I: type, comptime removal_type: RemovalType) bool {
+        fn removeByKeyGeneric(self: *Self, key: |_|, key_ctx: |_|, ctx: ByIndexContext, header: *IndexHeader, comptime I: type, comptime removal_type: RemovalType) bool {
             const indexes = header.indexes(I);
             const entry_index = self.removeFromIndexByKey(key, key_ctx, header, I, indexes) orelse return false;
             self.removeFromArrayAndUpdateIndex(entry_index, ctx, header, I, indexes, removal_type);
@@ -1223,7 +1223,7 @@ pub fn Custom(
             removeSlot(slot, header, I, indexes);
         }
 
-        fn removeFromIndexByKey(self: *Self, key: anytype, ctx: anytype, header: *IndexHeader, comptime I: type, indexes: []Index(I)) ?usize {
+        fn removeFromIndexByKey(self: *Self, key: |_|, ctx: |_|, header: *IndexHeader, comptime I: type, indexes: []Index(I)) ?usize {
             const slot = self.getSlotByKey(key, ctx, header, I, indexes) orelse return null;
             const removed_entry_index = indexes[slot].entry_index;
             removeSlot(slot, header, I, indexes);
@@ -1280,7 +1280,7 @@ pub fn Custom(
         }
 
         /// Must `ensureTotalCapacity`/`ensureUnusedCapacity` before calling this.
-        fn getOrPutInternal(self: *Self, key: anytype, ctx: anytype, header: *IndexHeader, comptime I: type) GetOrPutResult {
+        fn getOrPutInternal(self: *Self, key: |_|, ctx: |_|, header: *IndexHeader, comptime I: type) GetOrPutResult {
             const slice = self.entries.slice();
             const hashes_array = if (store_hash) slice.items(.hash) else {};
             const keys_array = slice.items(.key);
@@ -1390,7 +1390,7 @@ pub fn Custom(
             unreachable;
         }
 
-        fn getSlotByKey(self: Self, key: anytype, ctx: anytype, header: *IndexHeader, comptime I: type, indexes: []Index(I)) ?usize {
+        fn getSlotByKey(self: Self, key: |_|, ctx: |_|, header: *IndexHeader, comptime I: type, indexes: []Index(I)) ?usize {
             const slice = self.entries.slice();
             const hashes_array = if (store_hash) slice.items(.hash) else {};
             const keys_array = slice.items(.key);
@@ -1474,13 +1474,13 @@ pub fn Custom(
             unreachable;
         }
 
-        fn checkedHash(ctx: anytype, key: anytype) u32 {
+        fn checkedHash(ctx: |_|, key: |_|) u32 {
             // If you get a compile error on the next line, it means that your
             // generic hash function doesn't accept your key.
             return ctx.hash(key);
         }
 
-        fn checkedEql(ctx: anytype, a: anytype, b: K, b_index: usize) bool {
+        fn checkedEql(ctx: |_|, a: |_|, b: K, b_index: usize) bool {
             // If you get a compile error on the next line, it means that your
             // generic eql function doesn't accept (self, adapt key, K, index).
             return ctx.eql(a, b, b_index);
@@ -1571,7 +1571,7 @@ fn capacityIndexSize(bit_index: u8) usize {
 /// systems.  This version of truncate is safe to use if either
 /// parameter has dynamic size, and will perform widening conversion
 /// when needed.  Both arguments must have the same signedness.
-fn safeTruncate(comptime T: type, val: anytype) T {
+fn safeTruncate(comptime T: type, val: |_|) T {
     if (@bitSizeOf(T) >= @bitSizeOf(@TypeOf(val)))
         return val;
     return @as(T, @truncate(val));

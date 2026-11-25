@@ -1037,7 +1037,7 @@ pub fn isFloat(self: Value, zcu: *const Zcu) bool {
     };
 }
 
-fn calcLimbLenFloat(scalar: anytype) usize {
+fn calcLimbLenFloat(scalar: |_|) usize {
     if (scalar == 0) {
         return 1;
     }
@@ -2451,7 +2451,7 @@ pub fn interpret(val: Value, comptime T: type, pt: Zcu.PerThread) error{ OutOfMe
 /// Given any `val` and a `Type` corresponding `@TypeOf(val)`, construct a `Value` representing it which can be used
 /// within the compilation. This is useful for passing `std.lang` structures in the compiler back to the compilation.
 /// This is the inverse of `interpret`.
-pub fn uninterpret(val: anytype, ty: Type, pt: Zcu.PerThread) error{ OutOfMemory, TypeMismatch }!Value {
+pub fn uninterpret(val: |_|, ty: Type, pt: Zcu.PerThread) error{ OutOfMemory, TypeMismatch }!Value {
     const T = @TypeOf(val);
 
     const zcu = pt.zcu;

@@ -2929,7 +2929,7 @@ pub const Storage = enum {
         }
     }
 
-    fn dataField(buffer: []const u32, i: *usize, container: anytype, comptime Field: type) Field {
+    fn dataField(buffer: []const u32, i: *usize, container: |_|, comptime Field: type) Field {
         switch (@typeInfo(Field)) {
             .void => return {},
             .int => |info| switch (info.bits) {
@@ -3068,7 +3068,7 @@ pub const Storage = enum {
     }
 
     /// Returns new end index.
-    fn setExtra(buffer: []u32, index: usize, extra: anytype) usize {
+    fn setExtra(buffer: []u32, index: usize, extra: |_|) usize {
         const info = @typeInfo(@TypeOf(extra)).@"struct";
         var i = index;
         inline for (info.field_names, info.field_types) |field_name, field_type| {
@@ -3077,7 +3077,7 @@ pub const Storage = enum {
         return i;
     }
 
-    fn extraFieldLen(field: anytype) usize {
+    fn extraFieldLen(field: |_|) usize {
         const Field = @TypeOf(field);
         return switch (@typeInfo(Field)) {
             .void => 0,
@@ -3112,7 +3112,7 @@ pub const Storage = enum {
         };
     }
 
-    fn extraLen(extra: anytype) usize {
+    fn extraLen(extra: |_|) usize {
         const field_names = @typeInfo(@TypeOf(extra)).@"struct".field_names;
         var i: usize = 0;
         inline for (field_names) |name| {
@@ -3121,7 +3121,7 @@ pub const Storage = enum {
         return i;
     }
 
-    inline fn setExtraField(buffer: []u32, i: usize, comptime Field: type, value: anytype) usize {
+    inline fn setExtraField(buffer: []u32, i: usize, comptime Field: type, value: |_|) usize {
         switch (@typeInfo(Field)) {
             .void => return 0,
             .int => |info| switch (info.bits) {
@@ -3333,7 +3333,7 @@ pub fn loadBits(comptime Int: type, buffer: []const Int, bit_offset: usize, comp
 /// On little endian architectures:
 /// - For a given value, the bits of an earlier byte are less significant than the bits of subsequent bytes.
 /// - `bit_offset` uses LSb 0 bit numbering.
-pub fn storeBits(comptime Int: type, buffer: []Int, bit_offset: usize, value: anytype) void {
+pub fn storeBits(comptime Int: type, buffer: []Int, bit_offset: usize, value: |_|) void {
     const Value = @TypeOf(value);
     const ValueInt = @Int(.unsigned, @bitSizeOf(Value));
     const value_int: ValueInt = @bitCast(value);

@@ -371,7 +371,7 @@ pub fn AlignedManaged(comptime T: type, comptime alignment: ?mem.Alignment) type
 
         /// Prints a formatted string into this list.
         /// Invalidates element pointers if additional memory is needed.
-        pub fn print(self: *Self, comptime fmt: []const u8, args: anytype) error{OutOfMemory}!void {
+        pub fn print(self: *Self, comptime fmt: []const u8, args: |_|) error{OutOfMemory}!void {
             const gpa = self.allocator;
             var unmanaged = self.moveToUnmanaged();
             defer self.* = unmanaged.toManaged(gpa);
@@ -1166,7 +1166,7 @@ pub fn Aligned(comptime T: type, comptime alignment: ?mem.Alignment) type {
 
         /// Prints a formatted string into this list.
         /// Invalidates element pointers if additional memory is needed.
-        pub fn print(self: *Self, gpa: Allocator, comptime fmt: []const u8, args: anytype) error{OutOfMemory}!void {
+        pub fn print(self: *Self, gpa: Allocator, comptime fmt: []const u8, args: |_|) error{OutOfMemory}!void {
             comptime assert(T == u8);
             try self.ensureUnusedCapacity(gpa, fmt.len);
             var aw: std.Io.Writer.Allocating = .fromArrayList(gpa, self);
@@ -1179,7 +1179,7 @@ pub fn Aligned(comptime T: type, comptime alignment: ?mem.Alignment) type {
         /// Prints a formatted string into this list.
         /// Asserts that there is enough capacity for the write.
         /// Never invalidates element pointers.
-        pub fn printAssumeCapacity(self: *Self, comptime fmt: []const u8, args: anytype) void {
+        pub fn printAssumeCapacity(self: *Self, comptime fmt: []const u8, args: |_|) void {
             comptime assert(T == u8);
             var w: std.Io.Writer = .fixed(self.unusedCapacitySlice());
             w.print(fmt, args) catch unreachable;
@@ -1189,7 +1189,7 @@ pub fn Aligned(comptime T: type, comptime alignment: ?mem.Alignment) type {
         /// Prints a formatted string into this list.
         /// Returns error.OutOfMemory if additional capacity is needed for the write.
         /// Never invalidates element pointers.
-        pub fn printBounded(self: *Self, comptime fmt: []const u8, args: anytype) error{OutOfMemory}!void {
+        pub fn printBounded(self: *Self, comptime fmt: []const u8, args: |_|) error{OutOfMemory}!void {
             comptime assert(T == u8);
             var w: std.Io.Writer = .fixed(self.unusedCapacitySlice());
             w.print(fmt, args) catch return error.OutOfMemory;

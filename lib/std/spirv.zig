@@ -149,7 +149,7 @@ fn ImageSampledType(Image: type) type {
 
 /// The type of `sampled_image` must be a pointer to a SPIR-V sampled image.
 pub fn imageSampleImplicitLod(
-    sampled_image: anytype,
+    sampled_image: |_|,
     coordinate: ImageCoordinate(std.meta.Child(@TypeOf(sampled_image)), f32),
 ) @Vector(4, ImageSampledType(std.meta.Child(@TypeOf(sampled_image)))) {
     const SampledImage = switch (@typeInfo(@TypeOf(sampled_image))) {
@@ -184,7 +184,7 @@ pub fn imageSampleImplicitLod(
 
 /// Query the dimensions of `image`, with no level of detail.
 pub fn imageQuerySize(
-    image: anytype,
+    image: |_|,
 ) ImageCoordinate(std.meta.Child(@TypeOf(image)), u32) {
     const Image = switch (@typeInfo(@TypeOf(image))) {
         .pointer => |pointer| pointer.child,
@@ -218,7 +218,7 @@ pub fn imageQuerySize(
 /// Write a texel to an image without a sampler.
 /// The type of `image` must be a pointer to a SPIR-V image.
 pub fn imageWrite(
-    image: anytype,
+    image: |_|,
     T: type,
     coordinate: ImageCoordinate(std.meta.Child(@TypeOf(image)), T),
     texel: @Vector(4, ImageSampledType(std.meta.Child(@TypeOf(image)))),

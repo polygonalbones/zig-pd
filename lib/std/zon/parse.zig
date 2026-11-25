@@ -523,7 +523,7 @@ const Parser = struct {
     fn parseExprInto(
         self: *Parser,
         node: Zoir.Node.Index,
-        out: anytype,
+        out: |_|,
         initialized: bool,
     ) ParseExprError!void {
         const Out = @typeInfo(@TypeOf(out)).pointer.child;
@@ -538,7 +538,7 @@ const Parser = struct {
     fn parseExprIntoInner(
         self: *@This(),
         node: Zoir.Node.Index,
-        out: anytype,
+        out: |_|,
         initialized: bool,
     ) ParseExprInnerError!void {
         const Out = @typeInfo(@TypeOf(out)).pointer.child;
@@ -814,7 +814,7 @@ const Parser = struct {
         return slice;
     }
 
-    fn parseArrayInto(self: *Parser, node: Zoir.Node.Index, out: anytype) !void {
+    fn parseArrayInto(self: *Parser, node: Zoir.Node.Index, out: |_|) !void {
         const Out = @typeInfo(@TypeOf(out)).pointer.child;
         const nodes: Zoir.Node.Index.Range = switch (node.get(self.zoir)) {
             .array_literal => |nodes| nodes,
@@ -849,7 +849,7 @@ const Parser = struct {
         }
     }
 
-    fn parseVectorInto(self: *Parser, node: Zoir.Node.Index, out: anytype) !void {
+    fn parseVectorInto(self: *Parser, node: Zoir.Node.Index, out: |_|) !void {
         const Out = @typeInfo(@TypeOf(out)).pointer.child;
         const vector = @typeInfo(Out).vector;
         var array: [vector.len]vector.child = undefined;
@@ -860,7 +860,7 @@ const Parser = struct {
     fn parseStructInto(
         self: *Parser,
         node: Zoir.Node.Index,
-        out: anytype,
+        out: |_|,
         initialized: bool,
     ) !void {
         const repr = node.get(self.zoir);
@@ -933,7 +933,7 @@ const Parser = struct {
         }
     }
 
-    fn parseTupleInto(self: *Parser, node: Zoir.Node.Index, out: anytype) !void {
+    fn parseTupleInto(self: *Parser, node: Zoir.Node.Index, out: |_|) !void {
         const nodes: Zoir.Node.Index.Range = switch (node.get(self.zoir)) {
             .array_literal => |nodes| nodes,
             .empty_literal => .{ .start = node, .len = 0 },
@@ -972,7 +972,7 @@ const Parser = struct {
     fn parseUnionInto(
         self: *Parser,
         node: Zoir.Node.Index,
-        out: anytype,
+        out: |_|,
         initialized: bool,
     ) !void {
         const Out = @typeInfo(@TypeOf(out)).pointer.child;
@@ -1067,7 +1067,7 @@ const Parser = struct {
         token: Ast.TokenIndex,
         offset: u32,
         comptime fmt: []const u8,
-        args: anytype,
+        args: |_|,
     ) error{ OutOfMemory, ParseZon } {
         @branchHint(.cold);
         return self.failTokenFmtNote(token, offset, fmt, args, &.{});
@@ -1078,7 +1078,7 @@ const Parser = struct {
         token: Ast.TokenIndex,
         offset: u32,
         comptime fmt: []const u8,
-        args: anytype,
+        args: |_|,
         notes: []Diagnostics.Note,
     ) error{ OutOfMemory, ParseZon } {
         @branchHint(.cold);
@@ -1096,7 +1096,7 @@ const Parser = struct {
         self: Parser,
         node: Zoir.Node.Index,
         comptime fmt: []const u8,
-        args: anytype,
+        args: |_|,
     ) error{ OutOfMemory, ParseZon } {
         @branchHint(.cold);
         const token = self.ast.nodeMainToken(node.getAstNode(self.zoir));
@@ -1216,7 +1216,7 @@ const Parser = struct {
     }
 };
 
-fn intFromFloatExact(T: type, value: anytype) ?T {
+fn intFromFloatExact(T: type, value: |_|) ?T {
     const max: @TypeOf(value) = @floatFromInt(std.math.maxInt(T));
     const min: @TypeOf(value) = @floatFromInt(std.math.minInt(T));
     if (value > max or value < min) {

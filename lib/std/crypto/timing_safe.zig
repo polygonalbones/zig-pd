@@ -36,7 +36,7 @@ pub fn compare(comptime T: type, a: []const T, b: []const T, endian: Endian) Ord
 
 /// Returns `x` unchanged, but hides its value from the optimizer.
 /// `x` must be a `bool` or an integer.
-pub fn valueBarrier(x: anytype) @TypeOf(x) {
+pub fn valueBarrier(x: |_|) @TypeOf(x) {
     const T = @TypeOf(x);
     comptime assert(T == bool or @typeInfo(T) == .int);
     if (@inComptime()) return Plain.valueBarrier(x);
@@ -156,7 +156,7 @@ pub fn sub(comptime T: type, a: []const T, b: []const T, result: []T, endian: En
     return @as(bool, @bitCast(borrow));
 }
 
-fn markSecret(ptr: anytype, comptime action: enum { classify, declassify }) void {
+fn markSecret(ptr: |_|, comptime action: enum { classify, declassify }) void {
     const t = @typeInfo(@TypeOf(ptr));
     if (t != .pointer) @compileError("Pointer expected - Found: " ++ @typeName(@TypeOf(ptr)));
     const p = t.pointer;
@@ -192,7 +192,7 @@ fn markSecret(ptr: anytype, comptime action: enum { classify, declassify }) void
 ///
 /// Use this function to verify that cryptographic operations perform constant-time arithmetic on sensitive data,
 /// ensuring the confidentiality of secrets and preventing information leakage through side channels.
-pub fn classify(ptr: anytype) void {
+pub fn classify(ptr: |_|) void {
     markSecret(ptr, .classify);
 }
 
@@ -200,7 +200,7 @@ pub fn classify(ptr: anytype) void {
 ///
 /// Signals that a value has been securely processed and is no longer confidential, allowing for
 /// relaxed handling without fear of information leakage through conditional jumps or lookups.
-pub fn declassify(ptr: anytype) void {
+pub fn declassify(ptr: |_|) void {
     markSecret(ptr, .declassify);
 }
 
@@ -213,7 +213,7 @@ fn maskFromBit(comptime T: type, bit: usize) T {
 }
 
 const Protected = struct {
-    fn valueBarrier(x: anytype) @TypeOf(x) {
+    fn valueBarrier(x: |_|) @TypeOf(x) {
         const T = @TypeOf(x);
         if (builtin.cpu.arch.isSpirv()) return x;
         if (builtin.cpu.arch.isWasm()) {
@@ -396,7 +396,7 @@ const Protected = struct {
 };
 
 const Plain = struct {
-    fn valueBarrier(x: anytype) @TypeOf(x) {
+    fn valueBarrier(x: |_|) @TypeOf(x) {
         return x;
     }
 

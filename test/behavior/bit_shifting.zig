@@ -152,7 +152,7 @@ test "Saturating Shift Left" {
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
 
     const S = struct {
-        fn shlSat(x: anytype, y: std.math.Log2Int(@TypeOf(x))) @TypeOf(x) {
+        fn shlSat(x: |_|, y: std.math.Log2Int(@TypeOf(x))) @TypeOf(x) {
             return x <<| y;
         }
 

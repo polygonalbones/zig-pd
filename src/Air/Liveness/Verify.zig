@@ -632,7 +632,7 @@ fn verifyMatchingLiveness(self: *Verify, block: Air.Inst.Index, live: LiveMap) E
     while (live_it.next()) |live_inst| if (!live.contains(live_inst.*)) return invalid("{f}: different deaths across branches", .{block});
 }
 
-fn invalid(comptime fmt: []const u8, args: anytype) error{LivenessInvalid} {
+fn invalid(comptime fmt: []const u8, args: |_|) error{LivenessInvalid} {
     log.err(fmt, args);
     return error.LivenessInvalid;
 }

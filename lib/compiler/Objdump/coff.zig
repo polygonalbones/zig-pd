@@ -1229,7 +1229,7 @@ const FormatIntField = struct {
 
 fn fmtIntField(
     d: *const Objdump,
-    val: anytype,
+    val: |_|,
     params: struct {
         kind: ?Objdump.FieldKind = null,
         width: union(enum) {
@@ -1340,7 +1340,7 @@ fn dumpHeader(
     }
 }
 
-fn dumpVersionField(w: *Io.Writer, name: []const u8, major: anytype, minor: anytype) !void {
+fn dumpVersionField(w: *Io.Writer, name: []const u8, major: |_|, minor: |_|) !void {
     try w.print("{d: >13}.{x:0<2} {s}\n", .{ major, minor, name });
 }
 

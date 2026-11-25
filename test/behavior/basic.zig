@@ -834,7 +834,7 @@ var var_to_export: u32 = 42;
 
 test "lazy typeInfo value as generic parameter" {
     const S = struct {
-        fn foo(args: anytype) void {
+        fn foo(args: |_|) void {
             _ = args;
         }
     };
@@ -1012,13 +1012,13 @@ test "generic function uses return type of other generic function" {
 
     const S = struct {
         fn call(
-            f: anytype,
-            args: anytype,
+            f: |_|,
+            args: |_|,
         ) @TypeOf(@call(.auto, f, @as(@TypeOf(args), undefined))) {
             return @call(.auto, f, args);
         }
 
-        fn func(arg: anytype) @TypeOf(arg) {
+        fn func(arg: |_|) @TypeOf(arg) {
             return arg;
         }
     };
@@ -1096,7 +1096,7 @@ test "switch inside @as gets correct type" {
 
 test "inline call of function with a switch inside the return statement" {
     const S = struct {
-        inline fn foo(x: anytype) @TypeOf(x) {
+        inline fn foo(x: |_|) @TypeOf(x) {
             return switch (x) {
                 1 => 1,
                 else => unreachable,
@@ -1327,7 +1327,7 @@ test "pointer to tuple field can be dereferenced at comptime" {
 
 test "proper value is returned from labeled block" {
     const S = struct {
-        fn hash(v: *u32, key: anytype) void {
+        fn hash(v: *u32, key: |_|) void {
             const Key = @TypeOf(key);
             if (@typeInfo(Key) == .error_set) {
                 v.* += 1;

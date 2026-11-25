@@ -210,7 +210,7 @@ fn printValue(sc: *const ScannedConfig, s: *Serializer, comptime Field: type, fi
     }
 }
 
-fn printTaggedUnion(sc: *const ScannedConfig, s: *Serializer, value: anytype) !void {
+fn printTaggedUnion(sc: *const ScannedConfig, s: *Serializer, value: |_|) !void {
     switch (value) {
         inline else => |u, tag| {
             if (@TypeOf(u) == void) {

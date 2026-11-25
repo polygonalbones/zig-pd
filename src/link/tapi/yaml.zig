@@ -62,7 +62,7 @@ pub const Value = union(enum) {
         should_inline_first_key: bool = false,
     };
 
-    pub fn stringify(self: Value, writer: anytype, args: StringifyArgs) anyerror!void {
+    pub fn stringify(self: Value, writer: |_|, args: StringifyArgs) anyerror!void {
         switch (self) {
             .empty => return,
             .int => |int| return writer.print("{}", .{int}),
@@ -202,7 +202,7 @@ pub const Value = union(enum) {
         }
     }
 
-    fn encode(arena: Allocator, input: anytype) YamlError!?Value {
+    fn encode(arena: Allocator, input: |_|) YamlError!?Value {
         switch (@typeInfo(@TypeOf(input))) {
             .comptime_int,
             .int,
@@ -472,7 +472,7 @@ pub const Yaml = struct {
         return parsed;
     }
 
-    pub fn stringify(self: Yaml, writer: anytype) !void {
+    pub fn stringify(self: Yaml, writer: |_|) !void {
         for (self.docs.items, 0..) |doc, i| {
             try writer.writeAll("---");
             if (self.tree.?.getDirective(i)) |directive| {
@@ -486,7 +486,7 @@ pub const Yaml = struct {
     }
 };
 
-pub fn stringify(allocator: Allocator, input: anytype, writer: anytype) !void {
+pub fn stringify(allocator: Allocator, input: |_|, writer: |_|) !void {
     var arena = ArenaAllocator.init(allocator);
     defer arena.deinit();
 

@@ -597,7 +597,7 @@ pub const SourceLocation = enum(u32) {
         return pack(.{ .object_index = object_index }, wasm);
     }
 
-    pub fn addError(sl: SourceLocation, wasm: *Wasm, comptime f: []const u8, args: anytype) void {
+    pub fn addError(sl: SourceLocation, wasm: *Wasm, comptime f: []const u8, args: |_|) void {
         const diags = &wasm.base.comp.link_diags;
         switch (sl.unpack(wasm)) {
             .none => unreachable,
@@ -611,14 +611,14 @@ pub const SourceLocation = enum(u32) {
         sl: SourceLocation,
         err: *link.Diags.ErrorWithNotes,
         comptime f: []const u8,
-        args: anytype,
+        args: |_|,
     ) void {
         err.addNote(f, args);
         const err_msg = &err.diags.msgs.items[err.index];
         err_msg.notes[err.note_slot - 1].source_location = .{ .wasm = sl };
     }
 
-    pub fn fail(sl: SourceLocation, diags: *link.Diags, comptime format: []const u8, args: anytype) error{AlreadyReported} {
+    pub fn fail(sl: SourceLocation, diags: *link.Diags, comptime format: []const u8, args: |_|) error{AlreadyReported} {
         return diags.failSourceLocation(.{ .wasm = sl }, format, args);
     }
 
@@ -4335,7 +4335,7 @@ pub fn internString(wasm: *Wasm, bytes: []const u8) Allocator.Error!String {
 }
 
 // TODO implement instead by appending to string_bytes
-pub fn internStringFmt(wasm: *Wasm, comptime format: []const u8, args: anytype) Allocator.Error!String {
+pub fn internStringFmt(wasm: *Wasm, comptime format: []const u8, args: |_|) Allocator.Error!String {
     var buffer: [32]u8 = undefined;
     const slice = std.mem.print(&buffer, format, args) catch unreachable;
     return internString(wasm, slice);

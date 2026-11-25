@@ -68,7 +68,7 @@ pub fn StaticStringMapWithEql(
         /// `kvs_list` must be either a list of `struct { []const u8, V }`
         /// (key-value pair) tuples, or a list of `struct { []const u8 }`
         /// (only keys) tuples if `V` is `void`.
-        pub inline fn initComptime(comptime kvs_list: anytype) Self {
+        pub inline fn initComptime(comptime kvs_list: |_|) Self {
             comptime {
                 var self = Self{};
                 if (kvs_list.len == 0)
@@ -149,7 +149,7 @@ pub fn StaticStringMapWithEql(
         /// Returns a map backed by memory allocated with `allocator`.
         ///
         /// Handles `kvs_list` the same way as `initComptime()`.
-        pub fn init(kvs_list: anytype, allocator: mem.Allocator) !Self {
+        pub fn init(kvs_list: |_|, allocator: mem.Allocator) !Self {
             var self = Self{};
             if (kvs_list.len == 0)
                 return self;
@@ -200,7 +200,7 @@ pub fn StaticStringMapWithEql(
 
         fn initSortedKVs(
             self: *Self,
-            kvs_list: anytype,
+            kvs_list: |_|,
             sorted_keys: [][]const u8,
             sorted_vals: []V,
         ) void {
@@ -376,7 +376,7 @@ test "slice of structs" {
     try testMap(TestMap.initComptime(slice));
 }
 
-fn testMap(map: anytype) !void {
+fn testMap(map: |_|) !void {
     try testing.expectEqual(TestEnum.A, map.get("have").?);
     try testing.expectEqual(TestEnum.B, map.get("nothing").?);
     try testing.expect(null == map.get("missing"));

@@ -18,7 +18,7 @@ pub fn Modf(comptime T: type) type {
 /// Special Cases:
 ///  - modf(+-inf) = +-inf, nan
 ///  - modf(nan)   = nan, nan
-pub fn modf(x: anytype) Modf(@TypeOf(x)) {
+pub fn modf(x: |_|) Modf(@TypeOf(x)) {
     const ipart = @trunc(x);
     return .{
         .ipart = ipart,

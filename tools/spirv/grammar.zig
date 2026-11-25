@@ -90,7 +90,7 @@ pub const Enumerant = struct {
 
         pub fn jsonParse(
             allocator: std.mem.Allocator,
-            source: anytype,
+            source: |_|,
             options: std.json.ParseOptions,
         ) std.json.ParseError(@TypeOf(source.*))!@This() {
             _ = options;

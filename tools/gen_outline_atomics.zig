@@ -63,7 +63,7 @@ pub fn main(init: std.process.Init) !void {
 
 fn writeFunction(
     arena: Allocator,
-    w: anytype,
+    w: |_|,
     name: []const u8,
     op: AtomicOp,
     n: N,

@@ -167,7 +167,7 @@ pub const HashHelper = struct {
     }
 
     /// Convert the input value into bytes and record it as a dependency of the process being cached.
-    pub fn add(hh: *HashHelper, x: anytype) void {
+    pub fn add(hh: *HashHelper, x: |_|) void {
         switch (@TypeOf(x)) {
             std.SemanticVersion => {
                 hh.add(x.major);
@@ -209,7 +209,7 @@ pub const HashHelper = struct {
         }
     }
 
-    pub fn addOptional(hh: *HashHelper, optional: anytype) void {
+    pub fn addOptional(hh: *HashHelper, optional: |_|) void {
         hh.add(optional != null);
         hh.add(optional orelse return);
     }

@@ -3781,7 +3781,7 @@ fn argsRest(args: []const []const u8, idx: usize) ?[]const []const u8 {
     return args[idx..];
 }
 
-fn fatalWithHint(comptime f: []const u8, args: anytype) noreturn {
+fn fatalWithHint(comptime f: []const u8, args: |_|) noreturn {
     log.info("to access the help menu: zig build -h", .{});
     fatal(f, args);
 }
@@ -3914,7 +3914,7 @@ fn walkGeneratedFiles(
 }
 
 fn walkGeneratedFilesOne(
-    context: anytype,
+    context: |_|,
     opt: ?Configuration.GeneratedFileIndex,
 ) void {
     context.visit(opt orelse return);
@@ -4760,7 +4760,7 @@ const Templates = struct {
         };
     }
 
-    fn writeSimpleFile(io: Io, dir: Io.Dir, file_name: []const u8, comptime format: []const u8, args: anytype) !void {
+    fn writeSimpleFile(io: Io, dir: Io.Dir, file_name: []const u8, comptime format: []const u8, args: |_|) !void {
         const f = try dir.createFile(io, file_name, .{ .exclusive = true });
         defer f.close(io);
         var buf: [4096]u8 = undefined;

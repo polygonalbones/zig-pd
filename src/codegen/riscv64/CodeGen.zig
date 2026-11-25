@@ -8354,7 +8354,7 @@ fn wantSafety(func: *Func) bool {
     };
 }
 
-fn fail(func: *const Func, comptime format: []const u8, args: anytype) codegen.Error {
+fn fail(func: *const Func, comptime format: []const u8, args: |_|) codegen.Error {
     @branchHint(.cold);
     const zcu = func.pt.zcu;
     switch (func.owner) {

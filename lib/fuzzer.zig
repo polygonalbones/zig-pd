@@ -19,7 +19,7 @@ fn logOverride(
     comptime level: std.log.Level,
     comptime scope: @EnumLiteral(),
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) void {
     const f = log_f orelse panic("log before initialization, message:\n" ++ format, args);
     f.lock(io, .exclusive) catch |e| panic("failed to lock logging file: {t}", .{e});

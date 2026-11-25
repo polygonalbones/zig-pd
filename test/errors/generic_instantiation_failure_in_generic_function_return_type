@@ -11,7 +11,7 @@ export fn entry() void {
     _ = sliceAsBytes(ohnoes);
     _ = &ohnoes;
 }
-fn sliceAsBytes(slice: anytype) isPtrTo(.array)(@TypeOf(slice)) {}
+fn sliceAsBytes(slice: |_|) isPtrTo(.array)(@TypeOf(slice)) {}
 
 pub const TraitFn = fn (type) bool;
 

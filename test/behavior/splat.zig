@@ -121,7 +121,7 @@ test "vector @splat" {
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
     const S = struct {
-        fn testForT(comptime N: comptime_int, v: anytype) !void {
+        fn testForT(comptime N: comptime_int, v: |_|) !void {
             const T = @TypeOf(v);
             var vec: @Vector(N, T) = @splat(v);
             _ = &vec;

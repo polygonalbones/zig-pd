@@ -10,7 +10,7 @@ const Foo = struct {
 fn foo() Foo {
     return .{ .x = 42 };
 }
-fn bar(val: anytype) Foo {
+fn bar(val: |_|) Foo {
     return .{ .x = val };
 }
 export fn entry() void {

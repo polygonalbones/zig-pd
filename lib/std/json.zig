@@ -94,7 +94,7 @@ pub const ParseFromValueError = @import("json/static.zig").ParseFromValueError;
 pub const Stringify = @import("json/Stringify.zig");
 
 /// Returns a formatter that formats the given value using stringify.
-pub fn fmt(value: anytype, options: Stringify.Options) Formatter(@TypeOf(value)) {
+pub fn fmt(value: |_|, options: Stringify.Options) Formatter(@TypeOf(value)) {
     return Formatter(@TypeOf(value)){ .value = value, .options = options };
 }
 

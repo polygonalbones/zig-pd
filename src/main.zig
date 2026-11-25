@@ -137,7 +137,7 @@ pub fn log(
     comptime level: std.log.Level,
     comptime scope: @EnumLiteral(),
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) void {
     // Hide debug messages unless:
     // * logging enabled with `-Ddebug-extensions` or `-Dlog=debug`.

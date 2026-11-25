@@ -87,7 +87,7 @@ const ErrorMsg = struct {
     msg: []const u8,
 };
 
-fn addError(ass: *Assembler, offset: u32, comptime fmt: []const u8, args: anytype) !void {
+fn addError(ass: *Assembler, offset: u32, comptime fmt: []const u8, args: |_|) !void {
     const gpa = ass.cg.gpa;
     const msg = try gpa.print(fmt, args);
     errdefer gpa.free(msg);
@@ -97,13 +97,13 @@ fn addError(ass: *Assembler, offset: u32, comptime fmt: []const u8, args: anytyp
     });
 }
 
-fn fail(ass: *Assembler, offset: u32, comptime fmt: []const u8, args: anytype) Error {
+fn fail(ass: *Assembler, offset: u32, comptime fmt: []const u8, args: |_|) Error {
     @branchHint(.cold);
     try ass.addError(offset, fmt, args);
     return error.AssembleFail;
 }
 
-fn todo(ass: *Assembler, comptime fmt: []const u8, args: anytype) Error {
+fn todo(ass: *Assembler, comptime fmt: []const u8, args: |_|) Error {
     return ass.fail(ass.inst.inst_offset, "todo: " ++ fmt, args);
 }
 

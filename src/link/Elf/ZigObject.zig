@@ -648,7 +648,7 @@ pub fn claimUnresolvedRelocatable(self: ZigObject, elf_file: *Elf) void {
     }
 }
 
-pub fn scanRelocs(self: *ZigObject, elf_file: *Elf, undefs: anytype) !void {
+pub fn scanRelocs(self: *ZigObject, elf_file: *Elf, undefs: |_|) !void {
     const gpa = elf_file.base.comp.gpa;
     for (self.atoms_indexes.items) |atom_index| {
         const atom_ptr = self.atom(atom_index) orelse continue;
@@ -706,7 +706,7 @@ pub fn markImportsExports(self: *ZigObject, elf_file: *Elf) void {
     }
 }
 
-pub fn checkDuplicates(self: *ZigObject, dupes: anytype, elf_file: *Elf) error{OutOfMemory}!void {
+pub fn checkDuplicates(self: *ZigObject, dupes: |_|, elf_file: *Elf) error{OutOfMemory}!void {
     const gpa = elf_file.base.comp.gpa;
 
     for (self.global_symbols.items, 0..) |index, i| {
@@ -778,7 +778,7 @@ pub fn updateArSize(self: *ZigObject) void {
     self.output_ar_state.size = self.data.items.len;
 }
 
-pub fn writeAr(self: ZigObject, writer: anytype) !void {
+pub fn writeAr(self: ZigObject, writer: |_|) !void {
     const name = self.basename;
     const hdr = Archive.setArHdr(.{
         .name = if (name.len <= Archive.max_member_name_len)

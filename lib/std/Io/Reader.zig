@@ -483,7 +483,7 @@ pub fn bufferedLen(r: *const Reader) usize {
     return r.end - r.seek;
 }
 
-pub fn hashed(r: *Reader, hasher: anytype, buffer: []u8) Hashed(@TypeOf(hasher)) {
+pub fn hashed(r: *Reader, hasher: |_|, buffer: []u8) Hashed(@TypeOf(hasher)) {
     return .init(r, hasher, buffer);
 }
 

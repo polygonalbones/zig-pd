@@ -62,7 +62,7 @@ const simple_allocator = struct {
     }
 
     /// Free a memory chunk allocated with simple_allocator.
-    pub fn free(ptr: anytype) void {
+    pub fn free(ptr: |_|) void {
         std.c.free(@ptrCast(ptr));
     }
 };

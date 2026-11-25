@@ -1409,7 +1409,7 @@ pub const Range = struct {
 
 const testing = std.testing;
 
-fn testEql(empty: anytype, full: anytype, len: usize) !void {
+fn testEql(empty: |_|, full: |_|, len: usize) !void {
     try testing.expect(empty.eql(empty));
     try testing.expect(full.eql(full));
     switch (len) {
@@ -1424,7 +1424,7 @@ fn testEql(empty: anytype, full: anytype, len: usize) !void {
     }
 }
 
-fn testSubsetOf(empty: anytype, full: anytype, even: anytype, odd: anytype, len: usize) !void {
+fn testSubsetOf(empty: |_|, full: |_|, even: |_|, odd: |_|, len: usize) !void {
     try testing.expect(empty.subsetOf(empty));
     try testing.expect(empty.subsetOf(full));
     try testing.expect(full.subsetOf(full));
@@ -1444,7 +1444,7 @@ fn testSubsetOf(empty: anytype, full: anytype, even: anytype, odd: anytype, len:
     }
 }
 
-fn testSupersetOf(empty: anytype, full: anytype, even: anytype, odd: anytype, len: usize) !void {
+fn testSupersetOf(empty: |_|, full: |_|, even: |_|, odd: |_|, len: usize) !void {
     try testing.expect(full.supersetOf(full));
     try testing.expect(full.supersetOf(empty));
     try testing.expect(empty.supersetOf(empty));
@@ -1464,7 +1464,7 @@ fn testSupersetOf(empty: anytype, full: anytype, even: anytype, odd: anytype, le
     }
 }
 
-fn testBitSet(a: anytype, b: anytype, len: usize) !void {
+fn testBitSet(a: |_|, b: |_|, len: usize) !void {
     try testing.expectEqual(len, a.capacity());
     try testing.expectEqual(len, b.capacity());
 
@@ -1671,14 +1671,14 @@ fn testBitSet(a: anytype, b: anytype, len: usize) !void {
     try testing.expectEqual(len, a.count());
 }
 
-fn fillEven(set: anytype, len: usize) void {
+fn fillEven(set: |_|, len: usize) void {
     var i: usize = 0;
     while (i < len) : (i += 1) {
         set.setValue(i, i & 1 == 0);
     }
 }
 
-fn fillOdd(set: anytype, len: usize) void {
+fn fillOdd(set: |_|, len: usize) void {
     var i: usize = 0;
     while (i < len) : (i += 1) {
         set.setValue(i, i & 1 == 1);

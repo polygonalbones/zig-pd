@@ -11,7 +11,7 @@ const testing = std.testing;
 pub fn pdq(
     comptime T: type,
     items: []T,
-    context: anytype,
+    context: |_|,
     comptime lessThanFn: fn (context: @TypeOf(context), lhs: T, rhs: T) bool,
 ) void {
     const Context = struct {
@@ -49,7 +49,7 @@ const Range = struct {
 /// `context` must have methods `swap` and `lessThan`,
 /// which each take 2 `usize` parameters indicating the index of an item.
 /// Sorts in ascending order with respect to `lessThan`.
-pub fn pdqContext(a: usize, b: usize, context: anytype) void {
+pub fn pdqContext(a: usize, b: usize, context: |_|) void {
     // slices of up to this length get sorted using insertion sort.
     const max_insertion = 24;
     // number of allowed imbalanced partitions before switching to heap sort.
@@ -171,7 +171,7 @@ pub fn pdqContext(a: usize, b: usize, context: anytype) void {
 
 /// Insertion sort that assumes `items[a-1]` exists and is <= all elements in `[a, b)`,
 /// allowing the inner loop to skip the bounds check.
-fn unguardedInsertionContext(a: usize, b: usize, context: anytype) void {
+fn unguardedInsertionContext(a: usize, b: usize, context: |_|) void {
     var i = a + 1;
     while (i < b) : (i += 1) {
         var j = i;
@@ -186,7 +186,7 @@ fn unguardedInsertionContext(a: usize, b: usize, context: anytype) void {
 ///
 /// sets the new pivot.
 /// returns `true` if already partitioned.
-fn partition(a: usize, b: usize, pivot: *usize, context: anytype) bool {
+fn partition(a: usize, b: usize, pivot: *usize, context: |_|) bool {
     // move pivot to the first place
     context.swap(a, pivot.*);
 
@@ -290,7 +290,7 @@ fn partition(a: usize, b: usize, pivot: *usize, context: anytype) bool {
 /// followed by elements greater than `items[pivot]`.
 ///
 /// it assumed that `items[a..b]` does not contain elements smaller than the `items[pivot]`.
-fn partitionEqual(a: usize, b: usize, pivot: usize, context: anytype) usize {
+fn partitionEqual(a: usize, b: usize, pivot: usize, context: |_|) usize {
     // move pivot to the first place
     context.swap(a, pivot);
 
@@ -313,7 +313,7 @@ fn partitionEqual(a: usize, b: usize, pivot: usize, context: anytype) usize {
 /// partially sorts a slice by shifting several out-of-order elements around.
 ///
 /// returns `true` if the slice is sorted at the end. This function is `O(n)` worst-case.
-fn partialInsertionSort(a: usize, b: usize, context: anytype) bool {
+fn partialInsertionSort(a: usize, b: usize, context: |_|) bool {
     @branchHint(.cold);
 
     // maximum number of adjacent out-of-order pairs that will get shifted
@@ -357,7 +357,7 @@ fn partialInsertionSort(a: usize, b: usize, context: anytype) bool {
     return false;
 }
 
-fn breakPatterns(a: usize, b: usize, context: anytype) void {
+fn breakPatterns(a: usize, b: usize, context: |_|) void {
     @branchHint(.cold);
 
     const len = b - a;
@@ -381,7 +381,7 @@ fn breakPatterns(a: usize, b: usize, context: anytype) void {
 
 /// chooses a pivot in `items[a..b]`.
 /// swaps likely_sorted when `items[a..b]` seems to be already sorted.
-fn chosePivot(a: usize, b: usize, pivot: *usize, context: anytype) Hint {
+fn chosePivot(a: usize, b: usize, pivot: *usize, context: |_|) Hint {
     // minimum length for using the Tukey's ninther method
     const shortest_ninther = 50;
     // max_swaps is the maximum number of swaps allowed in this function
@@ -413,7 +413,7 @@ fn chosePivot(a: usize, b: usize, pivot: *usize, context: anytype) Hint {
     };
 }
 
-fn sort3(a: usize, b: usize, c: usize, swaps: *usize, context: anytype) void {
+fn sort3(a: usize, b: usize, c: usize, swaps: *usize, context: |_|) void {
     if (context.lessThan(b, a)) {
         swaps.* += 1;
         context.swap(b, a);
@@ -430,7 +430,7 @@ fn sort3(a: usize, b: usize, c: usize, swaps: *usize, context: anytype) void {
     }
 }
 
-fn reverseRange(a: usize, b: usize, context: anytype) void {
+fn reverseRange(a: usize, b: usize, context: |_|) void {
     var i = a;
     var j = b - 1;
     while (i < j) {

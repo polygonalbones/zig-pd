@@ -275,7 +275,7 @@ pub fn calcEhFrameRelocs(elf_file: *Elf) usize {
     return count;
 }
 
-fn resolveReloc(rec: anytype, sym: *const Symbol, rel: elf.Elf64_Rela, elf_file: *Elf, contents: []u8) !void {
+fn resolveReloc(rec: |_|, sym: *const Symbol, rel: elf.Elf64_Rela, elf_file: *Elf, contents: []u8) !void {
     const cpu_arch = elf_file.getTarget().cpu.arch;
     const offset = std.math.cast(usize, rel.r_offset - rec.offset) orelse return error.Overflow;
     const P = math.cast(i64, rec.address(elf_file) + offset) orelse return error.Overflow;
@@ -298,7 +298,7 @@ fn resolveReloc(rec: anytype, sym: *const Symbol, rel: elf.Elf64_Rela, elf_file:
     }
 }
 
-pub fn writeEhFrame(elf_file: *Elf, writer: anytype) !void {
+pub fn writeEhFrame(elf_file: *Elf, writer: |_|) !void {
     relocs_log.debug("{x}: .eh_frame", .{
         elf_file.sections.items(.shdr)[elf_file.section_indexes.eh_frame.?].sh_addr,
     });
@@ -359,7 +359,7 @@ pub fn writeEhFrame(elf_file: *Elf, writer: anytype) !void {
     if (has_reloc_errors) return error.RelocFailure;
 }
 
-pub fn writeEhFrameRelocatable(elf_file: *Elf, writer: anytype) !void {
+pub fn writeEhFrameRelocatable(elf_file: *Elf, writer: |_|) !void {
     for (elf_file.objects.items) |index| {
         const object = elf_file.file(index).?.object;
 
@@ -534,7 +534,7 @@ pub fn writeEhFrameHdr(elf_file: *Elf, writer: *std.Io.Writer) !void {
 }
 
 const x86_64 = struct {
-    fn resolveReloc(rec: anytype, elf_file: *Elf, rel: elf.Elf64_Rela, source: i64, target: i64, data: []u8) !void {
+    fn resolveReloc(rec: |_|, elf_file: *Elf, rel: elf.Elf64_Rela, source: i64, target: i64, data: []u8) !void {
         dev.checkAny(&.{ .llvm_backend, .x86_64_backend });
         const r_type: elf.R_X86_64 = @fromBackingInt(@intCast(rel.r_type()));
         switch (r_type) {
@@ -549,7 +549,7 @@ const x86_64 = struct {
 };
 
 const aarch64 = struct {
-    fn resolveReloc(rec: anytype, elf_file: *Elf, rel: elf.Elf64_Rela, source: i64, target: i64, data: []u8) !void {
+    fn resolveReloc(rec: |_|, elf_file: *Elf, rel: elf.Elf64_Rela, source: i64, target: i64, data: []u8) !void {
         dev.checkAny(&.{ .llvm_backend, .aarch64_backend });
         const r_type: elf.R_AARCH64 = @fromBackingInt(@intCast(rel.r_type()));
         switch (r_type) {
@@ -563,7 +563,7 @@ const aarch64 = struct {
 };
 
 const riscv = struct {
-    fn resolveReloc(rec: anytype, elf_file: *Elf, rel: elf.Elf64_Rela, source: i64, target: i64, data: []u8) !void {
+    fn resolveReloc(rec: |_|, elf_file: *Elf, rel: elf.Elf64_Rela, source: i64, target: i64, data: []u8) !void {
         dev.checkAny(&.{ .llvm_backend, .riscv64_backend });
         const r_type: elf.R_RISCV = @fromBackingInt(@intCast(rel.r_type()));
         switch (r_type) {
@@ -574,7 +574,7 @@ const riscv = struct {
     }
 };
 
-fn reportInvalidReloc(rec: anytype, elf_file: *Elf, rel: elf.Elf64_Rela) !void {
+fn reportInvalidReloc(rec: |_|, elf_file: *Elf, rel: elf.Elf64_Rela) !void {
     const diags = &elf_file.base.comp.link_diags;
     var err = try diags.addErrorWithNotes(1);
     try err.addMsg("invalid relocation type {f} at offset 0x{x}", .{

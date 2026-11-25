@@ -532,7 +532,7 @@ pub fn unsigned_intFromFloat_f128(result: []u8, a: f128) void {
     bigIntFromFloat(.unsigned, @ptrCast(@alignCast(result)), a);
 }
 
-inline fn intFromFloat(comptime I: type, a: anytype) I {
+inline fn intFromFloat(comptime I: type, a: |_|) I {
     const F = @TypeOf(a);
     const float_bits = @typeInfo(F).float.bits;
     const int_bits = @typeInfo(I).int.bits;
@@ -580,7 +580,7 @@ inline fn intFromFloat(comptime I: type, a: anytype) I {
     return result;
 }
 
-inline fn bigIntFromFloat(comptime signedness: std.lang.Signedness, result: []u32, a: anytype) void {
+inline fn bigIntFromFloat(comptime signedness: std.lang.Signedness, result: []u32, a: |_|) void {
     const endian = builtin.cpu.arch.endian();
     switch (result.len) {
         0 => return,

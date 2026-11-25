@@ -640,7 +640,7 @@ pub const Function = struct {
         try f.writeCValue(w, member, .other);
     }
 
-    fn fail(f: *Function, comptime format: []const u8, args: anytype) Error {
+    fn fail(f: *Function, comptime format: []const u8, args: |_|) Error {
         return f.dg.fail(format, args);
     }
 
@@ -732,7 +732,7 @@ pub const DeclGen = struct {
     /// less than the natural alignment.
     uavs: std.array_hash_map.Auto(InternPool.Index, Alignment),
 
-    fn fail(dg: *DeclGen, comptime format: []const u8, args: anytype) Error {
+    fn fail(dg: *DeclGen, comptime format: []const u8, args: |_|) Error {
         @branchHint(.cold);
         return dg.pt.zcu.codegenFail(dg.owner_nav.unwrap().?, format, args);
     }
@@ -3766,7 +3766,7 @@ fn airBinOp(
 fn airCmpOp(
     f: *Function,
     inst: Air.Inst.Index,
-    data: anytype,
+    data: |_|,
     operator: std.math.CompareOperator,
 ) !CValue {
     const pt = f.dg.pt;
@@ -6193,7 +6193,7 @@ fn airBinBuiltinCall(
 fn airCmpBuiltinCall(
     f: *Function,
     inst: Air.Inst.Index,
-    data: anytype,
+    data: |_|,
     operator: std.math.CompareOperator,
     operation: enum { cmp, operator },
     info: BuiltinInfo,

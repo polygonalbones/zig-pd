@@ -15,7 +15,7 @@ noinline fn outer() u32 {
     });
 }
 
-noinline fn inner(args: anytype) u32 {
+noinline fn inner(args: |_|) u32 {
     return args.value[0];
 }
 

@@ -3,13 +3,13 @@ const builtin = @import("builtin");
 const math = std.math;
 const expect = std.testing.expect;
 
-pub fn isNan(x: anytype) bool {
+pub fn isNan(x: |_|) bool {
     return x != x;
 }
 
 /// TODO: LLVM is known to miscompile on some architectures to quiet NaN -
 ///       this is tracked by https://github.com/ziglang/zig/issues/14366
-pub fn isSignalNan(x: anytype) bool {
+pub fn isSignalNan(x: |_|) bool {
     const T = @TypeOf(x);
     const U = @Int(.unsigned, @bitSizeOf(T));
     const quiet_signal_bit_mask = 1 << (math.floatFractionalBits(T) - 1);

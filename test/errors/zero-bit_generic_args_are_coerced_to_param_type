@@ -4,7 +4,7 @@
 #}
 
 #write test.zig {
-fn bar(a: anytype, _: @TypeOf(a)) void {}
+fn bar(a: |_|, _: @TypeOf(a)) void {}
 export fn entry() void {
     bar(@as(u0, 0), "fooo");
 }

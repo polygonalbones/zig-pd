@@ -3377,7 +3377,7 @@ fn shdrTo32(shdr: elf.Elf64_Shdr) elf.Elf32_Shdr {
     };
 }
 
-pub fn padToIdeal(actual_size: anytype) @TypeOf(actual_size) {
+pub fn padToIdeal(actual_size: |_|) @TypeOf(actual_size) {
     return actual_size +| (actual_size / ideal_factor);
 }
 
@@ -3728,7 +3728,7 @@ pub fn insertDynString(self: *Elf, name: []const u8) error{OutOfMemory}!u32 {
     return off;
 }
 
-fn reportUndefinedSymbols(self: *Elf, undefs: anytype) !void {
+fn reportUndefinedSymbols(self: *Elf, undefs: |_|) !void {
     const gpa = self.base.comp.gpa;
     const diags = &self.base.comp.link_diags;
     const max_notes = 4;
@@ -3756,7 +3756,7 @@ fn reportUndefinedSymbols(self: *Elf, undefs: anytype) !void {
     }
 }
 
-fn reportDuplicates(self: *Elf, dupes: anytype) error{ HasDuplicates, OutOfMemory }!void {
+fn reportDuplicates(self: *Elf, dupes: |_|) error{ HasDuplicates, OutOfMemory }!void {
     if (dupes.keys().len == 0) return; // Nothing to do
     const diags = &self.base.comp.link_diags;
 
@@ -3797,7 +3797,7 @@ pub fn addFileError(
     self: *Elf,
     file_index: File.Index,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) error{OutOfMemory}!void {
     const diags = &self.base.comp.link_diags;
     var err = try diags.addErrorWithNotes(1);
@@ -3809,7 +3809,7 @@ pub fn failFile(
     self: *Elf,
     file_index: File.Index,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) error{ OutOfMemory, AlreadyReported } {
     try addFileError(self, file_index, format, args);
     return error.AlreadyReported;
@@ -4023,7 +4023,7 @@ pub fn preadAllAlloc(allocator: Allocator, io: Io, io_file: Io.File, offset: u64
 }
 
 /// Binary search
-pub fn bsearch(comptime T: type, haystack: []const T, predicate: anytype) usize {
+pub fn bsearch(comptime T: type, haystack: []const T, predicate: |_|) usize {
     var min: usize = 0;
     var max: usize = haystack.len;
     while (min < max) {
@@ -4039,7 +4039,7 @@ pub fn bsearch(comptime T: type, haystack: []const T, predicate: anytype) usize 
 }
 
 /// Linear search
-pub fn lsearch(comptime T: type, haystack: []const T, predicate: anytype) usize {
+pub fn lsearch(comptime T: type, haystack: []const T, predicate: |_|) usize {
     var i: usize = 0;
     while (i < haystack.len) : (i += 1) {
         if (predicate.predicate(haystack[i])) break;
@@ -4395,7 +4395,7 @@ pub fn setLength(elf_file: *Elf, length: u64) error{AlreadyReported}!void {
     };
 }
 
-pub fn cast(elf_file: *Elf, comptime T: type, x: anytype) error{AlreadyReported}!T {
+pub fn cast(elf_file: *Elf, comptime T: type, x: |_|) error{AlreadyReported}!T {
     return std.math.cast(T, x) orelse {
         const comp = elf_file.base.comp;
         const diags = &comp.link_diags;

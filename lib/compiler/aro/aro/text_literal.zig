@@ -150,7 +150,7 @@ pub const Kind = enum {
 pub const Ascii = struct {
     val: u7,
 
-    pub fn init(val: anytype) Ascii {
+    pub fn init(val: |_|) Ascii {
         return .{ .val = @intCast(val) };
     }
 
@@ -303,14 +303,14 @@ pub const Parser = struct {
         // };
     };
 
-    pub fn err(p: *Parser, diagnostic: Diagnostic, args: anytype) !void {
+    pub fn err(p: *Parser, diagnostic: Diagnostic, args: |_|) !void {
         defer p.offset = 0;
         if (p.errored) return;
         defer p.errored = true;
         try p.warn(diagnostic, args);
     }
 
-    pub fn warn(p: *Parser, diagnostic: Diagnostic, args: anytype) Compilation.Error!void {
+    pub fn warn(p: *Parser, diagnostic: Diagnostic, args: |_|) Compilation.Error!void {
         defer p.offset = 0;
         if (p.errored) return;
         if (p.comp.diagnostics.effectiveKind(diagnostic) == .off) return;
@@ -333,7 +333,7 @@ pub const Parser = struct {
         }, p.expansion_locs, true);
     }
 
-    fn formatArgs(w: *std.Io.Writer, fmt: []const u8, args: anytype) !void {
+    fn formatArgs(w: *std.Io.Writer, fmt: []const u8, args: |_|) !void {
         var i: usize = 0;
         inline for (comptime std.meta.fieldNames(@TypeOf(args))) |arg_name| {
             const arg = @field(args, arg_name);

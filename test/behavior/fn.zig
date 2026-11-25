@@ -208,7 +208,7 @@ test "pass by non-copying value through var arg" {
     try expect((try addPointCoordsVar(Point{ .x = 1, .y = 2 })) == 3);
 }
 
-fn addPointCoordsVar(pt: anytype) !i32 {
+fn addPointCoordsVar(pt: |_|) !i32 {
     comptime assert(@TypeOf(pt) == Point);
     return pt.x + pt.y;
 }
@@ -341,7 +341,7 @@ test "number literal as an argument" {
     try comptime numberLiteralArg(3);
 }
 
-fn numberLiteralArg(a: anytype) !void {
+fn numberLiteralArg(a: |_|) !void {
     try expect(a == 3);
 }
 
@@ -395,7 +395,7 @@ test "ability to give comptime types and non comptime types to same parameter" {
             try expect(foo(i32) == 20);
         }
 
-        fn foo(arg: anytype) i32 {
+        fn foo(arg: |_|) i32 {
             if (@typeInfo(@TypeOf(arg)) == .type and arg == i32) return 20;
             return 9 + arg;
         }
@@ -546,19 +546,19 @@ test "peer type resolution of inferred error set with non-void payload" {
     try expect(try S.openDataFile(.read) == 1);
 }
 
-test "lazy values passed to anytype parameter" {
+test "lazy values passed to type capture parameter" {
     if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
 
     const A = struct {
         a: u32,
-        fn foo(comptime a: anytype) !void {
+        fn foo(comptime a: |_|) !void {
             try expect(a[0][0] == @sizeOf(@This()));
         }
     };
     try A.foo(.{[_]usize{@sizeOf(A)}});
 
     const B = struct {
-        fn foo(comptime a: anytype) !void {
+        fn foo(comptime a: |_|) !void {
             try expect(a.x == 0);
         }
     };
@@ -726,12 +726,12 @@ test "inline call propagates comptime-known argument to generic parameter and re
 
 test "inline function return type is evaluated at comptime" {
     const S = struct {
-        inline fn assertComptimeAndRet(x: anytype) @TypeOf(x) {
+        inline fn assertComptimeAndRet(x: |_|) @TypeOf(x) {
             if (!@inComptime()) comptime unreachable;
             return x;
         }
 
-        inline fn foo(val: anytype) assertComptimeAndRet(u16) {
+        inline fn foo(val: |_|) assertComptimeAndRet(u16) {
             return val;
         }
     };
@@ -743,24 +743,24 @@ test "inline function return type is evaluated at comptime" {
 
 test "coerce generic function making concrete parameter generic" {
     const S = struct {
-        fn foo(_: anytype, x: u32) u32 {
+        fn foo(_: |_|, x: u32) u32 {
             comptime assert(@TypeOf(x) == u32);
             return x;
         }
     };
-    const coerced: fn (anytype, anytype) u32 = S.foo;
+    const coerced: fn (|_|, |_|) u32 = S.foo;
     const result = coerced({}, 123);
     try expect(result == 123);
 }
 
 test "coerce generic function making generic parameter concrete" {
     const S = struct {
-        fn foo(_: anytype, x: anytype) u32 {
+        fn foo(_: |_|, x: |_|) u32 {
             comptime assert(@TypeOf(x) == u32);
             return x;
         }
     };
-    const coerced: fn (anytype, u32) u32 = S.foo;
+    const coerced: fn (|_|, u32) u32 = S.foo;
     const result = coerced({}, 123);
     try expect(result == 123);
 }

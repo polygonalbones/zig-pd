@@ -24,7 +24,7 @@ pub fn intern(comp: *Compilation, k: Interner.Key) !Value {
     return .{ .opt_ref = @fromBackingInt(@backingInt(r)) };
 }
 
-pub fn int(i: anytype, comp: *Compilation) !Value {
+pub fn int(i: |_|, comp: *Compilation) !Value {
     const info = @typeInfo(@TypeOf(i));
     if (info == .comptime_int or info.int.signedness == .unsigned) {
         return intern(comp, .{ .int = .{ .u64 = i } });

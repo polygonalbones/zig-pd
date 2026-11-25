@@ -393,7 +393,7 @@ pub fn Batch(comptime lanes: usize) type {
         }
 
         /// Pack a whole key schedule into the bitsliced representation.
-        pub fn packKeys(round_keys: anytype) [round_keys.len]Bitsliced {
+        pub fn packKeys(round_keys: |_|) [round_keys.len]Bitsliced {
             var keys: [round_keys.len]Bitsliced = undefined;
             inline for (&keys, 0..) |*k, r| {
                 const bytes = round_keys[r].toBytes();

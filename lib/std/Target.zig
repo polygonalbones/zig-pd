@@ -1460,7 +1460,7 @@ pub const Cpu = struct {
                 }
 
                 /// Returns true if any specified feature is enabled.
-                pub fn featureSetHasAny(set: Set, features: anytype) bool {
+                pub fn featureSetHasAny(set: Set, features: |_|) bool {
                     inline for (features) |feature| {
                         if (set.isEnabled(@backingInt(@as(F, feature)))) return true;
                     }
@@ -1468,7 +1468,7 @@ pub const Cpu = struct {
                 }
 
                 /// Returns true if every specified feature is enabled.
-                pub fn featureSetHasAll(set: Set, features: anytype) bool {
+                pub fn featureSetHasAll(set: Set, features: |_|) bool {
                     inline for (features) |feature| {
                         if (!set.isEnabled(@backingInt(@as(F, feature)))) return false;
                     }
@@ -2770,7 +2770,7 @@ pub const DynamicLinker = struct {
         return dl;
     }
 
-    pub fn initFmt(comptime fmt_str: []const u8, args: anytype) !DynamicLinker {
+    pub fn initFmt(comptime fmt_str: []const u8, args: |_|) !DynamicLinker {
         var dl: DynamicLinker = undefined;
         try dl.setFmt(fmt_str, args);
         return dl;
@@ -2789,7 +2789,7 @@ pub const DynamicLinker = struct {
     }
 
     /// Asserts that the length is less than or equal to 255 bytes.
-    pub fn setFmt(dl: *DynamicLinker, comptime fmt_str: []const u8, args: anytype) !void {
+    pub fn setFmt(dl: *DynamicLinker, comptime fmt_str: []const u8, args: |_|) !void {
         dl.len = @intCast((try std.mem.print(&dl.buffer, fmt_str, args)).len);
     }
 

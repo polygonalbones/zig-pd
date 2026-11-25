@@ -140,7 +140,7 @@ pub inline fn iota(comptime T: type, comptime len: usize) @Vector(len, T) {
 
 /// Returns a vector containing the same elements as the input, but repeated until the desired length is reached.
 /// For example, `repeat(8, [_]u32{1, 2, 3})` will return a vector containing `.{1, 2, 3, 1, 2, 3, 1, 2}`.
-pub fn repeat(comptime len: usize, vec: anytype) @Vector(len, std.meta.Child(@TypeOf(vec))) {
+pub fn repeat(comptime len: usize, vec: |_|) @Vector(len, std.meta.Child(@TypeOf(vec))) {
     const Child = std.meta.Child(@TypeOf(vec));
 
     return @shuffle(Child, vec, undefined, iota(i32, len) % @as(@Vector(len, i32), @splat(@intCast(vec.len))));
@@ -150,13 +150,13 @@ pub fn repeat(comptime len: usize, vec: anytype) @Vector(len, std.meta.Child(@Ty
 ///
 /// Returns a vector containing all elements of the first vector at the lower indices followed by all elements of the second vector
 /// at the higher indices.
-pub fn join(a: anytype, b: anytype) @Vector(a.len + b.len, std.meta.Child(@TypeOf(a))) {
+pub fn join(a: |_|, b: |_|) @Vector(a.len + b.len, std.meta.Child(@TypeOf(a))) {
     return a ++ b;
 }
 
 /// Returns a vector whose elements alternates between those of each input vector.
 /// For example, `interlace(.{[4]u32{11, 12, 13, 14}, [4]u32{21, 22, 23, 24}})` returns a vector containing `.{11, 21, 12, 22, 13, 23, 14, 24}`.
-pub fn interlace(vecs: anytype) @Vector(vecs[0].len * vecs.len, std.meta.Child(@TypeOf(vecs[0]))) {
+pub fn interlace(vecs: |_|) @Vector(vecs[0].len * vecs.len, std.meta.Child(@TypeOf(vecs[0]))) {
     const VecType = @TypeOf(vecs[0]);
     const vecs_arr = @as([vecs.len]VecType, vecs);
     const Child = std.meta.Child(@TypeOf(vecs_arr[0]));
@@ -188,7 +188,7 @@ pub fn interlace(vecs: anytype) @Vector(vecs[0].len * vecs.len, std.meta.Child(@
 /// receiving one element from `interlaced` at a time.
 pub fn deinterlace(
     comptime vec_count: usize,
-    interlaced: anytype,
+    interlaced: |_|,
 ) [vec_count]@Vector(
     interlaced.len / vec_count,
     std.meta.Child(@TypeOf(interlaced)),
@@ -208,7 +208,7 @@ pub fn deinterlace(
 }
 
 pub fn extract(
-    vec: anytype,
+    vec: |_|,
     comptime first: VectorIndex(@TypeOf(vec)),
     comptime count: VectorCount(@TypeOf(vec)),
 ) @Vector(count, std.meta.Child(@TypeOf(vec))) {
@@ -243,7 +243,7 @@ test "vector patterns" {
 }
 
 /// Joins two vectors, shifts them leftwards (towards lower indices) and extracts the leftmost elements into a vector the length of a and b.
-pub fn mergeShift(a: anytype, b: anytype, comptime shift: VectorCount(@TypeOf(a, b))) @TypeOf(a, b) {
+pub fn mergeShift(a: |_|, b: |_|, comptime shift: VectorCount(@TypeOf(a, b))) @TypeOf(a, b) {
     const len = vectorLength(@TypeOf(a, b));
 
     return extract(a ++ b, shift, len);
@@ -251,7 +251,7 @@ pub fn mergeShift(a: anytype, b: anytype, comptime shift: VectorCount(@TypeOf(a,
 
 /// Elements are shifted rightwards (towards higher indices). New elements are added to the left, and the rightmost elements are cut off
 /// so that the length of the vector stays the same.
-pub fn shiftElementsRight(vec: anytype, comptime amount: VectorCount(@TypeOf(vec)), shift_in: std.meta.Child(@TypeOf(vec))) @TypeOf(vec) {
+pub fn shiftElementsRight(vec: |_|, comptime amount: VectorCount(@TypeOf(vec)), shift_in: std.meta.Child(@TypeOf(vec))) @TypeOf(vec) {
     // It may be possible to implement shifts and rotates with a runtime-friendly slice of two joined vectors, as the length of the
     // slice would be comptime-known. This would permit vector shifts and rotates by a non-comptime-known amount.
     // However, I am unsure whether compiler optimizations would handle that well enough on all platforms.
@@ -262,23 +262,23 @@ pub fn shiftElementsRight(vec: anytype, comptime amount: VectorCount(@TypeOf(vec
 
 /// Elements are shifted leftwards (towards lower indices). New elements are added to the right, and the leftmost elements are cut off
 /// so that no elements with indices below 0 remain.
-pub fn shiftElementsLeft(vec: anytype, comptime amount: VectorCount(@TypeOf(vec)), shift_in: std.meta.Child(@TypeOf(vec))) @TypeOf(vec) {
+pub fn shiftElementsLeft(vec: |_|, comptime amount: VectorCount(@TypeOf(vec)), shift_in: std.meta.Child(@TypeOf(vec))) @TypeOf(vec) {
     const V = @TypeOf(vec);
 
     return mergeShift(vec, @as(V, @splat(shift_in)), amount);
 }
 
 /// Elements are shifted leftwards (towards lower indices). Elements that leave to the left will reappear to the right in the same order.
-pub fn rotateElementsLeft(vec: anytype, comptime amount: VectorCount(@TypeOf(vec))) @TypeOf(vec) {
+pub fn rotateElementsLeft(vec: |_|, comptime amount: VectorCount(@TypeOf(vec))) @TypeOf(vec) {
     return mergeShift(vec, vec, amount);
 }
 
 /// Elements are shifted rightwards (towards higher indices). Elements that leave to the right will reappear to the left in the same order.
-pub fn rotateElementsRight(vec: anytype, comptime amount: VectorCount(@TypeOf(vec))) @TypeOf(vec) {
+pub fn rotateElementsRight(vec: |_|, comptime amount: VectorCount(@TypeOf(vec))) @TypeOf(vec) {
     return rotateElementsLeft(vec, vec.len - amount);
 }
 
-pub fn reverseOrder(vec: anytype) @TypeOf(vec) {
+pub fn reverseOrder(vec: |_|) @TypeOf(vec) {
     const Child = std.meta.Child(@TypeOf(vec));
     return @shuffle(
         Child,
@@ -298,7 +298,7 @@ test "vector shifting" {
     try std.testing.expectEqual([4]u32{ 40, 30, 20, 10 }, reverseOrder(base));
 }
 
-pub fn firstTrue(vec: anytype) ?VectorIndex(@TypeOf(vec)) {
+pub fn firstTrue(vec: |_|) ?VectorIndex(@TypeOf(vec)) {
     const IndexInt = VectorIndex(@TypeOf(vec));
 
     if (!@reduce(.Or, vec)) {
@@ -309,7 +309,7 @@ pub fn firstTrue(vec: anytype) ?VectorIndex(@TypeOf(vec)) {
     return @reduce(.Min, indices);
 }
 
-pub fn lastTrue(vec: anytype) ?VectorIndex(@TypeOf(vec)) {
+pub fn lastTrue(vec: |_|) ?VectorIndex(@TypeOf(vec)) {
     const IndexInt = VectorIndex(@TypeOf(vec));
 
     if (!@reduce(.Or, vec)) {
@@ -321,7 +321,7 @@ pub fn lastTrue(vec: anytype) ?VectorIndex(@TypeOf(vec)) {
     return @reduce(.Max, indices);
 }
 
-pub fn countTrues(vec: anytype) VectorCount(@TypeOf(vec)) {
+pub fn countTrues(vec: |_|) VectorCount(@TypeOf(vec)) {
     const CountIntType = VectorCount(@TypeOf(vec));
 
     const all_ones: @Vector(vec.len, CountIntType) = @splat(1);
@@ -331,19 +331,19 @@ pub fn countTrues(vec: anytype) VectorCount(@TypeOf(vec)) {
     return @reduce(.Add, one_if_true);
 }
 
-pub fn firstIndexOfValue(vec: anytype, value: std.meta.Child(@TypeOf(vec))) ?VectorIndex(@TypeOf(vec)) {
+pub fn firstIndexOfValue(vec: |_|, value: std.meta.Child(@TypeOf(vec))) ?VectorIndex(@TypeOf(vec)) {
     const V = @TypeOf(vec);
 
     return firstTrue(vec == @as(V, @splat(value)));
 }
 
-pub fn lastIndexOfValue(vec: anytype, value: std.meta.Child(@TypeOf(vec))) ?VectorIndex(@TypeOf(vec)) {
+pub fn lastIndexOfValue(vec: |_|, value: std.meta.Child(@TypeOf(vec))) ?VectorIndex(@TypeOf(vec)) {
     const V = @TypeOf(vec);
 
     return lastTrue(vec == @as(V, @splat(value)));
 }
 
-pub fn countElementsWithValue(vec: anytype, value: std.meta.Child(@TypeOf(vec))) VectorCount(@TypeOf(vec)) {
+pub fn countElementsWithValue(vec: |_|, value: std.meta.Child(@TypeOf(vec))) VectorCount(@TypeOf(vec)) {
     const V = @TypeOf(vec);
 
     return countTrues(vec == @as(V, @splat(value)));
@@ -361,7 +361,7 @@ test "vector searching" {
 /// Same as prefixScan, but with a user-provided, mathematically associative function.
 pub fn prefixScanWithFunc(
     comptime hop: isize,
-    vec: anytype,
+    vec: |_|,
     /// The error type that `func` might return. Set this to `void` if `func` doesn't return an error union.
     comptime ErrorType: type,
     comptime func: fn (@TypeOf(vec), @TypeOf(vec)) if (ErrorType == void) @TypeOf(vec) else ErrorType!@TypeOf(vec),
@@ -387,7 +387,7 @@ pub fn prefixScanWithFunc(
 /// Supports the same operations as the @reduce() builtin. Takes O(logN) to compute.
 /// The scan is not linear, which may affect floating point errors. This may affect the determinism of
 /// algorithms that use this function.
-pub fn prefixScan(comptime op: std.builtin.ReduceOp, comptime hop: isize, vec: anytype) @TypeOf(vec) {
+pub fn prefixScan(comptime op: std.builtin.ReduceOp, comptime hop: isize, vec: |_|) @TypeOf(vec) {
     const VecType = @TypeOf(vec);
     const Child = std.meta.Child(VecType);
 

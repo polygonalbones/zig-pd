@@ -119,14 +119,14 @@ pub const Diags = struct {
         pub fn addMsg(
             err: ErrorWithNotes,
             comptime format: []const u8,
-            args: anytype,
+            args: |_|,
         ) Allocator.Error!void {
             const gpa = err.diags.gpa;
             const err_msg = &err.diags.msgs.items[err.index];
             err_msg.msg = try gpa.print(format, args);
         }
 
-        pub fn addNote(err: *ErrorWithNotes, comptime format: []const u8, args: anytype) void {
+        pub fn addNote(err: *ErrorWithNotes, comptime format: []const u8, args: |_|) void {
             const gpa = err.diags.gpa;
             const msg = gpa.print(format, args) catch return err.diags.setAllocFailure();
             const err_msg = &err.diags.msgs.items[err.index];
@@ -220,24 +220,24 @@ pub const Diags = struct {
         }
     }
 
-    pub fn fail(diags: *Diags, comptime format: []const u8, args: anytype) error{AlreadyReported} {
+    pub fn fail(diags: *Diags, comptime format: []const u8, args: |_|) error{AlreadyReported} {
         @branchHint(.cold);
         addError(diags, format, args);
         return error.AlreadyReported;
     }
 
-    pub fn failSourceLocation(diags: *Diags, sl: SourceLocation, comptime format: []const u8, args: anytype) error{AlreadyReported} {
+    pub fn failSourceLocation(diags: *Diags, sl: SourceLocation, comptime format: []const u8, args: |_|) error{AlreadyReported} {
         @branchHint(.cold);
         addErrorSourceLocation(diags, sl, format, args);
         return error.AlreadyReported;
     }
 
-    pub fn addError(diags: *Diags, comptime format: []const u8, args: anytype) void {
+    pub fn addError(diags: *Diags, comptime format: []const u8, args: |_|) void {
         @branchHint(.cold);
         return addErrorSourceLocation(diags, .none, format, args);
     }
 
-    pub fn addErrorSourceLocation(diags: *Diags, sl: SourceLocation, comptime format: []const u8, args: anytype) void {
+    pub fn addErrorSourceLocation(diags: *Diags, sl: SourceLocation, comptime format: []const u8, args: |_|) void {
         @branchHint(.cold);
         const gpa = diags.gpa;
         const io = diags.io;
@@ -288,7 +288,7 @@ pub const Diags = struct {
         diags: *Diags,
         checked_paths: []const []const u8,
         comptime format: []const u8,
-        args: anytype,
+        args: |_|,
     ) void {
         @branchHint(.cold);
         const gpa = diags.gpa;
@@ -325,7 +325,7 @@ pub const Diags = struct {
         diags: *Diags,
         path: Path,
         comptime format: []const u8,
-        args: anytype,
+        args: |_|,
     ) void {
         @branchHint(.cold);
         const gpa = diags.gpa;
@@ -358,7 +358,7 @@ pub const Diags = struct {
         diags: *Diags,
         path: Path,
         comptime format: []const u8,
-        args: anytype,
+        args: |_|,
     ) error{AlreadyReported} {
         @branchHint(.cold);
         addParseError(diags, path, format, args);
@@ -1492,7 +1492,7 @@ pub const File = struct {
         base: *File,
         nav_index: InternPool.Nav.Index,
         comptime format: []const u8,
-        args: anytype,
+        args: |_|,
     ) Zcu.CodegenFailError {
         @branchHint(.cold);
         return base.comp.zcu.?.codegenFail(nav_index, format, args);

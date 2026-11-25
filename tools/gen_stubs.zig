@@ -542,7 +542,7 @@ fn parseElf(parse: Parse, comptime is_64: bool, comptime endian: std.builtin.End
     const header = parse.header;
     const Sym = if (is_64) elf.Elf64_Sym else elf.Elf32_Sym;
     const S = struct {
-        fn endianSwap(x: anytype) @TypeOf(x) {
+        fn endianSwap(x: |_|) @TypeOf(x) {
             if (endian != native_endian) {
                 return @byteSwap(x);
             } else {
@@ -729,7 +729,7 @@ fn archSetName(arch_set: [arches.len]bool) []const u8 {
     return "(none)";
 }
 
-fn fatal(comptime format: []const u8, args: anytype) noreturn {
+fn fatal(comptime format: []const u8, args: |_|) noreturn {
     log.err(format, args);
     std.process.exit(1);
 }

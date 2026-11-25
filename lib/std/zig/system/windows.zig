@@ -72,7 +72,7 @@ pub fn detectRuntimeVersion() WindowsVersion {
 // https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-element-size-limits
 const max_value_len = 2048;
 
-fn getCpuInfoFromRegistry(core: usize, args: anytype) !void {
+fn getCpuInfoFromRegistry(core: usize, args: |_|) !void {
     const ArgsType = @TypeOf(args);
     const args_type_info = @typeInfo(ArgsType);
 

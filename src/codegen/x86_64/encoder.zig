@@ -428,7 +428,7 @@ pub const Instruction = struct {
         }
     }
 
-    fn encodeOpcode(inst: Instruction, encoder: anytype) !void {
+    fn encodeOpcode(inst: Instruction, encoder: |_|) !void {
         const opcode = inst.encoding.opcode();
         const first = @intFromBool(inst.encoding.mandatoryPrefix() != null);
         const final = opcode.len - 1;
@@ -440,14 +440,14 @@ pub const Instruction = struct {
         }
     }
 
-    fn encodeWait(inst: Instruction, encoder: anytype) !void {
+    fn encodeWait(inst: Instruction, encoder: |_|) !void {
         switch (inst.encoding.data.mode) {
             .wait => try encoder.opcode_1byte(0x9b),
             else => {},
         }
     }
 
-    fn encodeLegacyPrefixes(inst: Instruction, encoder: anytype) !void {
+    fn encodeLegacyPrefixes(inst: Instruction, encoder: |_|) !void {
         const enc = inst.encoding;
         const data = enc.data;
         const op_en = data.op_en;
@@ -496,7 +496,7 @@ pub const Instruction = struct {
         try encoder.legacyPrefixes(legacy);
     }
 
-    fn encodeRexPrefix(inst: Instruction, encoder: anytype) !void {
+    fn encodeRexPrefix(inst: Instruction, encoder: |_|) !void {
         const op_en = inst.encoding.data.op_en;
 
         var rex = Rex{};
@@ -535,7 +535,7 @@ pub const Instruction = struct {
         try encoder.rex(rex);
     }
 
-    fn encodeVexPrefix(inst: Instruction, encoder: anytype) !void {
+    fn encodeVexPrefix(inst: Instruction, encoder: |_|) !void {
         const op_en = inst.encoding.data.op_en;
         const opc = inst.encoding.opcode();
         const mand_pre = inst.encoding.mandatoryPrefix();
@@ -600,12 +600,12 @@ pub const Instruction = struct {
         try encoder.vex(vex);
     }
 
-    fn encodeMandatoryPrefix(inst: Instruction, encoder: anytype) !void {
+    fn encodeMandatoryPrefix(inst: Instruction, encoder: |_|) !void {
         const prefix = inst.encoding.mandatoryPrefix() orelse return;
         try encoder.opcode_1byte(prefix);
     }
 
-    fn encodeMemory(encoding: Encoding, mem: Memory, operand: Operand, encoder: anytype) !void {
+    fn encodeMemory(encoding: Encoding, mem: Memory, operand: Operand, encoder: |_|) !void {
         const operand_enc: u3 = switch (operand) {
             .reg => |reg| @truncate(reg.enc()),
             .none => encoding.modRmExt(),
@@ -702,7 +702,7 @@ pub const Instruction = struct {
         }
     }
 
-    fn encodeImm(imm: Immediate, enc_op: Encoding.Op, encoder: anytype) !void {
+    fn encodeImm(imm: Immediate, enc_op: Encoding.Op, encoder: |_|) !void {
         const bit_size = enc_op.immBitSize();
         const raw = imm.asUnsigned(bit_size);
         switch (bit_size) {
@@ -2282,7 +2282,7 @@ const Assembler = struct {
         return null;
     }
 
-    fn parseOperandRule(as: *Assembler, rule: anytype, ops: *[4]Instruction.Operand) ParseError!void {
+    fn parseOperandRule(as: *Assembler, rule: |_|, ops: *[4]Instruction.Operand) ParseError!void {
         inline for (rule, 0..) |cond, i| {
             comptime assert(i < 4);
             if (i > 0) {
@@ -2413,7 +2413,7 @@ const Assembler = struct {
         offset: ?u64 = null,
     };
 
-    fn parseMemoryRule(as: *Assembler, rule: anytype) ParseError!MemoryParseResult {
+    fn parseMemoryRule(as: *Assembler, rule: |_|) ParseError!MemoryParseResult {
         var res: MemoryParseResult = .{};
         inline for (rule, 0..) |cond, i| {
             if (@typeInfo(@TypeOf(cond)) != .enum_literal) {

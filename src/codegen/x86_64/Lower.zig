@@ -348,7 +348,7 @@ pub fn lowerMir(lower: *Lower, index: Mir.Inst.Index) Error!struct {
     };
 }
 
-pub fn fail(lower: *Lower, comptime format: []const u8, args: anytype) Error {
+pub fn fail(lower: *Lower, comptime format: []const u8, args: |_|) Error {
     @branchHint(.cold);
     assert(lower.err_msg == null);
     lower.err_msg = try .create(lower.allocator, lower.src_loc, format, args);

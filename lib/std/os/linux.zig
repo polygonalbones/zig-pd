@@ -1103,7 +1103,7 @@ fn splitValue64(val: i64) [2]u32 {
 }
 
 /// Get the errno from a syscall return value. SUCCESS means no error.
-pub fn errno(r: anytype) E {
+pub fn errno(r: |_|) E {
     const signed_r: @Int(.signed, @typeInfo(@TypeOf(r)).int.bits) = @bitCast(r);
     return @fromBackingInt(@intCast(if (signed_r > -4096 and signed_r < 0) -signed_r else 0));
 }
@@ -5967,7 +5967,7 @@ pub const IPV6 = struct {
 // https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/uapi/linux/ip.h?id=64e844505bc08cde3f346f193cbbbab0096fef54#n24
 pub const IPTOS = struct {
     pub const TOS_MASK = 0x1e;
-    pub fn TOS(t: anytype) @TypeOf(t) {
+    pub fn TOS(t: |_|) @TypeOf(t) {
         return t & TOS_MASK;
     }
 
@@ -5977,7 +5977,7 @@ pub const IPTOS = struct {
     pub const LOWDELAY = 0x10;
 
     pub const PREC_MASK = 0xe0;
-    pub fn PREC(t: anytype) @TypeOf(t) {
+    pub fn PREC(t: |_|) @TypeOf(t) {
         return t & PREC_MASK;
     }
 
@@ -6722,7 +6722,7 @@ pub const SER = struct {
         pub const ENABLED = 1 << 0;
         pub const T_PARAM = 0x0f << 4;
 
-        pub fn T(t: anytype) @TypeOf(t) {
+        pub fn T(t: |_|) @TypeOf(t) {
             return (t & 0x0f) << 4;
         }
     };

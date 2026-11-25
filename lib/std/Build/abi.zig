@@ -260,7 +260,7 @@ pub const fuzz = struct {
         weight: u64,
 
         /// `inline` to propogate comptimeness
-        inline fn intFromValue(x: anytype) u64 {
+        inline fn intFromValue(x: |_|) u64 {
             const T = @TypeOf(x);
             return switch (@typeInfo(T)) {
                 .comptime_int => x,

@@ -246,7 +246,7 @@ pub const ArgState = struct {
 
 /// Asserts the rendered integer value fits in `buffer`.
 /// Returns the end index within `buffer`.
-pub fn printInt(buffer: []u8, value: anytype, base: u8, case: Case, options: Options) usize {
+pub fn printInt(buffer: []u8, value: |_|, base: u8, case: Case, options: Options) usize {
     var w: Writer = .fixed(buffer);
     w.printInt(value, base, case, options) catch unreachable;
     return w.end;
@@ -283,7 +283,7 @@ pub fn Alt(
 
 /// Helper for calling alternate format methods besides one named "format".
 pub fn alt(
-    context: anytype,
+    context: |_|,
     comptime func_name: @EnumLiteral(),
 ) Alt(@TypeOf(context), @field(switch (@typeInfo(@TypeOf(context))) {
     else => @TypeOf(context),
@@ -603,7 +603,7 @@ pub fn digitToChar(digit: u8, case: Case) u8 {
 pub const BufPrintError = mem.PrintError;
 
 /// Deprecated in favor of `mem.print`.
-pub fn bufPrint(buf: []u8, comptime fmt: []const u8, args: anytype) BufPrintError![]u8 {
+pub fn bufPrint(buf: []u8, comptime fmt: []const u8, args: |_|) BufPrintError![]u8 {
     return mem.print(buf, fmt, args);
 }
 
@@ -611,14 +611,14 @@ pub fn bufPrint(buf: []u8, comptime fmt: []const u8, args: anytype) BufPrintErro
 pub fn bufPrintSentinel(
     buf: []u8,
     comptime fmt: []const u8,
-    args: anytype,
+    args: |_|,
     comptime sentinel: u8,
 ) BufPrintError![:sentinel]u8 {
     return mem.printSentinel(buf, fmt, args, sentinel);
 }
 
 /// Count the characters needed for format.
-pub fn count(comptime fmt: []const u8, args: anytype) usize {
+pub fn count(comptime fmt: []const u8, args: |_|) usize {
     var trash_buffer: [64]u8 = undefined;
     var dw: Writer.Discarding = .init(&trash_buffer);
     dw.writer.print(fmt, args) catch |err| switch (err) {
@@ -628,7 +628,7 @@ pub fn count(comptime fmt: []const u8, args: anytype) usize {
 }
 
 /// Deprecated in favor of `Allocator.print`.
-pub fn allocPrint(gpa: Allocator, comptime fmt: []const u8, args: anytype) Allocator.Error![]u8 {
+pub fn allocPrint(gpa: Allocator, comptime fmt: []const u8, args: |_|) Allocator.Error![]u8 {
     return gpa.print(fmt, args);
 }
 
@@ -636,13 +636,13 @@ pub fn allocPrint(gpa: Allocator, comptime fmt: []const u8, args: anytype) Alloc
 pub fn allocPrintSentinel(
     gpa: Allocator,
     comptime fmt: []const u8,
-    args: anytype,
+    args: |_|,
     comptime sentinel: u8,
 ) Allocator.Error![:sentinel]u8 {
     return gpa.printSentinel(fmt, args, sentinel);
 }
 
-pub inline fn comptimePrint(comptime fmt: []const u8, args: anytype) *const [count(fmt, args):0]u8 {
+pub inline fn comptimePrint(comptime fmt: []const u8, args: |_|) *const [count(fmt, args):0]u8 {
     comptime {
         var buf: [count(fmt, args):0]u8 = undefined;
         _ = mem.print(&buf, fmt, args) catch unreachable;
@@ -790,7 +790,7 @@ test "buffer" {
 }
 
 // Test formatting of arrays by value, by single-item pointer, and as a slice
-fn expectArrayFmt(expected: []const u8, comptime template: []const u8, comptime array_value: anytype) !void {
+fn expectArrayFmt(expected: []const u8, comptime template: []const u8, comptime array_value: |_|) !void {
     try expectFmt(expected, template, .{array_value});
     try expectFmt(expected, template, .{&array_value});
     var runtime_zero: usize = 0;
@@ -1143,7 +1143,7 @@ test "struct.zero-size" {
 
 /// Encodes a sequence of bytes as hexadecimal digits.
 /// Returns an array containing the encoded bytes.
-pub fn bytesToHex(input: anytype, case: Case) [input.len * 2]u8 {
+pub fn bytesToHex(input: |_|, case: Case) [input.len * 2]u8 {
     if (input.len == 0) return [_]u8{};
     comptime assert(@TypeOf(input[0]) == u8); // elements to encode must be unsigned bytes
 
@@ -1336,7 +1336,7 @@ pub const hex_charset = "0123456789abcdef";
 
 /// Converts an unsigned integer of any multiple of u8 to an array of lowercase
 /// hex bytes, little endian.
-pub fn hex(x: anytype) [@typeInfo(@TypeOf(x)).int.bits / 4]u8 {
+pub fn hex(x: |_|) [@typeInfo(@TypeOf(x)).int.bits / 4]u8 {
     comptime assert(@typeInfo(@TypeOf(x)).int.signedness == .unsigned);
     var result: [@typeInfo(@TypeOf(x)).int.bits / 4]u8 = undefined;
     var i: usize = 0;

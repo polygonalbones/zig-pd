@@ -10,7 +10,7 @@ pub fn call(_: []const u8, _: ?usize) noreturn {
     @trap();
 }
 
-pub fn sentinelMismatch(_: anytype, _: anytype) noreturn {
+pub fn sentinelMismatch(_: |_|, _: |_|) noreturn {
     @branchHint(.cold);
     @trap();
 }
@@ -30,7 +30,7 @@ pub fn startGreaterThanEnd(_: usize, _: usize) noreturn {
     @trap();
 }
 
-pub fn inactiveUnionField(_: anytype, _: anytype) noreturn {
+pub fn inactiveUnionField(_: |_|, _: |_|) noreturn {
     @branchHint(.cold);
     @trap();
 }

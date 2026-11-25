@@ -19,7 +19,7 @@ pub fn call(msg: []const u8, ra: ?usize) noreturn {
     @trap();
 }
 
-pub fn sentinelMismatch(expected: anytype, found: @TypeOf(expected)) noreturn {
+pub fn sentinelMismatch(expected: |_|, found: @TypeOf(expected)) noreturn {
     @branchHint(.cold);
     _ = found;
     call("sentinel mismatch", null);
@@ -45,7 +45,7 @@ pub fn startGreaterThanEnd(start: usize, end: usize) noreturn {
     call("start index is larger than end index", null);
 }
 
-pub fn inactiveUnionField(active: anytype, accessed: @TypeOf(active)) noreturn {
+pub fn inactiveUnionField(active: |_|, accessed: @TypeOf(active)) noreturn {
     @branchHint(.cold);
     _ = accessed;
     call("access of inactive union field", null);

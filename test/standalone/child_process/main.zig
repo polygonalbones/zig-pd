@@ -73,7 +73,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
 
 var parent_test_error = false;
 
-fn testError(io: Io, comptime fmt: []const u8, args: anytype) void {
+fn testError(io: Io, comptime fmt: []const u8, args: |_|) void {
     var stderr_writer = Io.File.stderr().writer(io, &.{});
     const stderr = &stderr_writer.interface;
     stderr.print("PARENT TEST ERROR: ", .{}) catch {};

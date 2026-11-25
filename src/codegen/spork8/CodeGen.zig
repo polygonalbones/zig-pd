@@ -529,7 +529,7 @@ pub fn addTagImm8(cg: *CodeGen, tag: Mir.Inst.Tag, imm8: u8) error{OutOfMemory}!
     try cg.addInst(.{ .tag = tag, .data = .{ .imm8 = imm8 } });
 }
 
-fn fail(cg: *CodeGen, comptime fmt: []const u8, args: anytype) codegen.Error {
+fn fail(cg: *CodeGen, comptime fmt: []const u8, args: |_|) codegen.Error {
     const zcu = cg.pt.zcu;
     const func = zcu.funcInfo(cg.func_index);
     return zcu.codegenFail(func.owner_nav, fmt, args);

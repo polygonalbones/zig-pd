@@ -133,7 +133,7 @@ pub fn fixed(buffer: []u8) Writer {
     };
 }
 
-pub fn hashed(w: *Writer, hasher: anytype, buffer: []u8) Hashed(@TypeOf(hasher)) {
+pub fn hashed(w: *Writer, hasher: |_|, buffer: []u8) Hashed(@TypeOf(hasher)) {
     return .initHasher(w, hasher, buffer);
 }
 
@@ -695,7 +695,7 @@ pub fn writeAll(w: *Writer, bytes: []const u8) Error!void {
 ///
 /// Literal curly braces can be escaped in the format string via doubling, e.g.
 /// "{{" or "}}".
-pub fn print(w: *Writer, comptime fmt: []const u8, args: anytype) Error!void {
+pub fn print(w: *Writer, comptime fmt: []const u8, args: |_|) Error!void {
     const ArgsType = @TypeOf(args);
     const args_type_info = @typeInfo(ArgsType);
     if (args_type_info != .@"struct") {
@@ -960,7 +960,7 @@ pub inline fn writeInt(w: *Writer, comptime T: type, value: T, endian: std.lang.
 
 /// The function is inline to avoid the dead code in case `endian` is
 /// comptime-known and matches host endianness.
-pub inline fn writeStruct(w: *Writer, value: anytype, endian: std.lang.Endian) Error!void {
+pub inline fn writeStruct(w: *Writer, value: |_|, endian: std.lang.Endian) Error!void {
     switch (@typeInfo(@TypeOf(value))) {
         .@"struct" => |info| switch (info.layout) {
             .auto => @compileError("ill-defined memory layout"),
@@ -1144,7 +1144,7 @@ pub fn alignBufferOptions(w: *Writer, buffer: []const u8, options: std.fmt.Optio
     return w.alignBuffer(buffer, options.width orelse buffer.len, options.alignment, options.fill);
 }
 
-pub fn printAddress(w: *Writer, value: anytype) Error!void {
+pub fn printAddress(w: *Writer, value: |_|) Error!void {
     const T = @TypeOf(value);
     switch (@typeInfo(T)) {
         .pointer => |info| {
@@ -1170,7 +1170,7 @@ pub fn printValue(
     w: *Writer,
     comptime fmt: []const u8,
     options: std.fmt.Options,
-    value: anytype,
+    value: |_|,
     max_depth: usize,
 ) Error!void {
     const T = @TypeOf(value);
@@ -1550,12 +1550,12 @@ fn printErrorSet(w: *Writer, error_set: anyerror) Error!void {
     try w.writeVecAll(&vecs);
 }
 
-fn printEnumExhaustive(w: *Writer, value: anytype) Error!void {
+fn printEnumExhaustive(w: *Writer, value: |_|) Error!void {
     var vecs: [2][]const u8 = .{ ".", @tagName(value) };
     try w.writeVecAll(&vecs);
 }
 
-fn printEnumNonexhaustive(w: *Writer, value: anytype) Error!void {
+fn printEnumNonexhaustive(w: *Writer, value: |_|) Error!void {
     if (std.enums.tagName(@TypeOf(value), value)) |tag_name| {
         var vecs: [2][]const u8 = .{ ".", tag_name };
         try w.writeVecAll(&vecs);
@@ -1578,7 +1578,7 @@ pub fn printVector(
     w: *Writer,
     comptime fmt: []const u8,
     options: std.fmt.Options,
-    value: anytype,
+    value: |_|,
     max_depth: usize,
 ) Error!void {
     const vector = @typeInfo(@TypeOf(value)).vector;
@@ -1590,7 +1590,7 @@ pub fn printArray(
     w: *Writer,
     comptime fmt: []const u8,
     options: std.fmt.Options,
-    ptr_to_array: anytype,
+    ptr_to_array: |_|,
     max_depth: usize,
 ) Error!void {
     if (max_depth == 0) return w.writeAll("{ ... }");
@@ -1608,7 +1608,7 @@ pub fn printArray(
 // function by funneling smaller integer types through `isize` and `usize`.
 pub inline fn printInt(
     w: *Writer,
-    value: anytype,
+    value: |_|,
     base: u8,
     case: std.fmt.Case,
     options: std.fmt.Options,
@@ -1634,7 +1634,7 @@ pub inline fn printInt(
 /// desired.
 pub fn printIntAny(
     w: *Writer,
-    value: anytype,
+    value: |_|,
     base: u8,
     case: std.fmt.Case,
     options: std.fmt.Options,
@@ -1714,7 +1714,7 @@ pub fn printUnicodeCodepoint(w: *Writer, c: u21) Error!void {
 }
 
 /// Uses a larger stack buffer; asserts mode is decimal or scientific.
-pub fn printFloat(w: *Writer, value: anytype, options: std.fmt.Number) Error!void {
+pub fn printFloat(w: *Writer, value: |_|, options: std.fmt.Number) Error!void {
     const mode: std.fmt.float.Mode = switch (options.mode) {
         .decimal => .decimal,
         .scientific => .scientific,
@@ -1731,7 +1731,7 @@ pub fn printFloat(w: *Writer, value: anytype, options: std.fmt.Number) Error!voi
 }
 
 /// Uses a smaller stack buffer; asserts mode is not decimal or scientific.
-pub fn printFloatHexOptions(w: *Writer, value: anytype, options: std.fmt.Number) Error!void {
+pub fn printFloatHexOptions(w: *Writer, value: |_|, options: std.fmt.Number) Error!void {
     var buf: [50]u8 = undefined; // for aligning
     var sub_writer: Writer = .fixed(&buf);
     switch (options.mode) {
@@ -1747,7 +1747,7 @@ pub fn printFloatHexOptions(w: *Writer, value: anytype, options: std.fmt.Number)
     return w.alignBuffer(printed, options.width orelse printed.len, options.alignment, options.fill);
 }
 
-pub fn printFloatHex(w: *Writer, value: anytype, case: std.fmt.Case, opt_precision: ?usize) Error!void {
+pub fn printFloatHex(w: *Writer, value: |_|, case: std.fmt.Case, opt_precision: ?usize) Error!void {
     const v = switch (@TypeOf(value)) {
         // comptime_float internally is a f128; this preserves precision.
         comptime_float => @as(f128, value),
@@ -1931,7 +1931,7 @@ fn stripOptionalOrErrorUnionSpec(comptime fmt: []const u8) []const u8 {
         fmt[1..];
 }
 
-pub fn invalidFmtError(comptime fmt: []const u8, value: anytype) noreturn {
+pub fn invalidFmtError(comptime fmt: []const u8, value: |_|) noreturn {
     @compileError("invalid format string '" ++ fmt ++ "' for type '" ++ @typeName(@TypeOf(value)) ++ "'");
 }
 
@@ -1955,7 +1955,7 @@ pub fn printBase64(w: *Writer, bytes: []const u8) Error!void {
 }
 
 /// Write a single unsigned integer as LEB128 to the given writer.
-pub fn writeUleb128(w: *Writer, value: anytype) Error!void {
+pub fn writeUleb128(w: *Writer, value: |_|) Error!void {
     try w.writeLeb128(switch (@typeInfo(@TypeOf(value))) {
         .comptime_int => @as(std.math.IntFittingRange(0, @abs(value)), value),
         .int => |value_info| switch (value_info.signedness) {
@@ -1967,7 +1967,7 @@ pub fn writeUleb128(w: *Writer, value: anytype) Error!void {
 }
 
 /// Write a single signed integer as LEB128 to the given writer.
-pub fn writeSleb128(w: *Writer, value: anytype) Error!void {
+pub fn writeSleb128(w: *Writer, value: |_|) Error!void {
     try w.writeLeb128(switch (@typeInfo(@TypeOf(value))) {
         .comptime_int => @as(std.math.IntFittingRange(@min(value, -1), @max(0, value)), value),
         .int => |value_info| switch (value_info.signedness) {
@@ -1979,7 +1979,7 @@ pub fn writeSleb128(w: *Writer, value: anytype) Error!void {
 }
 
 /// Write a single integer as LEB128 to the given writer.
-pub fn writeLeb128(w: *Writer, value: anytype) Error!void {
+pub fn writeLeb128(w: *Writer, value: |_|) Error!void {
     const T = @TypeOf(value);
     const info = switch (@typeInfo(T)) {
         .int => |info| info,
@@ -2238,7 +2238,7 @@ test "{qf} format string" {
     try testing.expectFmt("hello \"@\\\"😎\\\"\" world", "hello {qf} world", .{std.zig.fmtId(data)});
 }
 
-fn testPrintIntCase(expected: []const u8, value: anytype, base: u8, case: std.fmt.Case, options: std.fmt.Options) !void {
+fn testPrintIntCase(expected: []const u8, value: |_|, base: u8, case: std.fmt.Case, options: std.fmt.Options) !void {
     var buffer: [100]u8 = undefined;
     var w: Writer = .fixed(&buffer);
     try w.printInt(value, base, case, options);

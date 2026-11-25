@@ -166,7 +166,7 @@ test baselineWeights {
     }));
 }
 
-fn valueFromInt(T: anytype, int: Backing(T)) T {
+fn valueFromInt(T: |_|, int: Backing(T)) T {
     @disableInstrumentation();
     return switch (@typeInfo(T)) {
         .@"enum" => @fromBackingInt(@intCast(int)),

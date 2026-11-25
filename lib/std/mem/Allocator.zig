@@ -197,7 +197,7 @@ pub inline fn createAdvancedWithRetAddr(
 
 /// `ptr` should be the return value of `create`, or otherwise
 /// have the same address and alignment property.
-pub fn destroy(self: Allocator, ptr: anytype) void {
+pub fn destroy(self: Allocator, ptr: |_|) void {
     const info = @typeInfo(@TypeOf(ptr)).pointer;
     if (info.size != .one) @compileError("ptr must be a single item pointer");
     const T = info.child;
@@ -335,7 +335,7 @@ pub fn allocBytesAligned(
 /// unless `new_len` is also 0, in which case `true` is returned.
 ///
 /// `new_len` may be zero, in which case the allocation is freed.
-pub fn resize(self: Allocator, allocation: anytype, new_len: usize) bool {
+pub fn resize(self: Allocator, allocation: |_|, new_len: usize) bool {
     const slice_info = @typeInfo(@TypeOf(allocation)).pointer;
     const T = if (slice_info.size != .slice) comptime T: {
         assert(slice_info.size == .one);
@@ -374,7 +374,7 @@ pub fn resize(self: Allocator, allocation: anytype, new_len: usize) bool {
 /// `new_len` may be zero, in which case the allocation is freed.
 ///
 /// If the allocation's elements' type is zero bytes sized, `allocation.len` is set to `new_len`.
-pub fn remap(self: Allocator, allocation: anytype, new_len: usize) ?Slice(AbsorbSentinel(@TypeOf(allocation))) {
+pub fn remap(self: Allocator, allocation: |_|, new_len: usize) ?Slice(AbsorbSentinel(@TypeOf(allocation))) {
     const slice_info = @typeInfo(@TypeOf(allocation)).pointer;
     const T = if (slice_info.size != .slice) comptime T: {
         assert(slice_info.size == .one);
@@ -418,13 +418,13 @@ pub fn remap(self: Allocator, allocation: anytype, new_len: usize) ?Slice(Absorb
 ///   do the realloc more efficiently than the caller
 /// * `resize` which returns `false` when the `Allocator` implementation cannot
 ///   change the size without relocating the allocation.
-pub fn realloc(self: Allocator, old_mem: anytype, new_n: usize) Error!Slice(AbsorbSentinel(@TypeOf(old_mem))) {
+pub fn realloc(self: Allocator, old_mem: |_|, new_n: usize) Error!Slice(AbsorbSentinel(@TypeOf(old_mem))) {
     return self.reallocAdvanced(old_mem, new_n, @returnAddress());
 }
 
 pub fn reallocAdvanced(
     self: Allocator,
-    old_mem: anytype,
+    old_mem: |_|,
     new_n: usize,
     return_address: usize,
 ) Error!Slice(AbsorbSentinel(@TypeOf(old_mem))) {
@@ -464,7 +464,7 @@ pub fn reallocAdvanced(
 /// Free an array allocated with `alloc`.
 /// If memory has length 0, free is a no-op.
 /// To free a single item, see `destroy`.
-pub fn free(self: Allocator, memory: anytype) void {
+pub fn free(self: Allocator, memory: |_|) void {
     const slice_info = @typeInfo(@TypeOf(memory)).pointer;
     if (slice_info.size != .slice) {
         comptime assert(slice_info.size == .one and @typeInfo(slice_info.child) == .array);
@@ -502,7 +502,7 @@ pub fn dupeSentinel(
 /// is necessary.
 ///
 /// See `std.Io.Writer.print`.
-pub fn print(a: Allocator, comptime format: []const u8, args: anytype) Error![]u8 {
+pub fn print(a: Allocator, comptime format: []const u8, args: |_|) Error![]u8 {
     var aw = try std.Io.Writer.Allocating.initCapacity(a, format.len);
     defer aw.deinit();
     aw.writer.print(format, args) catch |err| switch (err) {
@@ -529,7 +529,7 @@ test print {
 pub fn printSentinel(
     a: Allocator,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
     comptime sentinel: u8,
 ) Allocator.Error![:sentinel]u8 {
     var aw = try std.Io.Writer.Allocating.initCapacity(a, format.len);

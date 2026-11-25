@@ -11,7 +11,7 @@ test "fully anonymous struct" {
     });
 }
 
-fn check(args: anytype) !void {
+fn check(args: |_|) !void {
     try expectEqual(1234, args.int);
     try expectEqual(12.34, args.float);
     try expect(args.b);

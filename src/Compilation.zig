@@ -6975,7 +6975,7 @@ fn failCObjRetryable(
     comp: *Compilation,
     c_object: *CObject,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) error{ OutOfMemory, AlreadyReported } {
     defer c_object.status = .failure_retryable;
     return comp.failCObj(c_object, format, args);
@@ -6985,7 +6985,7 @@ fn failCObj(
     comp: *Compilation,
     c_object: *CObject,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) error{ OutOfMemory, AlreadyReported } {
     @branchHint(.cold);
     const diag_bundle = blk: {
@@ -7027,7 +7027,7 @@ fn failCObjWithOwnedDiagBundle(
     return error.AlreadyReported;
 }
 
-fn failWin32Resource(comp: *Compilation, win32_resource: *Win32Resource, comptime format: []const u8, args: anytype) error{ OutOfMemory, AlreadyReported } {
+fn failWin32Resource(comp: *Compilation, win32_resource: *Win32Resource, comptime format: []const u8, args: |_|) error{ OutOfMemory, AlreadyReported } {
     @branchHint(.cold);
     var bundle: ErrorBundle.Wip = try .init(comp.gpa);
     errdefer bundle.deinit();
@@ -7393,7 +7393,7 @@ pub fn setMiscFailure(
     comp: *Compilation,
     tag: MiscTask,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) void {
     comp.misc_failures.ensureUnusedCapacity(comp.gpa, 1) catch return comp.setAllocFailure();
     const msg = comp.gpa.print(format, args) catch return comp.setAllocFailure();
@@ -7409,7 +7409,7 @@ pub fn lockAndSetMiscFailure(
     comp: *Compilation,
     tag: MiscTask,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) void {
     const io = comp.io;
     comp.mutex.lockUncancelable(io);

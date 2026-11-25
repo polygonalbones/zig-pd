@@ -1392,7 +1392,7 @@ pub const Group = struct {
     ///
     /// `function` is not guaranteed to have been called until `await` or
     /// `cancel` is called.
-    pub fn async(g: *Group, io: Io, function: anytype, args: std.meta.ArgsTuple(@TypeOf(function))) void {
+    pub fn async(g: *Group, io: Io, function: |_|, args: std.meta.ArgsTuple(@TypeOf(function))) void {
         const Args = @TypeOf(args);
         const TypeErased = struct {
             fn start(context: *const anyopaque) void {
@@ -1413,7 +1413,7 @@ pub const Group = struct {
     /// Once this function is called, there are resources associated with the
     /// group. To release those resources, `Group.await` or `Group.cancel` must
     /// eventually be called.
-    pub fn concurrent(g: *Group, io: Io, function: anytype, args: std.meta.ArgsTuple(@TypeOf(function))) ConcurrentError!void {
+    pub fn concurrent(g: *Group, io: Io, function: |_|, args: std.meta.ArgsTuple(@TypeOf(function))) ConcurrentError!void {
         const Args = @TypeOf(args);
         const TypeErased = struct {
             fn start(context: *const anyopaque) void {
@@ -1567,7 +1567,7 @@ pub fn Select(comptime U: type) type {
         pub fn async(
             s: *S,
             comptime field: Field,
-            function: anytype,
+            function: |_|,
             args: std.meta.ArgsTuple(@TypeOf(function)),
         ) void {
             const Context = struct {
@@ -1604,7 +1604,7 @@ pub fn Select(comptime U: type) type {
         pub fn concurrent(
             s: *S,
             comptime field: Field,
-            function: anytype,
+            function: |_|,
             args: std.meta.ArgsTuple(@TypeOf(function)),
         ) ConcurrentError!void {
             const Context = struct {
@@ -2565,7 +2565,7 @@ pub fn Queue(Elem: type) type {
 /// * `Group`
 pub fn async(
     io: Io,
-    function: anytype,
+    function: |_|,
     args: std.meta.ArgsTuple(@TypeOf(function)),
 ) Future(@typeInfo(@TypeOf(function)).@"fn".return_type.?) {
     const Result = @typeInfo(@TypeOf(function)).@"fn".return_type.?;
@@ -2604,7 +2604,7 @@ pub const ConcurrentError = error{
 /// allows, for example, stackful single-threaded blocking I/O.
 pub fn concurrent(
     io: Io,
-    function: anytype,
+    function: |_|,
     args: std.meta.ArgsTuple(@TypeOf(function)),
 ) ConcurrentError!Future(@typeInfo(@TypeOf(function)).@"fn".return_type.?) {
     const Result = @typeInfo(@TypeOf(function)).@"fn".return_type.?;

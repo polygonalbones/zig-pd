@@ -91,7 +91,7 @@ pub fn decodeMnemonic(inst: Instruction) ?Mnemonic {
 }
 
 /// Decodes mnemonics with a node in the decode tree.
-fn decodeMnemonicWithTree(comptime tree: anytype, inst: Instruction) ?Mnemonic {
+fn decodeMnemonicWithTree(comptime tree: |_|, inst: Instruction) ?Mnemonic {
     const Tree = @TypeOf(tree);
     if (@hasField(Tree, "instruction")) {
         return @field(Mnemonic, @tagName(tree.instruction));
@@ -121,7 +121,7 @@ test decodeMnemonic {
     try std.testing.expectEqual(Mnemonic.@"addi.d", decodeMnemonic(.{ .word = 0x02c02808 }).?);
 }
 
-pub fn printOperands(dis: *const Disassemble, comptime format: anytype, inst: Instruction, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+pub fn printOperands(dis: *const Disassemble, comptime format: |_|, inst: Instruction, writer: *std.Io.Writer) std.Io.Writer.Error!void {
     const word = inst.word;
     inline for (format.slots, 0..) |slot, slot_i| {
         if (slot_i != 0) try writer.writeAll(dis.operands_separator);
@@ -167,7 +167,7 @@ pub fn printOperands(dis: *const Disassemble, comptime format: anytype, inst: In
     }
 }
 
-fn printRegister(dis: *const Disassemble, writer: *std.Io.Writer, comptime class: anytype, orig_reg: u5) std.Io.Writer.Error!void {
+fn printRegister(dis: *const Disassemble, writer: *std.Io.Writer, comptime class: |_|, orig_reg: u5) std.Io.Writer.Error!void {
     var reg = orig_reg;
     const reg_prefix = prefix: {
         if (dis.enable_aliases) {

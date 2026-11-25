@@ -3,11 +3,11 @@ const assert = std.debug.assert;
 const testing = std.testing;
 const Order = std.math.Order;
 
-pub fn Treap(comptime Key: type, comptime compareFn: anytype) type {
+pub fn Treap(comptime Key: type, comptime compareFn: |_|) type {
     return struct {
         const Self = @This();
 
-        // Allow for compareFn to be fn (anytype, anytype) anytype
+        // Allow for compareFn to be fn (|_|, |_|) anytype
         // which allows the convenient use of std.math.order.
         fn compare(a: Key, b: Key) Order {
             return compareFn(a, b);

@@ -6,7 +6,7 @@
 #write test.zig {
 fn Observable(comptime T: type) type {
     return struct {
-        fn map(Src: T, Dst: anytype, function: fn (T) Dst) Dst {
+        fn map(Src: T, Dst: |_|, function: fn (T) Dst) Dst {
             _ = Src;
             _ = function;
             return Observable(Dst);

@@ -298,7 +298,7 @@ pub const Node = struct {
         return init(@fromBackingInt(@intCast(free_index)), parent, name, estimated_total_items);
     }
 
-    pub fn startFmt(node: Node, estimated_total_items: usize, comptime format: []const u8, args: anytype) Node {
+    pub fn startFmt(node: Node, estimated_total_items: usize, comptime format: []const u8, args: |_|) Node {
         var buffer: [max_name_len]u8 = undefined;
         const name = std.mem.print(&buffer, format, args) catch &buffer;
         return Node.start(node, name, estimated_total_items);

@@ -478,15 +478,15 @@ test "type info: generic function types" {
     try expect(G4.@"fn".return_type == null);
 }
 
-fn generic1(param: anytype) void {
+fn generic1(param: |_|) void {
     _ = param;
 }
 fn generic2(comptime T: type, param: T, param2: u8) void {
     _ = param;
     _ = param2;
 }
-fn generic3(param: anytype) @TypeOf(param) {}
-fn generic4(comptime param: anytype) @TypeOf(param) {}
+fn generic3(param: |_|) @TypeOf(param) {}
+fn generic4(comptime param: |_|) @TypeOf(param) {}
 
 test "typeInfo with comptime parameter in struct fn def" {
     const S = struct {

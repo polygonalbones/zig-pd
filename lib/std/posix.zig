@@ -707,7 +707,7 @@ pub fn getSelfPhdrs() []std.elf.ElfN.Phdr {
 }
 
 pub fn dl_iterate_phdr(
-    context: anytype,
+    context: |_|,
     comptime Error: type,
     comptime callback: fn (info: *dl_phdr_info, size: usize, context: @TypeOf(context)) Error!void,
 ) Error!void {
@@ -1206,7 +1206,7 @@ pub const PrctlError = error{
     PermissionDenied,
 } || UnexpectedError;
 
-pub fn prctl(option: PR, args: anytype) PrctlError!u31 {
+pub fn prctl(option: PR, args: |_|) PrctlError!u31 {
     if (@typeInfo(@TypeOf(args)) != .@"struct")
         @compileError("Expected tuple or struct argument, found " ++ @typeName(@TypeOf(args)));
     if (args.len > 4)

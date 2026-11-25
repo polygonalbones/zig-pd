@@ -1,4 +1,4 @@
-pub fn writeSetSub6(comptime op: enum { set, sub }, code: *[1]u8, addend: anytype) void {
+pub fn writeSetSub6(comptime op: enum { set, sub }, code: *[1]u8, addend: |_|) void {
     const mask: u8 = 0b11_000000;
     const actual: i8 = @truncate(addend);
     var value: u8 = mem.readInt(u8, code, .little);
@@ -37,7 +37,7 @@ pub fn writeAddend(
     comptime Int: type,
     comptime op: enum { add, sub },
     code: *[@typeInfo(Int).int.bits / 8]u8,
-    value: anytype,
+    value: |_|,
 ) void {
     var V: Int = mem.readInt(Int, code, .little);
     const addend: Int = @truncate(value);
@@ -87,7 +87,7 @@ pub fn writeInstB(code: *[4]u8, value: u32) void {
 }
 
 fn bitSlice(
-    value: anytype,
+    value: |_|,
     comptime high: comptime_int,
     comptime low: comptime_int,
 ) std.math.IntFittingRange(0, 1 << (high - low)) {

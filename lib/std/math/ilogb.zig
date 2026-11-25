@@ -17,7 +17,7 @@ const minInt = std.math.minInt;
 ///  - ilogb(+-inf) = maxInt(i32)
 ///  - ilogb(+-0)   = minInt(i32)
 ///  - ilogb(nan)   = minInt(i32)
-pub fn ilogb(x: anytype) i32 {
+pub fn ilogb(x: |_|) i32 {
     const T = @TypeOf(x);
     return ilogbX(T, x);
 }

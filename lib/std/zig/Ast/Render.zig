@@ -3602,7 +3602,7 @@ const AutoIndentingStream = struct {
 
     /// Assumes that if the printed data ends with a newline, it is directly
     /// contained in the format string.
-    pub fn print(ais: *AutoIndentingStream, comptime format: []const u8, args: anytype) Error!void {
+    pub fn print(ais: *AutoIndentingStream, comptime format: []const u8, args: |_|) Error!void {
         try ais.applyIndent();
         if (ais.disabled_offset == null) try ais.underlying_writer.print(format, args);
         if (format[format.len - 1] == '\n') ais.resetLine();

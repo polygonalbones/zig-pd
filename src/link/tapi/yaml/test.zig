@@ -406,7 +406,7 @@ test "duplicate map keys" {
     try testing.expectError(error.DuplicateMapKey, Yaml.load(testing.allocator, source));
 }
 
-fn testStringify(expected: []const u8, input: anytype) !void {
+fn testStringify(expected: []const u8, input: |_|) !void {
     var output: std.Io.Writer.Allocating = .init(testing.allocator);
     defer output.deinit();
 

@@ -38,7 +38,7 @@ fn run(arena: std.mem.Allocator, io: Io, args: std.process.Args) !void {
     }
 }
 
-fn testError(io: Io, comptime fmt: []const u8, args: anytype) void {
+fn testError(io: Io, comptime fmt: []const u8, args: |_|) void {
     var stderr_writer = std.Io.File.stderr().writer(io, &.{});
     const stderr = &stderr_writer.interface;
     stderr.print("CHILD TEST ERROR: ", .{}) catch {};

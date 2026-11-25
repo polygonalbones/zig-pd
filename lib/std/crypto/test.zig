@@ -3,7 +3,7 @@ const testing = std.testing;
 const fmt = std.fmt;
 
 // Hash using the specified hasher `H` asserting `expected == H(input)`.
-pub fn assertEqualHash(comptime Hasher: anytype, comptime expected_hex: *const [Hasher.digest_length * 2:0]u8, input: []const u8) !void {
+pub fn assertEqualHash(comptime Hasher: |_|, comptime expected_hex: *const [Hasher.digest_length * 2:0]u8, input: []const u8) !void {
     var h: [Hasher.digest_length]u8 = undefined;
     Hasher.hash(input, &h, .{});
 

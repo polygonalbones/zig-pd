@@ -970,7 +970,7 @@ fn addImacros(d: *Driver, path: []const u8) !void {
     try d.imacros.append(d.comp.gpa, source);
 }
 
-pub fn err(d: *Driver, fmt: []const u8, args: anytype) Compilation.Error!void {
+pub fn err(d: *Driver, fmt: []const u8, args: |_|) Compilation.Error!void {
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, d.comp.gpa);
     var allocating: std.Io.Writer.Allocating = .init(bfa.allocator());
@@ -980,7 +980,7 @@ pub fn err(d: *Driver, fmt: []const u8, args: anytype) Compilation.Error!void {
     try d.diagnostics.add(.{ .kind = .@"error", .text = allocating.written(), .location = null });
 }
 
-pub fn warn(d: *Driver, fmt: []const u8, args: anytype) Compilation.Error!void {
+pub fn warn(d: *Driver, fmt: []const u8, args: |_|) Compilation.Error!void {
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, d.comp.gpa);
     var allocating: std.Io.Writer.Allocating = .init(bfa.allocator());
@@ -1174,7 +1174,7 @@ fn parseTarget(
     };
 }
 
-pub fn fatal(d: *Driver, comptime fmt: []const u8, args: anytype) error{ FatalError, OutOfMemory } {
+pub fn fatal(d: *Driver, comptime fmt: []const u8, args: |_|) error{ FatalError, OutOfMemory } {
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, d.comp.gpa);
     var allocating: std.Io.Writer.Allocating = .init(bfa.allocator());

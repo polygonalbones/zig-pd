@@ -41,7 +41,7 @@ pub const backend_can_print = switch (builtin.zig_backend) {
 };
 
 /// Helper function for printing test failure information.
-pub fn failPrint(comptime fmt: []const u8, args: anytype) void {
+pub fn failPrint(comptime fmt: []const u8, args: |_|) void {
     if (@inComptime()) {
         @compileError(std.fmt.comptimePrint(fmt, args));
     } else if (backend_can_print) {
@@ -53,7 +53,7 @@ pub fn failPrint(comptime fmt: []const u8, args: anytype) void {
 /// equal, prints diagnostics to stderr to show exactly how they are not equal,
 /// then returns a test failure error.
 /// `actual` and `expected` are coerced to a common type using peer type resolution.
-pub inline fn expectEqual(expected: anytype, actual: anytype) !void {
+pub inline fn expectEqual(expected: |_|, actual: |_|) !void {
     const T = @TypeOf(expected, actual);
     return expectEqualInner(T, expected, actual);
 }
@@ -256,7 +256,7 @@ test "expectEqual null" {
 /// See `math.approxEqAbs` for more information on the tolerance parameter.
 /// The types must be floating-point.
 /// `actual` and `expected` are coerced to a common type using peer type resolution.
-pub inline fn expectApproxEqAbs(expected: anytype, actual: anytype, tolerance: anytype) !void {
+pub inline fn expectApproxEqAbs(expected: |_|, actual: |_|, tolerance: |_|) !void {
     const T = @TypeOf(expected, actual, tolerance);
     return expectApproxEqAbsInner(T, expected, actual, tolerance);
 }
@@ -292,7 +292,7 @@ test expectApproxEqAbs {
 /// See `math.approxEqRel` for more information on the tolerance parameter.
 /// The types must be floating-point.
 /// `actual` and `expected` are coerced to a common type using peer type resolution.
-pub inline fn expectApproxEqRel(expected: anytype, actual: anytype, tolerance: anytype) !void {
+pub inline fn expectApproxEqRel(expected: |_|, actual: |_|, tolerance: |_|) !void {
     const T = @TypeOf(expected, actual, tolerance);
     return expectApproxEqRelInner(T, expected, actual, tolerance);
 }
@@ -514,7 +514,7 @@ const BytesDiffer = struct {
         return .{ .writer = writer, .mode = self.terminal_mode };
     }
 
-    fn writeDiff(self: BytesDiffer, writer: *Io.Writer, comptime fmt: []const u8, args: anytype, diff: bool) !void {
+    fn writeDiff(self: BytesDiffer, writer: *Io.Writer, comptime fmt: []const u8, args: |_|, diff: bool) !void {
         if (diff) try self.terminal(writer).setColor(.red);
         try writer.print(fmt, args);
         if (diff) try self.terminal(writer).setColor(.reset);
@@ -629,7 +629,7 @@ pub fn tmpDir(opts: Io.Dir.OpenOptions) TmpDir {
 
 /// This function is intended to be used only in tests. When `actual_error_union` is not
 /// `expected_error`, it prints diagnostics to stderr, then returns a test failure error.
-pub fn expectError(expected_error: anyerror, actual_error_union: anytype) !void {
+pub fn expectError(expected_error: anyerror, actual_error_union: |_|) !void {
     if (actual_error_union) |actual_payload| {
         failPrint("expected error.{s}, found {any}\n", .{ @errorName(expected_error), actual_payload });
         return error.TestExpectedError;
@@ -657,7 +657,7 @@ test expectError {
 /// and its arguments does not equal the expected text, it prints diagnostics to stderr to show how
 /// they are not equal, then returns an error. It depends on `expectEqualStrings` for printing
 /// diagnostics.
-pub fn expectFmt(expected: []const u8, comptime template: []const u8, args: anytype) !void {
+pub fn expectFmt(expected: []const u8, comptime template: []const u8, args: |_|) !void {
     if (@inComptime()) {
         var buffer: [std.fmt.count(template, args)]u8 = undefined;
         return expectEqualStrings(expected, try std.mem.print(&buffer, template, args));
@@ -764,7 +764,7 @@ test expectStringEndsWith {
 ///
 /// Note: Self-referential structs are supported (e.g. things like std.SinglyLinkedList)
 /// but may cause infinite recursion or stack overflow when a container has a pointer to itself.
-pub inline fn expectEqualDeep(expected: anytype, actual: anytype) error{TestExpectedEqual}!void {
+pub inline fn expectEqualDeep(expected: |_|, actual: |_|) error{TestExpectedEqual}!void {
     const T = @TypeOf(expected, actual);
     return expectEqualDeepInner(T, expected, actual);
 }
@@ -1142,7 +1142,7 @@ pub fn failPrintLine(line: []const u8) void {
 /// ```
 pub fn checkAllAllocationFailures(
     backing_allocator: std.mem.Allocator,
-    comptime test_fn: anytype,
+    comptime test_fn: |_|,
     extra_args: CheckAllAllocationFailuresExtraArgs(@TypeOf(test_fn)),
 ) !void {
     // Try it once with unlimited memory, make sure it works
@@ -1274,7 +1274,7 @@ pub const FuzzInputOptions = struct {
 
 /// Inline to avoid coverage instrumentation.
 pub inline fn fuzz(
-    context: anytype,
+    context: |_|,
     comptime testOne: fn (context: @TypeOf(context), smith: *Smith) anyerror!void,
     options: FuzzInputOptions,
 ) anyerror!void {

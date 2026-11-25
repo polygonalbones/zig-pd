@@ -170,7 +170,7 @@ pub fn StackMachine(comptime options: Options) type {
             self.stack.deinit(allocator);
         }
 
-        fn generic(value: anytype) Operand {
+        fn generic(value: |_|) Operand {
             const int_info = @typeInfo(@TypeOf(value)).int;
             if (@sizeOf(@TypeOf(value)) > options.addr_size) {
                 return .{ .generic = switch (int_info.signedness) {
@@ -855,12 +855,12 @@ pub fn Builder(comptime options: Options) type {
             }
         }
 
-        pub fn writeConstx(writer: *Writer, debug_addr_offset: anytype) !void {
+        pub fn writeConstx(writer: *Writer, debug_addr_offset: |_|) !void {
             try writer.writeByte(OP.constx);
             try writer.writeUleb128(debug_addr_offset);
         }
 
-        pub fn writeConstType(writer: *Writer, die_offset: anytype, value_bytes: []const u8) !void {
+        pub fn writeConstType(writer: *Writer, die_offset: |_|, value_bytes: []const u8) !void {
             if (options.call_frame_context) return error.InvalidCFAOpcode;
             if (value_bytes.len > 0xff) return error.InvalidTypeLength;
             try writer.writeByte(OP.const_type);
@@ -874,31 +874,31 @@ pub fn Builder(comptime options: Options) type {
             try writer.writeInt(addr_type, value, options.endian);
         }
 
-        pub fn writeAddrx(writer: *Writer, debug_addr_offset: anytype) !void {
+        pub fn writeAddrx(writer: *Writer, debug_addr_offset: |_|) !void {
             if (options.call_frame_context) return error.InvalidCFAOpcode;
             try writer.writeByte(OP.addrx);
             try writer.writeUleb128(debug_addr_offset);
         }
 
         // 2.5.1.2: Register Values
-        pub fn writeFbreg(writer: *Writer, offset: anytype) !void {
+        pub fn writeFbreg(writer: *Writer, offset: |_|) !void {
             try writer.writeByte(OP.fbreg);
             try writer.writeSleb128(offset);
         }
 
-        pub fn writeBreg(writer: *Writer, register: u8, offset: anytype) !void {
+        pub fn writeBreg(writer: *Writer, register: u8, offset: |_|) !void {
             if (register > 31) return error.InvalidRegister;
             try writer.writeByte(OP.breg0 + register);
             try writer.writeSleb128(offset);
         }
 
-        pub fn writeBregx(writer: *Writer, register: anytype, offset: anytype) !void {
+        pub fn writeBregx(writer: *Writer, register: |_|, offset: |_|) !void {
             try writer.writeByte(OP.bregx);
             try writer.writeUleb128(register);
             try writer.writeSleb128(offset);
         }
 
-        pub fn writeRegvalType(writer: *Writer, register: anytype, offset: anytype) !void {
+        pub fn writeRegvalType(writer: *Writer, register: |_|, offset: |_|) !void {
             if (options.call_frame_context) return error.InvalidCFAOpcode;
             try writer.writeByte(OP.regval_type);
             try writer.writeUleb128(register);
@@ -921,14 +921,14 @@ pub fn Builder(comptime options: Options) type {
             try writer.writeByte(size);
         }
 
-        pub fn writeDerefType(writer: *Writer, size: u8, die_offset: anytype) !void {
+        pub fn writeDerefType(writer: *Writer, size: u8, die_offset: |_|) !void {
             if (options.call_frame_context) return error.InvalidCFAOpcode;
             try writer.writeByte(OP.deref_type);
             try writer.writeByte(size);
             try writer.writeUleb128(die_offset);
         }
 
-        pub fn writeXDerefType(writer: *Writer, size: u8, die_offset: anytype) !void {
+        pub fn writeXDerefType(writer: *Writer, size: u8, die_offset: |_|) !void {
             try writer.writeByte(OP.xderef_type);
             try writer.writeByte(size);
             try writer.writeUleb128(die_offset);
@@ -936,7 +936,7 @@ pub fn Builder(comptime options: Options) type {
 
         // 2.5.1.4: Arithmetic and Logical Operations
 
-        pub fn writePlusUconst(writer: *Writer, uint_value: anytype) !void {
+        pub fn writePlusUconst(writer: *Writer, uint_value: |_|) !void {
             try writer.writeByte(OP.plus_uconst);
             try writer.writeUleb128(uint_value);
         }
@@ -970,13 +970,13 @@ pub fn Builder(comptime options: Options) type {
             try writer.writeInt(if (is_64) u64 else u32, value, options.endian);
         }
 
-        pub fn writeConvert(writer: *Writer, die_offset: anytype) !void {
+        pub fn writeConvert(writer: *Writer, die_offset: |_|) !void {
             if (options.call_frame_context) return error.InvalidCFAOpcode;
             try writer.writeByte(OP.convert);
             try writer.writeUleb128(die_offset);
         }
 
-        pub fn writeReinterpret(writer: *Writer, die_offset: anytype) !void {
+        pub fn writeReinterpret(writer: *Writer, die_offset: |_|) !void {
             if (options.call_frame_context) return error.InvalidCFAOpcode;
             try writer.writeByte(OP.reinterpret);
             try writer.writeUleb128(die_offset);
@@ -995,7 +995,7 @@ pub fn Builder(comptime options: Options) type {
             try writer.writeByte(OP.reg0 + register);
         }
 
-        pub fn writeRegx(writer: *Writer, register: anytype) !void {
+        pub fn writeRegx(writer: *Writer, register: |_|) !void {
             try writer.writeByte(OP.regx);
             try writer.writeUleb128(register);
         }

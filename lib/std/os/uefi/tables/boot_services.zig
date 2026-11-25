@@ -584,7 +584,7 @@ pub const BootServices = extern struct {
     pub fn installProtocolInterface(
         self: *BootServices,
         handle: ?Handle,
-        interface: anytype,
+        interface: |_|,
     ) InstallProtocolInterfacesError!Handle {
         return self.installProtocolInterfaces(handle, .{
             interface,
@@ -632,7 +632,7 @@ pub const BootServices = extern struct {
     pub fn uninstallProtocolInterface(
         self: *BootServices,
         handle: Handle,
-        interface: anytype,
+        interface: |_|,
     ) UninstallProtocolInterfacesError!void {
         return self.uninstallProtocolInterfaces(handle, .{
             interface,
@@ -1156,7 +1156,7 @@ pub const BootServices = extern struct {
     pub fn installProtocolInterfaces(
         self: *BootServices,
         handle: ?Handle,
-        interfaces: anytype,
+        interfaces: |_|,
     ) InstallProtocolInterfacesError!Handle {
         var hdl: ?Handle = handle;
         const args_tuple = protocolInterfaces(&hdl, interfaces);
@@ -1177,7 +1177,7 @@ pub const BootServices = extern struct {
     pub fn uninstallProtocolInterfaces(
         self: *BootServices,
         handle: Handle,
-        interfaces: anytype,
+        interfaces: |_|,
     ) UninstallProtocolInterfacesError!void {
         const args_tuple = protocolInterfaces(handle, interfaces);
 
@@ -1228,8 +1228,8 @@ pub const BootServices = extern struct {
 };
 
 fn protocolInterfaces(
-    handle_arg: anytype,
-    interfaces: anytype,
+    handle_arg: |_|,
+    interfaces: |_|,
 ) ProtocolInterfaces(@TypeOf(handle_arg), @TypeOf(interfaces)) {
     var result: ProtocolInterfaces(
         @TypeOf(handle_arg),

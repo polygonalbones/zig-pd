@@ -4,7 +4,7 @@
 #}
 
 #write test.zig {
-inline fn select(cond: bool, a: anytype, b: anytype) @TypeOf(a, b) {
+inline fn select(cond: bool, a: |_|, b: |_|) @TypeOf(a, b) {
     if (cond) {
         return a;
     } else {

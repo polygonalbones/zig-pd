@@ -196,7 +196,7 @@ const Tokenizer = struct {
     }
 };
 
-fn parseError(tokenizer: *Tokenizer, token: Token, comptime fmt: []const u8, args: anytype) anyerror {
+fn parseError(tokenizer: *Tokenizer, token: Token, comptime fmt: []const u8, args: |_|) anyerror {
     const loc = tokenizer.getTokenLocation(token);
     const args_prefix = .{ tokenizer.source_file_name, loc.line + 1, loc.column + 1 };
     print("{s}:{d}:{d}: error: " ++ fmt ++ "\n", args_prefix ++ args);
@@ -261,7 +261,7 @@ const Code = struct {
     };
 };
 
-fn walk(arena: Allocator, io: Io, tokenizer: *Tokenizer, out_dir: Dir, w: anytype) !void {
+fn walk(arena: Allocator, io: Io, tokenizer: *Tokenizer, out_dir: Dir, w: |_|) !void {
     while (true) {
         const token = tokenizer.next();
         switch (token.id) {

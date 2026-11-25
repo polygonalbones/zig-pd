@@ -22,7 +22,7 @@ pub fn targetAddress(thunk: Thunk, ref: Elf.Ref, elf_file: *Elf) i64 {
     return thunk.address(elf_file) + @as(i64, @intCast(thunk.symbols.getIndex(ref).? * trampolineSize(cpu_arch)));
 }
 
-pub fn write(thunk: Thunk, elf_file: *Elf, writer: anytype) !void {
+pub fn write(thunk: Thunk, elf_file: *Elf, writer: |_|) !void {
     switch (elf_file.getTarget().cpu.arch) {
         .aarch64, .aarch64be => try aarch64.write(thunk, elf_file, writer),
         .x86_64, .riscv64, .riscv64be => unreachable,
@@ -90,7 +90,7 @@ const Format = struct {
 pub const Index = u32;
 
 const aarch64 = struct {
-    fn write(thunk: Thunk, elf_file: *Elf, writer: anytype) !void {
+    fn write(thunk: Thunk, elf_file: *Elf, writer: |_|) !void {
         dev.checkAny(&.{ .llvm_backend, .aarch64_backend });
         for (thunk.symbols.keys(), 0..) |ref, i| {
             const sym = elf_file.symbol(ref).?;

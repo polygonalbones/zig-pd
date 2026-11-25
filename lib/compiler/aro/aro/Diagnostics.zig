@@ -392,7 +392,7 @@ pub fn severity(d: *Diagnostics, option: Option) Message.Kind {
 
 /// This mutates the `Diagnostics`, so may only be called when `message` is being added.
 /// If `.off` is returned, `message` will not be included, so the caller should give up.
-pub fn effectiveKind(d: *Diagnostics, message: anytype) Message.Kind {
+pub fn effectiveKind(d: *Diagnostics, message: |_|) Message.Kind {
     if (d.hide_notes and message.kind == .note) {
         return .off;
     }
@@ -513,7 +513,7 @@ pub fn addWithLocation(
     if (copy.kind == .@"fatal error") return error.FatalError;
 }
 
-pub fn formatArgs(w: *std.Io.Writer, fmt: []const u8, args: anytype) std.Io.Writer.Error!void {
+pub fn formatArgs(w: *std.Io.Writer, fmt: []const u8, args: |_|) std.Io.Writer.Error!void {
     var i: usize = 0;
     inline for (comptime std.meta.fieldNames(@TypeOf(args))) |arg_name| {
         const arg = @field(args, arg_name);
@@ -548,7 +548,7 @@ pub fn formatString(w: *std.Io.Writer, fmt: []const u8, str: []const u8) std.Io.
     return i;
 }
 
-pub fn formatInt(w: *std.Io.Writer, fmt: []const u8, int: anytype) std.Io.Writer.Error!usize {
+pub fn formatInt(w: *std.Io.Writer, fmt: []const u8, int: |_|) std.Io.Writer.Error!usize {
     const i = templateIndex(w, fmt, "{d}");
     try w.printInt(int, 10, .lower, .{});
     return i;

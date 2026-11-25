@@ -191,7 +191,7 @@ pub const ArSymtab = struct {
         return ss;
     }
 
-    pub fn write(ar: ArSymtab, kind: enum { p32, p64 }, elf_file: *Elf, writer: anytype) !void {
+    pub fn write(ar: ArSymtab, kind: enum { p32, p64 }, elf_file: *Elf, writer: |_|) !void {
         assert(kind == .p64); // TODO p32
         const hdr = setArHdr(.{ .name = .symtab, .size = @intCast(ar.size(.p64)) });
         try writer.writeAll(mem.asBytes(&hdr));
@@ -277,7 +277,7 @@ pub const ArStrtab = struct {
         return ar.buffer.items.len;
     }
 
-    pub fn write(ar: ArStrtab, writer: anytype) !void {
+    pub fn write(ar: ArStrtab, writer: |_|) !void {
         const hdr = setArHdr(.{ .name = .strtab, .size = @intCast(ar.size()) });
         try writer.writeAll(mem.asBytes(&hdr));
         try writer.writeAll(ar.buffer.items);

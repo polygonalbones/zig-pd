@@ -73,13 +73,13 @@ src_hasher: std.zig.SrcHasher,
 
 const InnerError = error{ OutOfMemory, AnalysisFail };
 
-fn addExtra(astgen: *AstGen, extra: anytype) Allocator.Error!u32 {
+fn addExtra(astgen: *AstGen, extra: |_|) Allocator.Error!u32 {
     const field_count = @typeInfo(@TypeOf(extra)).@"struct".field_names.len;
     try astgen.extra.ensureUnusedCapacity(astgen.gpa, field_count);
     return addExtraAssumeCapacity(astgen, extra);
 }
 
-fn addExtraAssumeCapacity(astgen: *AstGen, extra: anytype) u32 {
+fn addExtraAssumeCapacity(astgen: *AstGen, extra: |_|) u32 {
     const field_count = @typeInfo(@TypeOf(extra)).@"struct".field_names.len;
     const extra_index: u32 = @intCast(astgen.extra.items.len);
     astgen.extra.items.len += field_count;
@@ -87,7 +87,7 @@ fn addExtraAssumeCapacity(astgen: *AstGen, extra: anytype) u32 {
     return extra_index;
 }
 
-fn setExtra(astgen: *AstGen, index: usize, extra: anytype) void {
+fn setExtra(astgen: *AstGen, index: usize, extra: |_|) void {
     const info = @typeInfo(@TypeOf(extra)).@"struct";
     var i = index;
     inline for (info.field_names, info.field_types) |field_name, field_type| {
@@ -10869,7 +10869,7 @@ fn failNode(
     astgen: *AstGen,
     node: Ast.Node.Index,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) InnerError {
     return astgen.failNodeNotes(node, format, args, &[0]u32{});
 }
@@ -10878,7 +10878,7 @@ fn appendErrorNode(
     astgen: *AstGen,
     node: Ast.Node.Index,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) Allocator.Error!void {
     try astgen.appendErrorNodeNotes(node, format, args, &[0]u32{});
 }
@@ -10887,7 +10887,7 @@ fn appendErrorNodeNotes(
     astgen: *AstGen,
     node: Ast.Node.Index,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
     notes: []const u32,
 ) Allocator.Error!void {
     @branchHint(.cold);
@@ -10915,7 +10915,7 @@ fn failNodeNotes(
     astgen: *AstGen,
     node: Ast.Node.Index,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
     notes: []const u32,
 ) InnerError {
     try appendErrorNodeNotes(astgen, node, format, args, notes);
@@ -10926,7 +10926,7 @@ fn failTok(
     astgen: *AstGen,
     token: Ast.TokenIndex,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) InnerError {
     return astgen.failTokNotes(token, format, args, &[0]u32{});
 }
@@ -10935,7 +10935,7 @@ fn appendErrorTok(
     astgen: *AstGen,
     token: Ast.TokenIndex,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) !void {
     try astgen.appendErrorTokNotesOff(token, 0, format, args, &[0]u32{});
 }
@@ -10944,7 +10944,7 @@ fn failTokNotes(
     astgen: *AstGen,
     token: Ast.TokenIndex,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
     notes: []const u32,
 ) InnerError {
     try appendErrorTokNotesOff(astgen, token, 0, format, args, notes);
@@ -10955,7 +10955,7 @@ fn appendErrorTokNotes(
     astgen: *AstGen,
     token: Ast.TokenIndex,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
     notes: []const u32,
 ) !void {
     return appendErrorTokNotesOff(astgen, token, 0, format, args, notes);
@@ -10968,7 +10968,7 @@ fn failOff(
     token: Ast.TokenIndex,
     byte_offset: u32,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) InnerError {
     try appendErrorTokNotesOff(astgen, token, byte_offset, format, args, &.{});
     return error.AnalysisFail;
@@ -10979,7 +10979,7 @@ fn appendErrorTokNotesOff(
     token: Ast.TokenIndex,
     byte_offset: u32,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
     notes: []const u32,
 ) !void {
     @branchHint(.cold);
@@ -11007,7 +11007,7 @@ fn errNoteTok(
     astgen: *AstGen,
     token: Ast.TokenIndex,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) Allocator.Error!u32 {
     return errNoteTokOff(astgen, token, 0, format, args);
 }
@@ -11017,7 +11017,7 @@ fn errNoteTokOff(
     token: Ast.TokenIndex,
     byte_offset: u32,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) Allocator.Error!u32 {
     @branchHint(.cold);
     const string_bytes = &astgen.string_bytes;
@@ -11036,7 +11036,7 @@ fn errNoteNode(
     astgen: *AstGen,
     node: Ast.Node.Index,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) Allocator.Error!u32 {
     @branchHint(.cold);
     const string_bytes = &astgen.string_bytes;
@@ -11878,7 +11878,7 @@ const GenZir = struct {
         tag: Zir.Inst.Tag,
         /// Absolute node index. This function does the conversion to offset from Decl.
         src_node: Ast.Node.Index,
-        extra: anytype,
+        extra: |_|,
     ) !Zir.Inst.Ref {
         const gpa = gz.astgen.gpa;
         try gz.instructions.ensureUnusedCapacity(gpa, 1);
@@ -11958,7 +11958,7 @@ const GenZir = struct {
         return addExtendedNodeSmall(gz, .std_lang_value, src_node, @backingInt(val));
     }
 
-    fn addExtendedPayload(gz: *GenZir, opcode: Zir.Inst.Extended, extra: anytype) !Zir.Inst.Ref {
+    fn addExtendedPayload(gz: *GenZir, opcode: Zir.Inst.Extended, extra: |_|) !Zir.Inst.Ref {
         return addExtendedPayloadSmall(gz, opcode, undefined, extra);
     }
 
@@ -11966,7 +11966,7 @@ const GenZir = struct {
         gz: *GenZir,
         opcode: Zir.Inst.Extended,
         small: u16,
-        extra: anytype,
+        extra: |_|,
     ) !Zir.Inst.Ref {
         const gpa = gz.astgen.gpa;
 

@@ -2373,13 +2373,13 @@ pub const Value = struct {
     };
 };
 
-fn fail(isel: *Select, comptime format: []const u8, args: anytype) codegen.Error {
+fn fail(isel: *Select, comptime format: []const u8, args: |_|) codegen.Error {
     @branchHint(.cold);
     wip_mir_log.debug("codegen error: " ++ format, args);
     return isel.pt.zcu.codegenFail(isel.nav_index, format, args);
 }
 
-fn failUnimplemented(isel: *Select, comptime format: []const u8, args: anytype) codegen.Error!void {
+fn failUnimplemented(isel: *Select, comptime format: []const u8, args: |_|) codegen.Error!void {
     @branchHint(.cold);
     if (debug_trap_unimplemented_code) {
         const gpa = isel.pt.zcu.gpa;

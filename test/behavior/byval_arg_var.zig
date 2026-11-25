@@ -17,11 +17,11 @@ fn start() void {
     foo("string literal");
 }
 
-fn foo(x: anytype) void {
+fn foo(x: |_|) void {
     bar(x);
 }
 
-fn bar(x: anytype) void {
+fn bar(x: |_|) void {
     result = x;
 }
 

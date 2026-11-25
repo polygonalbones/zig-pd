@@ -719,7 +719,7 @@ test "variable inside inline loop that has different types on different iteratio
     try testVarInsideInlineLoop(.{ true, @as(u32, 42) });
 }
 
-fn testVarInsideInlineLoop(args: anytype) !void {
+fn testVarInsideInlineLoop(args: |_|) !void {
     comptime var i = 0;
     inline while (i < args.len) : (i += 1) {
         const x = args[i];
@@ -914,7 +914,7 @@ test "closure capture type of runtime-known parameter" {
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
     const S = struct {
-        fn b(c: anytype) !void {
+        fn b(c: |_|) !void {
             const D = struct { c: @TypeOf(c) };
             const d: D = .{ .c = c };
             try expect(d.c == 1234);
@@ -1069,7 +1069,7 @@ test "storing an array of type in a field" {
             }
         };
 
-        fn foo(arg: anytype) void {
+        fn foo(arg: |_|) void {
             _ = arg;
         }
     };
@@ -1412,7 +1412,7 @@ test "comptime function turns function value to function pointer" {
     if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
 
     const S = struct {
-        fn fnPtr(function: anytype) *const @TypeOf(function) {
+        fn fnPtr(function: |_|) *const @TypeOf(function) {
             return &function;
         }
         fn Nil() u8 {

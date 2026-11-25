@@ -16,7 +16,7 @@ pub fn deinit(self: *Encoder) void {
 }
 
 /// Encode any value.
-pub fn any(self: *Encoder, val: anytype) !void {
+pub fn any(self: *Encoder, val: |_|) !void {
     const T = @TypeOf(val);
     try self.anyTag(Tag.fromZig(T), val);
 }
@@ -41,7 +41,7 @@ fn checkAnyEncoding(T: type, value: T, expected: []const u8) !void {
     try std.testing.expectEqualSlices(u8, expected, encoded);
 }
 
-fn anyTag(self: *Encoder, tag_: Tag, val: anytype) !void {
+fn anyTag(self: *Encoder, tag_: Tag, val: |_|) !void {
     const T = @TypeOf(val);
     if (std.meta.hasFn(T, "encodeDer")) return try val.encodeDer(self);
     const outer_field_tag = self.field_tag;

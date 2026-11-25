@@ -18,7 +18,7 @@ pub fn Frexp(comptime T: type) type {
 ///  - frexp(+-0)   = +-0, 0
 ///  - frexp(+-inf) = +-inf, 0
 ///  - frexp(nan)   = nan, undefined
-pub fn frexp(x: anytype) Frexp(@TypeOf(x)) {
+pub fn frexp(x: |_|) Frexp(@TypeOf(x)) {
     const T: type = @TypeOf(x);
 
     const bits: comptime_int = @typeInfo(T).float.bits;

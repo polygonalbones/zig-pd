@@ -577,7 +577,7 @@ test "load vector elements via comptime index" {
             try expect(v[1] == 2);
             try expect(loadv(&v[2]) == 3);
         }
-        fn loadv(ptr: anytype) i32 {
+        fn loadv(ptr: |_|) i32 {
             return ptr.*;
         }
     };
@@ -604,7 +604,7 @@ test "store vector elements via comptime index" {
             storev(&v[0], 100);
             try expect(v[0] == 100);
         }
-        fn storev(ptr: anytype, x: i32) void {
+        fn storev(ptr: |_|, x: i32) void {
             ptr.* = x;
         }
     };
@@ -865,7 +865,7 @@ test "vector shift operators" {
     if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
 
     const S = struct {
-        fn doTheTestShift(x: anytype, y: anytype) !void {
+        fn doTheTestShift(x: |_|, y: |_|) !void {
             const N = @typeInfo(@TypeOf(x)).array.len;
             const TX = @typeInfo(@TypeOf(x)).array.child;
             const TY = @typeInfo(@TypeOf(y)).array.child;
@@ -882,7 +882,7 @@ test "vector shift operators" {
                 try expect(x[i] << y[i] == v);
             }
         }
-        fn doTheTestShiftExact(x: anytype, y: anytype, dir: enum { Left, Right }) !void {
+        fn doTheTestShiftExact(x: |_|, y: |_|, dir: enum { Left, Right }) !void {
             const N = @typeInfo(@TypeOf(x)).array.len;
             const TX = @typeInfo(@TypeOf(x)).array.child;
             const TY = @typeInfo(@TypeOf(y)).array.child;
@@ -935,7 +935,7 @@ test "vector reduce operation" {
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
 
     const S = struct {
-        fn testReduce(comptime op: std.builtin.ReduceOp, x: anytype, expected: anytype) !void {
+        fn testReduce(comptime op: std.builtin.ReduceOp, x: |_|, expected: |_|) !void {
             const N = @typeInfo(@TypeOf(x)).array.len;
             const TX = @typeInfo(@TypeOf(x)).array.child;
 

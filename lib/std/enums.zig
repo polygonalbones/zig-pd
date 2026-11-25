@@ -7,7 +7,7 @@ const testing = std.testing;
 /// Increment this value when adding APIs that add single backwards branches.
 const eval_branch_quota_cushion = 10;
 
-pub fn fromInt(comptime E: type, integer: anytype) ?E {
+pub fn fromInt(comptime E: type, integer: |_|) ?E {
     const enum_info = @typeInfo(E).@"enum";
     if (enum_info.mode == .nonexhaustive) {
         if (std.math.cast(enum_info.tag_type, integer)) |tag| {

@@ -4,7 +4,7 @@
 #}
 
 #write test.zig {
-fn foo(a: anytype) !void {
+fn foo(a: |_|) !void {
     if (a == 0) return error.A;
     return error.B;
 }
@@ -18,5 +18,5 @@ export fn entry() void {
 #}
 #update
 #check errors {
-test.zig:1:1: error: cannot resolve inferred error set of generic function type 'fn (anytype) @typeInfo(@typeInfo(@TypeOf(test.foo)).@"fn".return_type.?).error_union.error_set!void'
+test.zig:1:1: error: cannot resolve inferred error set of generic function type 'fn (|_|) @typeInfo(@typeInfo(@TypeOf(test.foo)).@"fn".return_type.?).error_union.error_set!void'
 #}

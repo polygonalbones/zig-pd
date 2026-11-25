@@ -1192,7 +1192,7 @@ pub fn Modulus(comptime max_bits: comptime_int) type {
         }
 
         /// Reduces an arbitrary `Uint`, converting it to a field element.
-        pub fn reduce(self: Self, x: anytype) Fe {
+        pub fn reduce(self: Self, x: |_|) Fe {
             assert(x.limbs_len >= self.limbsCount()); // Input must have at least as many active limbs as the modulus
             if (self.v.isOdd()) {
                 const n = self.limbsCount();
@@ -1484,7 +1484,7 @@ const ct = if (std.options.side_channels_mitigations == .none) ct_unprotected el
 
 const ct_protected = struct {
     // Compares two big integers in constant time, returning true if x < y.
-    fn limbsCmpLt(x: anytype, y: @TypeOf(x)) bool {
+    fn limbsCmpLt(x: |_|, y: @TypeOf(x)) bool {
         var c: u1 = 0;
         for (x.limbsConst(), y.limbsConst()) |x_limb, y_limb| {
             c = @truncate((x_limb -% y_limb -% c) >> t_bits);
@@ -1493,7 +1493,7 @@ const ct_protected = struct {
     }
 
     // Compares two big integers in constant time, returning true if x >= y.
-    fn limbsCmpGeq(x: anytype, y: @TypeOf(x)) bool {
+    fn limbsCmpGeq(x: |_|, y: @TypeOf(x)) bool {
         return !limbsCmpLt(x, y);
     }
 
@@ -1518,7 +1518,7 @@ const ct_protected = struct {
 
 const ct_unprotected = struct {
     // Compares two big integers, returning true if x < y.
-    fn limbsCmpLt(x: anytype, y: @TypeOf(x)) bool {
+    fn limbsCmpLt(x: |_|, y: @TypeOf(x)) bool {
         const x_limbs = x.limbsConst();
         const y_limbs = y.limbsConst();
         assert(x_limbs.len == y_limbs.len);
@@ -1534,7 +1534,7 @@ const ct_unprotected = struct {
     }
 
     // Compares two big integers, returning true if x >= y.
-    fn limbsCmpGeq(x: anytype, y: @TypeOf(x)) bool {
+    fn limbsCmpGeq(x: |_|, y: @TypeOf(x)) bool {
         return !limbsCmpLt(x, y);
     }
 
@@ -1646,7 +1646,7 @@ test "finite field arithmetic" {
     try testing.expectError(error.UnexpectedRepresentation, x_mont.toPrimitive(u256));
 }
 
-fn testCt(ct_: anytype) !void {
+fn testCt(ct_: |_|) !void {
     const M = Modulus(256);
     const m = try M.fromPrimitive(u256, 3429938563481314093726330772853735541133072814650493833233);
     const x = try M.Fe.fromPrimitive(u256, m, 80169837251094269539116136208111827396136208141182357733);
@@ -1662,7 +1662,7 @@ test ct {
     try testCt(ct_unprotected);
 }
 
-fn expectWellFormedLimbs(x: anytype) !void {
+fn expectWellFormedLimbs(x: |_|) !void {
     for (x.limbsConst()) |limb| {
         try testing.expect(limb <= math.maxInt(TLimb));
     }

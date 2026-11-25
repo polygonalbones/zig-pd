@@ -5,7 +5,7 @@ const assert = std.debug.assert;
 const expect = std.testing.expect;
 
 /// Returns x * 2^n.
-pub fn ldexp(x: anytype, n: i32) @TypeOf(x) {
+pub fn ldexp(x: |_|, n: i32) @TypeOf(x) {
     const T = @TypeOf(x);
     const TBits = @Int(.unsigned, @typeInfo(T).float.bits);
 

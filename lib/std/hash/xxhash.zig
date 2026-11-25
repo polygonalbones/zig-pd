@@ -32,7 +32,7 @@ pub const XxHash64 = struct {
             };
         }
 
-        fn updateEmpty(self: *Accumulator, input: anytype, comptime unroll_count: usize) usize {
+        fn updateEmpty(self: *Accumulator, input: |_|, comptime unroll_count: usize) usize {
             var i: usize = 0;
 
             if (unroll_count > 0) {
@@ -78,7 +78,7 @@ pub const XxHash64 = struct {
     fn finalize(
         unfinished: u64,
         byte_count: usize,
-        partial: anytype,
+        partial: |_|,
     ) u64 {
         std.debug.assert(partial.len < 32);
         var acc = unfinished +% @as(u64, byte_count) +% @as(u64, partial.len);
@@ -182,7 +182,7 @@ pub const XxHash64 = struct {
         };
     }
 
-    pub fn update(self: *XxHash64, input: anytype) void {
+    pub fn update(self: *XxHash64, input: |_|) void {
         if (input.len < 32 - self.buf_len) {
             @memcpy(self.buf[self.buf_len..][0..input.len], input);
             self.buf_len += input.len;
@@ -227,7 +227,7 @@ pub const XxHash64 = struct {
         unknown,
     };
 
-    pub fn hash(seed: u64, input: anytype) u64 {
+    pub fn hash(seed: u64, input: |_|) u64 {
         if (input.len < 32) {
             return finalize(seed +% prime_5, 0, input);
         } else {
@@ -266,7 +266,7 @@ pub const XxHash32 = struct {
             };
         }
 
-        fn updateEmpty(self: *Accumulator, input: anytype, comptime unroll_count: usize) usize {
+        fn updateEmpty(self: *Accumulator, input: |_|, comptime unroll_count: usize) usize {
             var i: usize = 0;
 
             if (unroll_count > 0) {
@@ -348,7 +348,7 @@ pub const XxHash32 = struct {
         return finalize(unfinished, self.byte_count, self.buf[0..self.buf_len]);
     }
 
-    fn finalize(unfinished: u32, byte_count: usize, partial: anytype) u32 {
+    fn finalize(unfinished: u32, byte_count: usize, partial: |_|) u32 {
         std.debug.assert(partial.len < 16);
         var acc = unfinished +% @as(u32, @intCast(byte_count)) +% @as(u32, @intCast(partial.len));
 
@@ -407,7 +407,7 @@ pub const XxHash32 = struct {
         return acc;
     }
 
-    pub fn hash(seed: u32, input: anytype) u32 {
+    pub fn hash(seed: u32, input: |_|) u32 {
         if (input.len < 16) {
             return finalize(seed +% prime_5, 0, input);
         } else {
@@ -473,7 +473,7 @@ pub const XxHash3 = struct {
         return wide[0] ^ wide[1];
     }
 
-    inline fn disableAutoVectorization(x: anytype) void {
+    inline fn disableAutoVectorization(x: |_|) void {
         if (!@inComptime()) asm volatile (""
             :
             : [x] "r" (x),
@@ -585,7 +585,7 @@ pub const XxHash3 = struct {
 
     // Public API - Oneshot
 
-    pub fn hash(seed: u64, input: anytype) u64 {
+    pub fn hash(seed: u64, input: |_|) u64 {
         const secret = &default_secret;
         if (input.len > 240) return hashLong(seed, input);
         if (input.len > 128) return hash240(seed, input, secret);
@@ -599,7 +599,7 @@ pub const XxHash3 = struct {
         return avalanche(.h64, seed ^ key);
     }
 
-    fn hash3(seed: u64, input: anytype, noalias secret: *const [192]u8) u64 {
+    fn hash3(seed: u64, input: |_|, noalias secret: *const [192]u8) u64 {
         @branchHint(.unlikely);
         std.debug.assert(input.len > 0 and input.len < 4);
 
@@ -615,7 +615,7 @@ pub const XxHash3 = struct {
         return avalanche(.h64, key ^ blk);
     }
 
-    fn hash8(seed: u64, input: anytype, noalias secret: *const [192]u8) u64 {
+    fn hash8(seed: u64, input: |_|, noalias secret: *const [192]u8) u64 {
         @branchHint(.cold);
         std.debug.assert(input.len >= 4 and input.len <= 8);
 
@@ -631,7 +631,7 @@ pub const XxHash3 = struct {
         return avalanche(.{ .rrmxmx = input.len }, key ^ combined);
     }
 
-    fn hash16(seed: u64, input: anytype, noalias secret: *const [192]u8) u64 {
+    fn hash16(seed: u64, input: |_|, noalias secret: *const [192]u8) u64 {
         @branchHint(.unlikely);
         std.debug.assert(input.len > 8 and input.len <= 16);
 
@@ -647,7 +647,7 @@ pub const XxHash3 = struct {
         return avalanche(.h3, combined);
     }
 
-    fn hash128(seed: u64, input: anytype, noalias secret: *const [192]u8) u64 {
+    fn hash128(seed: u64, input: |_|, noalias secret: *const [192]u8) u64 {
         @branchHint(.unlikely);
         std.debug.assert(input.len > 16 and input.len <= 128);
 
@@ -663,7 +663,7 @@ pub const XxHash3 = struct {
         return avalanche(.h3, acc);
     }
 
-    fn hash240(seed: u64, input: anytype, noalias secret: *const [192]u8) u64 {
+    fn hash240(seed: u64, input: |_|, noalias secret: *const [192]u8) u64 {
         @branchHint(.unlikely);
         std.debug.assert(input.len > 128 and input.len <= 240);
 
@@ -705,7 +705,7 @@ pub const XxHash3 = struct {
         return .{ .accumulator = Accumulator.init(seed) };
     }
 
-    pub fn update(self: *XxHash3, input: anytype) void {
+    pub fn update(self: *XxHash3, input: |_|) void {
         self.total_len += input.len;
         std.debug.assert(self.buffered <= self.buffer.len);
 
@@ -778,7 +778,7 @@ pub const XxHash3 = struct {
 
 const verify = @import("verify.zig");
 
-fn testExpect(comptime H: type, seed: anytype, input: []const u8, expected: u64) !void {
+fn testExpect(comptime H: type, seed: |_|, input: []const u8, expected: u64) !void {
     try expectEqual(expected, H.hash(seed, input));
 
     var hasher = H.init(seed);

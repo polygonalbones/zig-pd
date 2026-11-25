@@ -288,7 +288,7 @@ pub fn emitFormatted(
     comptime opcode: Opcode,
     ids: []const Id,
     comptime fmt: []const u8,
-    args: anytype,
+    args: |_|,
 ) !void {
     const len = std.fmt.count(fmt, args);
     const string_words = len / @sizeOf(Word) + 1;

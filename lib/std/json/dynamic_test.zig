@@ -376,7 +376,7 @@ test "negative zero" {
     try testing.expect(std.math.isNegativeZero(parsed.value.float));
 }
 
-fn smallBufferJsonReader(allocator: Allocator, io_reader: anytype) Scanner.Reader {
+fn smallBufferJsonReader(allocator: Allocator, io_reader: |_|) Scanner.Reader {
     return .init(allocator, io_reader);
 }
 

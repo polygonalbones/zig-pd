@@ -30,7 +30,7 @@ const expect = std.testing.expect;
 /// |  neg  | -inf  |  -pi    |
 /// | +inf  |  fin  |  +pi/2  |
 /// | -inf  |  fin  |  -pi/2  |
-pub fn atan2(y: anytype, x: anytype) @TypeOf(x, y) {
+pub fn atan2(y: |_|, x: |_|) @TypeOf(x, y) {
     const T = @TypeOf(x, y);
     return switch (T) {
         f32 => atan2_32(y, x),

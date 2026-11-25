@@ -24,11 +24,11 @@ const example_document_str =
     \\}
 ;
 
-fn expectNext(scanner_or_reader: anytype, expected_token: Token) !void {
+fn expectNext(scanner_or_reader: |_|, expected_token: Token) !void {
     return expectEqualTokens(expected_token, try scanner_or_reader.next());
 }
 
-fn expectPeekNext(scanner_or_reader: anytype, expected_token_type: TokenType, expected_token: Token) !void {
+fn expectPeekNext(scanner_or_reader: |_|, expected_token_type: TokenType, expected_token: Token) !void {
     try std.testing.expectEqual(expected_token_type, try scanner_or_reader.peekNextTokenType());
     try expectEqualTokens(expected_token, try scanner_or_reader.next());
 }
@@ -79,7 +79,7 @@ const all_types_test_case =
     \\]
 ;
 
-fn testAllTypes(source: anytype, large_buffer: bool) !void {
+fn testAllTypes(source: |_|, large_buffer: bool) !void {
     try expectPeekNext(source, .array_begin, .array_begin);
     try expectPeekNext(source, .string, Token{ .string = "" });
     try expectPeekNext(source, .string, Token{ .partial_string = "a" });
@@ -374,7 +374,7 @@ fn testTinyBufferSize(document_str: []const u8) !void {
         return err;
     };
 }
-fn expectEqualStreamOfTokens(control_json_reader: anytype, test_json_reader: anytype) !void {
+fn expectEqualStreamOfTokens(control_json_reader: |_|, test_json_reader: |_|) !void {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     while (true) {
@@ -441,7 +441,7 @@ test "skipValue" {
     try std.testing.expectError(error.SyntaxError, testSkipValue("[102, 111, 111}"));
 }
 
-fn testDiagnosticsFromSource(expected_error: ?anyerror, line: u64, col: u64, byte_offset: u64, source: anytype) !void {
+fn testDiagnosticsFromSource(expected_error: ?anyerror, line: u64, col: u64, byte_offset: u64, source: |_|) !void {
     var diagnostics = Diagnostics{};
     source.enableDiagnostics(&diagnostics);
 

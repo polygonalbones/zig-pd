@@ -86,11 +86,11 @@ pub fn addKeyword(wip: *Wip, p: *const Parser, keyword: TokenIndex, args: []cons
     });
 }
 
-fn err(wip: *Wip, diagnostic: Diagnostic, args: anytype) !void {
+fn err(wip: *Wip, diagnostic: Diagnostic, args: |_|) !void {
     try wip.errTok(wip.current.attr.tok, diagnostic, args);
 }
 
-fn errTok(wip: *Wip, tok: TokenIndex, diagnostic: Diagnostic, args: anytype) !void {
+fn errTok(wip: *Wip, tok: TokenIndex, diagnostic: Diagnostic, args: |_|) !void {
     try wip.current.parser.err(tok, .{
         .fmt = diagnostic.fmt,
         .kind = diagnostic.kind,

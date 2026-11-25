@@ -57,7 +57,7 @@ pub fn fabsl(x: c_longdouble) callconv(.c) c_longdouble {
     }
 }
 
-inline fn generic_fabs(x: anytype) @TypeOf(x) {
+inline fn generic_fabs(x: |_|) @TypeOf(x) {
     const T = @TypeOf(x);
     const TBits = @Int(.unsigned, @typeInfo(T).float.bits);
     const float_bits: TBits = @bitCast(x);

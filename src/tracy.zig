@@ -21,7 +21,7 @@ const ___tracy_c_zone_context = extern struct {
         ___tracy_emit_zone_text(self, text.ptr, text.len);
     }
 
-    pub inline fn addTextFmt(self: @This(), comptime fmt: []const u8, args: anytype) void {
+    pub inline fn addTextFmt(self: @This(), comptime fmt: []const u8, args: |_|) void {
         var buf: [512]u8 = undefined;
         const slice = std.mem.print(&buf, fmt, args) catch &buf;
         self.addText(slice);
@@ -50,7 +50,7 @@ pub const Ctx = if (enable) ___tracy_c_zone_context else struct {
         _ = text;
     }
 
-    pub inline fn addTextFmt(self: @This(), comptime fmt: []const u8, args: anytype) void {
+    pub inline fn addTextFmt(self: @This(), comptime fmt: []const u8, args: |_|) void {
         _ = self;
         _ = fmt;
         _ = args;

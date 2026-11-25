@@ -1,6 +1,6 @@
 const std = @import("std");
 
-fn hashMaybeSeed(comptime hash_fn: anytype, seed: anytype, buf: []const u8) @typeInfo(@TypeOf(hash_fn)).@"fn".return_type.? {
+fn hashMaybeSeed(comptime hash_fn: |_|, seed: |_|, buf: []const u8) @typeInfo(@TypeOf(hash_fn)).@"fn".return_type.? {
     const HashFn = @typeInfo(@TypeOf(hash_fn)).@"fn";
     if (HashFn.param_types.len > 1) {
         if (@typeInfo(HashFn.param_types[0].?) == .int) {
@@ -13,7 +13,7 @@ fn hashMaybeSeed(comptime hash_fn: anytype, seed: anytype, buf: []const u8) @typ
     }
 }
 
-fn initMaybeSeed(comptime Hash: anytype, seed: anytype) Hash {
+fn initMaybeSeed(comptime Hash: |_|, seed: |_|) Hash {
     const HashFn = @typeInfo(@TypeOf(Hash.init)).@"fn";
     if (HashFn.param_types.len == 1) {
         return Hash.init(@intCast(seed));
@@ -26,7 +26,7 @@ fn initMaybeSeed(comptime Hash: anytype, seed: anytype) Hash {
 //
 // Hash keys of the form {0}, {0,1}, {0,1,2}... up to N=255, using 256-N as seed.
 // First four-bytes of the hash, interpreted as little-endian is the verification code.
-pub fn smhasher(comptime hash_fn: anytype) u32 {
+pub fn smhasher(comptime hash_fn: |_|) u32 {
     const HashFnTy = @typeInfo(@TypeOf(hash_fn)).@"fn";
     const HashResult = HashFnTy.return_type.?;
     const hash_size = @sizeOf(HashResult);
@@ -43,7 +43,7 @@ pub fn smhasher(comptime hash_fn: anytype) u32 {
     return @truncate(hashMaybeSeed(hash_fn, 0, buf_all[0..]));
 }
 
-pub fn iterativeApi(comptime Hash: anytype) !void {
+pub fn iterativeApi(comptime Hash: |_|) !void {
     // Sum(1..32) = 528
     var buf: [528]u8 = @splat(0);
     var len: usize = 0;

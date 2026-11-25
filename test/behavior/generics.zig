@@ -63,7 +63,7 @@ test "fn with comptime args" {
     try expect(sameButWithFloats(0.43, 0.49) == 0.49);
 }
 
-test "anytype params" {
+test "type capture params" {
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
@@ -75,16 +75,16 @@ test "anytype params" {
     }
 }
 
-fn max_anytype(a: anytype, b: anytype) @TypeOf(a, b) {
+fn max_type_capture(a: |_|, b: |_|) @TypeOf(a, b) {
     return if (a > b) a else b;
 }
 
 fn max_i32(a: i32, b: i32) i32 {
-    return max_anytype(a, b);
+    return max_type_capture(a, b);
 }
 
 fn max_f64(a: f64, b: f64) f64 {
-    return max_anytype(a, b);
+    return max_type_capture(a, b);
 }
 
 test "type constructed by comptime function call" {
@@ -195,15 +195,15 @@ test "array of generic fns" {
     try expect(!foos[1](true));
 }
 
-const foos = [_]fn (anytype) bool{
+const foos = [_]fn (|_|) bool{
     foo1,
     foo2,
 };
 
-fn foo1(arg: anytype) bool {
+fn foo1(arg: |_|) bool {
     return arg;
 }
-fn foo2(arg: anytype) bool {
+fn foo2(arg: |_|) bool {
     return !arg;
 }
 
@@ -235,7 +235,7 @@ fn GenNode(comptime T: type) type {
 
 test "function parameter is generic" {
     const S = struct {
-        pub fn init(pointer: anytype, comptime fillFn: fn (ptr: *@TypeOf(pointer)) void) void {
+        pub fn init(pointer: |_|, comptime fillFn: fn (ptr: *@TypeOf(pointer)) void) void {
             _ = fillFn;
         }
         pub fn fill(self: *u32) void {
@@ -363,7 +363,7 @@ test "extern function used as generic parameter" {
     const S = struct {
         extern fn usedAsGenericParameterFoo() void;
         extern fn usedAsGenericParameterBar() void;
-        inline fn usedAsGenericParameterBaz(comptime token: anytype) type {
+        inline fn usedAsGenericParameterBaz(comptime token: |_|) type {
             return struct {
                 comptime {
                     _ = token;
@@ -417,7 +417,7 @@ test "null sentinel pointer passed as generic argument" {
     if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
 
     const S = struct {
-        fn doTheTest(a: anytype) !void {
+        fn doTheTest(a: |_|) !void {
             try std.testing.expect(@intFromPtr(a) == 8);
         }
     };
@@ -552,7 +552,7 @@ test "call generic function with from function called by the generic function" {
             return (tid == .@"struct" or tid == .@"enum" or tid == .@"union") and
                 @hasDecl(T, "Redis") and @hasDecl(T.Redis, "Command");
         }
-        fn serializeCommand(command: anytype) void {
+        fn serializeCommand(command: |_|) void {
             const CmdT = @TypeOf(command);
 
             if (comptime isCommand(CmdT)) {
@@ -641,11 +641,11 @@ test "noalias paramters with generic return type" {
         pub fn c(noalias _: *u8, im_noalias: usize, x: isize) struct { x } {
             _ = im_noalias;
         }
-        pub fn d(noalias _: *u8, im_noalias: usize, _: anytype) struct { im_noalias } {}
+        pub fn d(noalias _: *u8, im_noalias: usize, _: |_|) struct { im_noalias } {}
         pub fn e(noalias _: *u8, _: usize, im_noalias: [5]u9) switch (@TypeOf(im_noalias)) {
             else => void,
         } {}
-        pub fn f(noalias _: *u8, _: anytype, im_noalias: u8) switch (@TypeOf(im_noalias)) {
+        pub fn f(noalias _: *u8, _: |_|, im_noalias: u8) switch (@TypeOf(im_noalias)) {
             else => enum { x, y, z },
         } {}
     };

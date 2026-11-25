@@ -504,13 +504,13 @@ const Parse = struct {
         p: *Parse,
         tok: Ast.TokenIndex,
         comptime fmt: []const u8,
-        args: anytype,
+        args: |_|,
     ) InnerError {
         try appendError(p, tok, fmt, args);
         return error.ParseFailure;
     }
 
-    fn appendError(p: *Parse, tok: Ast.TokenIndex, comptime fmt: []const u8, args: anytype) !void {
+    fn appendError(p: *Parse, tok: Ast.TokenIndex, comptime fmt: []const u8, args: |_|) !void {
         return appendErrorOff(p, tok, 0, fmt, args);
     }
 
@@ -519,7 +519,7 @@ const Parse = struct {
         tok: Ast.TokenIndex,
         byte_offset: u32,
         comptime fmt: []const u8,
-        args: anytype,
+        args: |_|,
     ) Allocator.Error!void {
         try p.errors.append(p.gpa, .{
             .msg = try p.arena.print(fmt, args),

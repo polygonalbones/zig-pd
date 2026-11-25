@@ -13,7 +13,7 @@ fn myLogFn(
     comptime level: std.log.Level,
     comptime scope: @EnumLiteral(),
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) void {
     // We could do anything we want here!
     // ...but actually, let's just call the default implementation.

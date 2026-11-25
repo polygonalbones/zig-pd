@@ -379,7 +379,7 @@ pub fn deinit(cg: *CodeGen) void {
     cg.* = undefined;
 }
 
-pub fn fail(cg: *CodeGen, comptime fmt: []const u8, args: anytype) Error {
+pub fn fail(cg: *CodeGen, comptime fmt: []const u8, args: |_|) Error {
     const zcu = cg.zcu;
     const func = zcu.funcInfo(cg.func_index);
     return zcu.codegenFail(func.owner_nav, fmt, args);
@@ -622,7 +622,7 @@ fn addCallIntrinsic(cg: *CodeGen, intrinsic: Mir.Intrinsic) error{OutOfMemory}!v
 
 /// Appends entries to `mir_extra` based on the type of `extra`.
 /// Returns the index into `mir_extra`
-fn addExtra(cg: *CodeGen, extra: anytype) error{OutOfMemory}!u32 {
+fn addExtra(cg: *CodeGen, extra: |_|) error{OutOfMemory}!u32 {
     const field_count = @typeInfo(@TypeOf(extra)).@"struct".field_names.len;
     try cg.mir_extra.ensureUnusedCapacity(cg.gpa, field_count * 2);
     return cg.addExtraAssumeCapacity(extra);
@@ -630,7 +630,7 @@ fn addExtra(cg: *CodeGen, extra: anytype) error{OutOfMemory}!u32 {
 
 /// Appends entries to `mir_extra` based on the type of `extra`.
 /// Returns the index into `mir_extra`
-fn addExtraAssumeCapacity(cg: *CodeGen, extra: anytype) error{OutOfMemory}!u32 {
+fn addExtraAssumeCapacity(cg: *CodeGen, extra: |_|) error{OutOfMemory}!u32 {
     const info = @typeInfo(@TypeOf(extra)).@"struct";
     const result: u32 = @intCast(cg.mir_extra.items.len);
     inline for (info.field_names, info.field_types) |field_name, field_type| {

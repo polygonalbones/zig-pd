@@ -23,7 +23,7 @@ const native_endian = builtin.cpu.arch.endian();
 /// Special Cases:
 ///  - asin(+-0) = +-0
 ///  - asin(x)   = nan if x < -1 or x > 1
-pub fn asin(x: anytype) @TypeOf(x) {
+pub fn asin(x: |_|) @TypeOf(x) {
     const T = @TypeOf(x);
     switch (@typeInfo(T)) {
         .float => |info| switch (info.bits) {

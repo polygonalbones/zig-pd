@@ -71,7 +71,7 @@ allowzero_access: bool,
 const TodoError = Zcu.CodegenFailError;
 
 /// Avoid introducing new calls to this function---see documentation comment on `TodoError`.
-fn todo(fg: *FuncGen, comptime format: []const u8, args: anytype) TodoError {
+fn todo(fg: *FuncGen, comptime format: []const u8, args: |_|) TodoError {
     @branchHint(.cold);
     return fg.object.zcu.codegenFail(
         fg.nav_index,

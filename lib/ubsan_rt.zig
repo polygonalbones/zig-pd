@@ -629,7 +629,7 @@ fn floatCastOverflow(
 }
 
 fn exportHandler(
-    handler: anytype,
+    handler: |_|,
     comptime sym_name: []const u8,
 ) void {
     @export(handler, .{
@@ -640,8 +640,8 @@ fn exportHandler(
 }
 
 fn exportHandlerWithAbort(
-    handler: anytype,
-    abort_handler: anytype,
+    handler: |_|,
+    abort_handler: |_|,
     comptime sym_name: []const u8,
 ) void {
     @export(handler, .{

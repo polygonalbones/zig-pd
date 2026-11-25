@@ -336,7 +336,7 @@ fn fail(
     self: *LowerZon,
     node: Zoir.Node.Index,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) Zcu.SemaError {
     @branchHint(.cold);
     const err_msg = try Zcu.ErrorMsg.create(self.sema.pt.zcu.gpa, self.nodeSrc(node), format, args);

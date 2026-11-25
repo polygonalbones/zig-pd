@@ -513,11 +513,11 @@ pub const Section = struct {
         for (sec.units.items) |*unit| try unit.resolveRelocs(sec, dwarf);
     }
 
-    fn padUnitToIdeal(sec: *Section, actual_size: anytype) @TypeOf(actual_size) {
+    fn padUnitToIdeal(sec: *Section, actual_size: |_|) @TypeOf(actual_size) {
         return @intCast(sec.alignment.forward(Dwarf.padToIdeal(actual_size)));
     }
 
-    fn padEntryToIdeal(sec: *Section, actual_size: anytype) @TypeOf(actual_size) {
+    fn padEntryToIdeal(sec: *Section, actual_size: |_|) @TypeOf(actual_size) {
         return @intCast(sec.alignment.forward(if (sec.pad_entries_to_ideal) Dwarf.padToIdeal(actual_size) else actual_size));
     }
 };
@@ -1204,7 +1204,7 @@ pub const Loc = union(enum) {
         }
     }
 
-    fn write(loc: Loc, adapter: anytype) (UpdateError || Writer.Error)!void {
+    fn write(loc: Loc, adapter: |_|) (UpdateError || Writer.Error)!void {
         const writer = adapter.writer();
         switch (loc) {
             .empty => {},
@@ -1962,7 +1962,7 @@ pub const WipNav = struct {
         try wip_nav.infoSectionOffset(.debug_str, StringSection.unit, try wip_nav.dwarf.debug_str.addString(wip_nav.dwarf, str), 0);
     }
 
-    fn strpFmt(wip_nav: *WipNav, comptime fmt: []const u8, args: anytype) (UpdateError || Writer.Error)!void {
+    fn strpFmt(wip_nav: *WipNav, comptime fmt: []const u8, args: |_|) (UpdateError || Writer.Error)!void {
         const str = try wip_nav.dwarf.gpa.print(fmt, args);
         defer wip_nav.dwarf.gpa.free(str);
         return wip_nav.strp(str);
@@ -2300,7 +2300,7 @@ pub const WipNav = struct {
 /// actual_capacity + (actual_capacity / ideal_factor)
 const ideal_factor = 3;
 
-fn padToIdeal(actual_size: anytype) @TypeOf(actual_size) {
+fn padToIdeal(actual_size: |_|) @TypeOf(actual_size) {
     return actual_size +| (actual_size / ideal_factor);
 }
 
@@ -6411,14 +6411,14 @@ fn sectionOffsetBytes(dwarf: *Dwarf) u32 {
     };
 }
 
-fn uleb128Bytes(value: anytype) u32 {
+fn uleb128Bytes(value: |_|) u32 {
     var buf: [64]u8 = undefined;
     var dw: Writer.Discarding = .init(&buf);
     dw.writer.writeUleb128(value) catch unreachable;
     return @intCast(dw.fullCount());
 }
 
-fn sleb128Bytes(value: anytype) u32 {
+fn sleb128Bytes(value: |_|) u32 {
     var buf: [64]u8 = undefined;
     var dw: Writer.Discarding = .init(&buf);
     dw.writer.writeSleb128(value) catch unreachable;

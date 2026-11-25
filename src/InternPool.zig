@@ -9913,13 +9913,13 @@ fn addInt(
     limbs_list.appendSliceAssumeCapacity(.{limbs});
 }
 
-fn addExtra(extra: Local.Extra.Mutable, item: anytype) Allocator.Error!u32 {
+fn addExtra(extra: Local.Extra.Mutable, item: |_|) Allocator.Error!u32 {
     const field_count = @typeInfo(@TypeOf(item)).@"struct".field_names.len;
     try extra.ensureUnusedCapacity(field_count);
     return addExtraAssumeCapacity(extra, item);
 }
 
-fn addExtraAssumeCapacity(extra: Local.Extra.Mutable, item: anytype) u32 {
+fn addExtraAssumeCapacity(extra: Local.Extra.Mutable, item: |_|) u32 {
     const result: u32 = extra.mutate.len;
     const info = @typeInfo(@TypeOf(item)).@"struct";
     inline for (info.field_types, info.field_names) |field_type, field_name| {
@@ -9961,7 +9961,7 @@ fn addExtraAssumeCapacity(extra: Local.Extra.Mutable, item: anytype) u32 {
     return result;
 }
 
-fn addLimbsExtraAssumeCapacity(ip: *InternPool, extra: anytype) u32 {
+fn addLimbsExtraAssumeCapacity(ip: *InternPool, extra: |_|) u32 {
     switch (@sizeOf(Limb)) {
         @sizeOf(u32) => return addExtraAssumeCapacity(ip, extra),
         @sizeOf(u64) => {},
@@ -11489,7 +11489,7 @@ pub fn getOrPutStringFmt(
     io: Io,
     tid: Zcu.PerThread.Id,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
     comptime embedded_nulls: EmbeddedNulls,
 ) Allocator.Error!embedded_nulls.StringType() {
     // ensure that references to strings in args do not get invalidated

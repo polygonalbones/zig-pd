@@ -645,7 +645,7 @@ test "invNTTReductions bounds" {
     }
 }
 
-fn invertMod(a: anytype, p: @TypeOf(a)) @TypeOf(a) {
+fn invertMod(a: |_|, p: @TypeOf(a)) @TypeOf(a) {
     const r = extendedEuclidean(@TypeOf(a), a, p);
     assert(r.gcd == 1);
     return r.x;
@@ -1422,7 +1422,7 @@ fn Mat(comptime k: u8) type {
 }
 
 // Test helper: generates a random polynomial with each coefficient |x| ≤ q
-fn randPolyAbsLeqQ(rnd: anytype) Poly {
+fn randPolyAbsLeqQ(rnd: |_|) Poly {
     var ret: Poly = undefined;
     for (0..N) |i| {
         ret.cs[i] = rnd.random().intRangeAtMost(i16, -Q, Q);
@@ -1431,7 +1431,7 @@ fn randPolyAbsLeqQ(rnd: anytype) Poly {
 }
 
 // Test helper: generates a random normalized polynomial
-fn randPolyNormalized(rnd: anytype) Poly {
+fn randPolyNormalized(rnd: |_|) Poly {
     var ret: Poly = undefined;
     for (0..N) |i| {
         ret.cs[i] = rnd.random().intRangeLessThan(i16, 0, Q);

@@ -10,7 +10,7 @@ const expect = std.testing.expect;
 ///  - log2(0)     = -inf
 ///  - log2(x)     = nan if x < 0
 ///  - log2(nan)   = nan
-pub fn log2(x: anytype) @TypeOf(x) {
+pub fn log2(x: |_|) @TypeOf(x) {
     const T = @TypeOf(x);
     return switch (@typeInfo(T)) {
         .comptime_float, .float => @log2(x),

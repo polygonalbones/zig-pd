@@ -1320,13 +1320,13 @@ fn addInst(self: *CodeGen, inst: Mir.Inst) error{OutOfMemory}!Mir.Inst.Index {
     return result_index;
 }
 
-fn addExtra(self: *CodeGen, extra: anytype) Allocator.Error!u32 {
+fn addExtra(self: *CodeGen, extra: |_|) Allocator.Error!u32 {
     const field_count = @typeInfo(@TypeOf(extra)).@"struct".field_names.len;
     try self.mir_extra.ensureUnusedCapacity(self.gpa, field_count);
     return self.addExtraAssumeCapacity(extra);
 }
 
-fn addExtraAssumeCapacity(self: *CodeGen, extra: anytype) u32 {
+fn addExtraAssumeCapacity(self: *CodeGen, extra: |_|) u32 {
     const info = @typeInfo(@TypeOf(extra)).@"struct";
     const result: u32 = @intCast(self.mir_extra.items.len);
     inline for (info.field_names, info.field_types) |field_name, field_type| {
@@ -183098,7 +183098,7 @@ fn resolveCallingConventionValues(
     return result;
 }
 
-fn fail(cg: *CodeGen, comptime format: []const u8, args: anytype) codegen.Error {
+fn fail(cg: *CodeGen, comptime format: []const u8, args: |_|) codegen.Error {
     @branchHint(.cold);
     const zcu = cg.pt.zcu;
     return switch (cg.owner) {
@@ -190754,7 +190754,7 @@ fn tempsFromOperandsInner(
 inline fn tempsFromOperands(
     cg: *CodeGen,
     inst: Air.Inst.Index,
-    op_refs: anytype,
+    op_refs: |_|,
 ) InnerError![op_refs.len]Temp {
     var op_temps: [op_refs.len]Temp = undefined;
     try cg.tempsFromOperandsInner(inst, &op_temps, &op_refs);

@@ -19,7 +19,7 @@ pub fn ArrayHashMap(comptime T: type) type {
             self.map.deinit(allocator);
         }
 
-        pub fn jsonParse(allocator: Allocator, source: anytype, options: ParseOptions) !@This() {
+        pub fn jsonParse(allocator: Allocator, source: |_|, options: ParseOptions) !@This() {
             var map: std.array_hash_map.String(T) = .empty;
             errdefer map.deinit(allocator);
 
@@ -73,7 +73,7 @@ pub fn ArrayHashMap(comptime T: type) type {
             return .{ .map = map };
         }
 
-        pub fn jsonStringify(self: @This(), jws: anytype) !void {
+        pub fn jsonStringify(self: @This(), jws: |_|) !void {
             try jws.beginObject();
             var it = self.map.iterator();
             while (it.next()) |kv| {

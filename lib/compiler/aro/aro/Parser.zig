@@ -434,7 +434,7 @@ fn expectClosing(p: *Parser, opening: TokenIndex, id: Token.Id) Error!void {
     };
 }
 
-pub fn err(p: *Parser, tok_i: TokenIndex, diagnostic: Diagnostic, args: anytype) Compilation.Error!void {
+pub fn err(p: *Parser, tok_i: TokenIndex, diagnostic: Diagnostic, args: |_|) Compilation.Error!void {
     if (p.extension_suppressed) {
         if (diagnostic.extension and diagnostic.kind == .off) return;
     }
@@ -466,7 +466,7 @@ pub fn err(p: *Parser, tok_i: TokenIndex, diagnostic: Diagnostic, args: anytype)
     }, p.pp.expansionSlice(tok_i), true);
 }
 
-fn formatArgs(p: *Parser, w: *std.Io.Writer, fmt: []const u8, args: anytype) !void {
+fn formatArgs(p: *Parser, w: *std.Io.Writer, fmt: []const u8, args: |_|) !void {
     var i: usize = 0;
     inline for (comptime std.meta.fieldNames(@TypeOf(args))) |arg_name| {
         const arg = @field(args, arg_name);
@@ -535,7 +535,7 @@ fn formatResult(p: *Parser, w: *std.Io.Writer, fmt: []const u8, res: Result) !us
     return i;
 }
 
-fn formatAttributeName(w: *std.Io.Writer, fmt: []const u8, attr: anytype) !usize {
+fn formatAttributeName(w: *std.Io.Writer, fmt: []const u8, attr: |_|) !usize {
     const i = Diagnostics.templateIndex(w, fmt, "{at}");
 
     try w.writeByte('\'');
@@ -703,7 +703,7 @@ pub fn errValueChanged(p: *Parser, tok_i: TokenIndex, diagnostic: Diagnostic, re
     try p.err(tok_i, diagnostic, .{ res.qt, int_qt, zero_str, old_res, new_res });
 }
 
-fn checkDeprecatedUnavailable(p: *Parser, opt_node: anytype, usage_tok: TokenIndex) !void {
+fn checkDeprecatedUnavailable(p: *Parser, opt_node: |_|, usage_tok: TokenIndex) !void {
     const node: Node.Index = opt_node.unpack() orelse return;
     const am = &p.tree.attr_map;
     if (am.getAttribute(node, .@"error")) |attr| {
@@ -730,7 +730,7 @@ fn checkDeprecatedUnavailable(p: *Parser, opt_node: anytype, usage_tok: TokenInd
     }
 }
 
-fn codegenDiagnostic(p: *Parser, usage_tok: TokenIndex, diagnostic: Diagnostic, args: anytype) !void {
+fn codegenDiagnostic(p: *Parser, usage_tok: TokenIndex, diagnostic: Diagnostic, args: |_|) !void {
     assert(!diagnostic.extension);
     assert(diagnostic.suppress_unless_version == null);
     assert(diagnostic.suppress_version == null);

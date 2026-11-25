@@ -514,7 +514,7 @@ inline fn processAndAbsorbNLeaves(
     view: *const MultiSliceView,
     j: usize,
     leaf_buffer: []u8,
-    final_state: anytype,
+    final_state: |_|,
 ) void {
     const cv_size = Variant.cv_size;
     if (view.tryGetSlice(j, j + N * chunk_size)) |leaf_data| {

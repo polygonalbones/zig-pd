@@ -78,7 +78,7 @@ pub const EmitCodepointLiterals = enum {
     always,
 
     /// If the value should be emitted as a Unicode codepoint, return it as a u21.
-    fn emitAsCodepoint(self: @This(), val: anytype) ?u21 {
+    fn emitAsCodepoint(self: @This(), val: |_|) ?u21 {
         // Rule out incompatible integer types
         switch (@typeInfo(@TypeOf(val))) {
             .int => |int_info| if (int_info.signedness == .signed or int_info.bits > 21) {
@@ -109,20 +109,20 @@ pub const EmitCodepointLiterals = enum {
 };
 
 /// Serialize a value, similar to `serialize`.
-pub fn value(self: *Serializer, val: anytype, options: ValueOptions) Error!void {
+pub fn value(self: *Serializer, val: |_|, options: ValueOptions) Error!void {
     comptime assert(!typeIsRecursive(@TypeOf(val)));
     return self.valueArbitraryDepth(val, options);
 }
 
 /// Serialize a value, similar to `serializeMaxDepth`.
 /// Can return `error.ExceededMaxDepth`.
-pub fn valueMaxDepth(self: *Serializer, val: anytype, options: ValueOptions, depth: usize) DepthError!void {
+pub fn valueMaxDepth(self: *Serializer, val: |_|, options: ValueOptions, depth: usize) DepthError!void {
     try checkValueDepth(val, depth);
     return self.valueArbitraryDepth(val, options);
 }
 
 /// Serialize a value, similar to `serializeArbitraryDepth`.
-pub fn valueArbitraryDepth(self: *Serializer, val: anytype, options: ValueOptions) Error!void {
+pub fn valueArbitraryDepth(self: *Serializer, val: |_|, options: ValueOptions) Error!void {
     comptime assertCanSerializeType(@TypeOf(val));
     switch (@typeInfo(@TypeOf(val))) {
         .int, .comptime_int => if (options.emit_codepoint_literals.emitAsCodepoint(val)) |c| {
@@ -251,12 +251,12 @@ fn valueArbitraryDepthArray(s: *Serializer, comptime A: type, array: *const A, o
 }
 
 /// Serialize an integer.
-pub fn int(self: *Serializer, val: anytype) Error!void {
+pub fn int(self: *Serializer, val: |_|) Error!void {
     try self.writer.printInt(val, 10, .lower, .{});
 }
 
 /// Serialize a float.
-pub fn float(self: *Serializer, val: anytype) Error!void {
+pub fn float(self: *Serializer, val: |_|) Error!void {
     switch (@typeInfo(@TypeOf(val))) {
         .float => if (std.math.isNan(val)) {
             return self.writer.writeAll("nan");
@@ -310,7 +310,7 @@ pub fn codePoint(
 /// Like `value`, but always serializes `val` as a tuple.
 ///
 /// Will fail at comptime if `val` is not a tuple, array, pointer to an array, or slice.
-pub fn tuple(self: *Serializer, val: anytype, options: ValueOptions) Error!void {
+pub fn tuple(self: *Serializer, val: |_|, options: ValueOptions) Error!void {
     comptime assert(!typeIsRecursive(@TypeOf(val)));
     try self.tupleArbitraryDepth(val, options);
 }
@@ -320,7 +320,7 @@ pub fn tuple(self: *Serializer, val: anytype, options: ValueOptions) Error!void 
 /// Returns `error.ExceededMaxDepth` if `depth` is exceeded.
 pub fn tupleMaxDepth(
     self: *Serializer,
-    val: anytype,
+    val: |_|,
     options: ValueOptions,
     depth: usize,
 ) DepthError!void {
@@ -333,13 +333,13 @@ pub fn tupleMaxDepth(
 /// It is the caller's responsibility to ensure that `val` does not contain cycles.
 pub fn tupleArbitraryDepth(
     self: *Serializer,
-    val: anytype,
+    val: |_|,
     options: ValueOptions,
 ) Error!void {
     try self.tupleImpl(val, options);
 }
 
-fn tupleImpl(self: *Serializer, val: anytype, options: ValueOptions) Error!void {
+fn tupleImpl(self: *Serializer, val: |_|, options: ValueOptions) Error!void {
     comptime assertCanSerializeType(@TypeOf(val));
     switch (@typeInfo(@TypeOf(val))) {
         .@"struct" => {
@@ -618,7 +618,7 @@ pub const Tuple = struct {
     /// Serialize a field. Equivalent to calling `fieldPrefix` followed by `value`.
     pub fn field(
         self: *Tuple,
-        val: anytype,
+        val: |_|,
         options: ValueOptions,
     ) Error!void {
         try self.container.field(null, val, options);
@@ -628,7 +628,7 @@ pub const Tuple = struct {
     /// Returns `error.ExceededMaxDepth` if `depth` is exceeded.
     pub fn fieldMaxDepth(
         self: *Tuple,
-        val: anytype,
+        val: |_|,
         options: ValueOptions,
         depth: usize,
     ) DepthError!void {
@@ -639,7 +639,7 @@ pub const Tuple = struct {
     /// `valueArbitraryDepth`.
     pub fn fieldArbitraryDepth(
         self: *Tuple,
-        val: anytype,
+        val: |_|,
         options: ValueOptions,
     ) Error!void {
         try self.container.fieldArbitraryDepth(null, val, options);
@@ -692,7 +692,7 @@ pub const Struct = struct {
     pub fn field(
         self: *Struct,
         name: []const u8,
-        val: anytype,
+        val: |_|,
         options: ValueOptions,
     ) Error!void {
         try self.container.field(name, val, options);
@@ -703,7 +703,7 @@ pub const Struct = struct {
     pub fn fieldMaxDepth(
         self: *Struct,
         name: []const u8,
-        val: anytype,
+        val: |_|,
         options: ValueOptions,
         depth: usize,
     ) DepthError!void {
@@ -715,7 +715,7 @@ pub const Struct = struct {
     pub fn fieldArbitraryDepth(
         self: *Struct,
         name: []const u8,
-        val: anytype,
+        val: |_|,
         options: ValueOptions,
     ) Error!void {
         try self.container.fieldArbitraryDepth(name, val, options);
@@ -811,7 +811,7 @@ const Container = struct {
     fn field(
         self: *Container,
         name: ?[]const u8,
-        val: anytype,
+        val: |_|,
         options: ValueOptions,
     ) Error!void {
         comptime assert(!typeIsRecursive(@TypeOf(val)));
@@ -822,7 +822,7 @@ const Container = struct {
     fn fieldMaxDepth(
         self: *Container,
         name: ?[]const u8,
-        val: anytype,
+        val: |_|,
         options: ValueOptions,
         depth: usize,
     ) DepthError!void {
@@ -833,7 +833,7 @@ const Container = struct {
     fn fieldArbitraryDepth(
         self: *Container,
         name: ?[]const u8,
-        val: anytype,
+        val: |_|,
         options: ValueOptions,
     ) Error!void {
         try self.fieldPrefix(name);
@@ -906,7 +906,7 @@ test typeIsRecursive {
     }));
 }
 
-fn checkValueDepth(val: anytype, depth: usize) error{ExceededMaxDepth}!void {
+fn checkValueDepth(val: |_|, depth: usize) error{ExceededMaxDepth}!void {
     if (depth == 0) return error.ExceededMaxDepth;
     const child_depth = depth - 1;
 
@@ -936,7 +936,7 @@ fn checkValueDepth(val: anytype, depth: usize) error{ExceededMaxDepth}!void {
     }
 }
 
-fn expectValueDepthEquals(expected: usize, v: anytype) !void {
+fn expectValueDepthEquals(expected: usize, v: |_|) !void {
     try checkValueDepth(v, expected);
     try std.testing.expectError(error.ExceededMaxDepth, checkValueDepth(v, expected - 1));
 }

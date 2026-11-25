@@ -393,7 +393,7 @@ const TaggedUnionWithAVoid = union(enum) {
     B: i32,
 };
 
-fn testTaggedUnionInit(x: anytype) bool {
+fn testTaggedUnionInit(x: |_|) bool {
     const y = TaggedUnionWithAVoid{ .A = x };
     return @as(Tag(TaggedUnionWithAVoid), y) == TaggedUnionWithAVoid.A;
 }

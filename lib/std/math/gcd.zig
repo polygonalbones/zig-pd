@@ -3,7 +3,7 @@ const std = @import("std");
 
 /// Returns the greatest common divisor (GCD) of two unsigned integers (`a` and `b`) which are not both zero.
 /// For example, the GCD of `8` and `12` is `4`, that is, `gcd(8, 12) == 4`.
-pub fn gcd(a: anytype, b: anytype) @TypeOf(a, b) {
+pub fn gcd(a: |_|, b: |_|) @TypeOf(a, b) {
     const N = switch (@TypeOf(a, b)) {
         // convert comptime_int to some sized int type for @ctz
         comptime_int => std.math.IntFittingRange(@min(a, b), @max(a, b)),

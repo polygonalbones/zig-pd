@@ -109,7 +109,7 @@ pub fn parseFromSliceLeaky(
 pub fn parseFromTokenSource(
     comptime T: type,
     allocator: Allocator,
-    scanner_or_reader: anytype,
+    scanner_or_reader: |_|,
     options: ParseOptions,
 ) ParseError(@TypeOf(scanner_or_reader.*))!Parsed(T) {
     errdefer scanner_or_reader.saveDiagnostics();
@@ -132,7 +132,7 @@ pub fn parseFromTokenSource(
 pub fn parseFromTokenSourceLeaky(
     comptime T: type,
     allocator: Allocator,
-    scanner_or_reader: anytype,
+    scanner_or_reader: |_|,
     options: ParseOptions,
 ) ParseError(@TypeOf(scanner_or_reader.*))!T {
     errdefer scanner_or_reader.saveDiagnostics();
@@ -227,7 +227,7 @@ pub const ParseFromValueError = std.fmt.ParseIntError || std.fmt.ParseFloatError
 pub fn innerParse(
     comptime T: type,
     allocator: Allocator,
-    source: anytype,
+    source: |_|,
     options: ParseOptions,
 ) ParseError(@TypeOf(source.*))!T {
     errdefer if (options.diagnostics) |diag| {
@@ -603,7 +603,7 @@ fn internalParseArray(
     comptime T: type,
     comptime Child: type,
     allocator: Allocator,
-    source: anytype,
+    source: |_|,
     options: ParseOptions,
 ) !T {
     assert(.array_begin == try source.next());
@@ -625,7 +625,7 @@ fn internalParseArray(
     return r;
 }
 
-fn coerceToStringDescriptor(token: anytype, comptime prefix: []const u8) []const u8 {
+fn coerceToStringDescriptor(token: |_|, comptime prefix: []const u8) []const u8 {
     if (@TypeOf(token) == TokenType) {
         return switch (token) {
             .object_begin => prefix ++ "object",
@@ -675,7 +675,7 @@ fn coerceToStringDescriptor(token: anytype, comptime prefix: []const u8) []const
     };
 }
 
-pub fn typeError(diagnostics: ?*Diagnostics, token: anytype, comptime expected: []const u8) error{UnexpectedToken} {
+pub fn typeError(diagnostics: ?*Diagnostics, token: |_|, comptime expected: []const u8) error{UnexpectedToken} {
     if (diagnostics) |diag| {
         const prefix = "expected: " ++ expected ++ ", found: ";
         const s = coerceToStringDescriptor(token, prefix);

@@ -3073,7 +3073,7 @@ fn appendGlobal(gpa: Allocator, bytes: *ArrayList(u8), mutable: u8, val: u64, is
     bytes.appendAssumeCapacity(@backingInt(std.wasm.Opcode.end));
 }
 
-fn appendLeb128(gpa: Allocator, bytes: *ArrayList(u8), value: anytype) Allocator.Error!void {
+fn appendLeb128(gpa: Allocator, bytes: *ArrayList(u8), value: |_|) Allocator.Error!void {
     var aw: std.Io.Writer.Allocating = .fromArrayList(gpa, bytes);
     defer bytes.* = aw.toArrayList();
     return aw.writer.writeLeb128(value) catch |err| switch (err) {
@@ -3081,7 +3081,7 @@ fn appendLeb128(gpa: Allocator, bytes: *ArrayList(u8), value: anytype) Allocator
     };
 }
 
-fn appendReservedLeb128(bytes: *ArrayList(u8), value: anytype) void {
+fn appendReservedLeb128(bytes: *ArrayList(u8), value: |_|) void {
     var w: std.Io.Writer = .fromArrayList(bytes);
     defer bytes.* = w.toArrayList();
     return w.writeLeb128(value) catch |err| switch (err) {

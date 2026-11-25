@@ -499,7 +499,7 @@ pub fn normalize(comptime T: type, significand: *@Int(.unsigned, @typeInfo(T).fl
     return @as(i32, 1) - shift;
 }
 
-pub inline fn fneg(a: anytype) @TypeOf(a) {
+pub inline fn fneg(a: |_|) @TypeOf(a) {
     const F = @TypeOf(a);
     const bits = @typeInfo(F).float.bits;
     const U = @Int(.unsigned, bits);

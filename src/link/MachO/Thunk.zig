@@ -20,7 +20,7 @@ pub fn getTargetAddress(thunk: Thunk, ref: MachO.Ref, macho_file: *MachO) u64 {
     return thunk.getAddress(macho_file) + thunk.symbols.getIndex(ref).? * trampoline_size;
 }
 
-pub fn write(thunk: Thunk, macho_file: *MachO, writer: anytype) !void {
+pub fn write(thunk: Thunk, macho_file: *MachO, writer: |_|) !void {
     const Instruction = aarch64.encoding.Instruction;
     for (thunk.symbols.keys(), 0..) |ref, i| {
         const sym = ref.getSymbol(macho_file).?;
@@ -43,7 +43,7 @@ pub fn calcSymtabSize(thunk: *Thunk, macho_file: *MachO) void {
     }
 }
 
-pub fn writeSymtab(thunk: Thunk, macho_file: *MachO, ctx: anytype) void {
+pub fn writeSymtab(thunk: Thunk, macho_file: *MachO, ctx: |_|) void {
     var n_strx = thunk.output_symtab_ctx.stroff;
     for (thunk.symbols.keys(), thunk.output_symtab_ctx.ilocal..) |ref, ilocal| {
         const sym = ref.getSymbol(macho_file).?;

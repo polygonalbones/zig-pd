@@ -13,7 +13,7 @@ const expect = std.testing.expect;
 /// Special cases:
 ///  - acosh(x)   = nan if x < 1
 ///  - acosh(nan) = nan
-pub fn acosh(x: anytype) @TypeOf(x) {
+pub fn acosh(x: |_|) @TypeOf(x) {
     const T = @TypeOf(x);
     return switch (T) {
         f32 => acosh32(x),

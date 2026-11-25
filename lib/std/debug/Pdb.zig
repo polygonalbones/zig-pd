@@ -556,7 +556,7 @@ pub const BinaryAnnotation = union(enum) {
         }
     }
 
-    fn expect(value: anytype) error{ReadFailed}!@typeInfo(@TypeOf(value)).error_union.payload {
+    fn expect(value: |_|) error{ReadFailed}!@typeInfo(@TypeOf(value)).error_union.payload {
         comptime assert(@typeInfo(@TypeOf(value)).error_union.error_set == Io.Reader.Error);
         return value catch error.ReadFailed;
     }

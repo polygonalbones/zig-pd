@@ -671,7 +671,7 @@ pub fn MultiArrayList(comptime T: type) type {
         /// Invalidates element pointers.
         /// `ctx` has the following method:
         /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
-        fn sortInternal(self: Self, a: usize, b: usize, ctx: anytype, comptime mode: std.sort.Mode) void {
+        fn sortInternal(self: Self, a: usize, b: usize, ctx: |_|, comptime mode: std.sort.Mode) void {
             self.pointer_stability.assertUnlocked();
             const sort_context: struct {
                 sub_ctx: @TypeOf(ctx),
@@ -707,7 +707,7 @@ pub fn MultiArrayList(comptime T: type) type {
         /// If this guarantee does not matter, `sortUnstable` might be a faster alternative.
         /// `ctx` has the following method:
         /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
-        pub fn sort(self: Self, ctx: anytype) void {
+        pub fn sort(self: Self, ctx: |_|) void {
             self.sortInternal(0, self.len, ctx, .stable);
         }
 
@@ -718,7 +718,7 @@ pub fn MultiArrayList(comptime T: type) type {
         /// If this guarantee does not matter, `sortSpanUnstable` might be a faster alternative.
         /// `ctx` has the following method:
         /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
-        pub fn sortSpan(self: Self, a: usize, b: usize, ctx: anytype) void {
+        pub fn sortSpan(self: Self, a: usize, b: usize, ctx: |_|) void {
             self.sortInternal(a, b, ctx, .stable);
         }
 
@@ -728,7 +728,7 @@ pub fn MultiArrayList(comptime T: type) type {
         /// Read more about stable sorting here: https://en.wikipedia.org/wiki/Sorting_algorithm#Stability
         /// `ctx` has the following method:
         /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
-        pub fn sortUnstable(self: Self, ctx: anytype) void {
+        pub fn sortUnstable(self: Self, ctx: |_|) void {
             self.sortInternal(0, self.len, ctx, .unstable);
         }
 
@@ -739,7 +739,7 @@ pub fn MultiArrayList(comptime T: type) type {
         /// Read more about stable sorting here: https://en.wikipedia.org/wiki/Sorting_algorithm#Stability
         /// `ctx` has the following method:
         /// `fn lessThan(ctx: @TypeOf(ctx), a_index: usize, b_index: usize) bool`
-        pub fn sortSpanUnstable(self: Self, a: usize, b: usize, ctx: anytype) void {
+        pub fn sortSpanUnstable(self: Self, a: usize, b: usize, ctx: |_|) void {
             self.sortInternal(a, b, ctx, .unstable);
         }
 

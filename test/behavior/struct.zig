@@ -849,7 +849,7 @@ test "bitpack struct field passed to generic function" {
             a: u1,
         };
 
-        fn genericReadBitpackField(ptr: anytype) u5 {
+        fn genericReadBitpackField(ptr: |_|) u5 {
             return ptr.*;
         }
     };
@@ -896,7 +896,7 @@ test "fully anonymous struct" {
                 .s = "hi",
             });
         }
-        fn dump(args: anytype) !void {
+        fn dump(args: |_|) !void {
             try expect(args.int == 1234);
             try expect(args.float == 12.34);
             try expect(args.b);
@@ -915,7 +915,7 @@ test "fully anonymous list literal" {
         fn doTheTest() !void {
             try dump(.{ @as(u32, 1234), @as(f64, 12.34), true, "hi" });
         }
-        fn dump(args: anytype) !void {
+        fn dump(args: |_|) !void {
             try expect(args.@"0" == 1234);
             try expect(args.@"1" == 12.34);
             try expect(args.@"2");
@@ -1653,7 +1653,7 @@ test "bitpack struct field in anonymous struct" {
 
     try std.testing.expect(countFields(.{ .t = T{} }) == 1);
 }
-fn countFields(v: anytype) usize {
+fn countFields(v: |_|) usize {
     return @typeInfo(@TypeOf(v)).@"struct".field_names.len;
 }
 
@@ -2117,7 +2117,7 @@ test "extern struct @FieldType" {
 
 test "anonymous struct equivalence" {
     const S = struct {
-        fn anonStructType(comptime x: anytype) type {
+        fn anonStructType(comptime x: |_|) type {
             const val = .{ .a = "hello", .b = x };
             return @TypeOf(val);
         }

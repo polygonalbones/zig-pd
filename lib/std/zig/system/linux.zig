@@ -14,7 +14,7 @@ const assert = std.debug.assert;
 // as first and second parameters. Returning false from the hook function stops
 // the iteration without raising an error.
 // When all the lines have been analyzed the finalize method is called.
-fn CpuinfoParser(comptime impl: anytype) type {
+fn CpuinfoParser(comptime impl: |_|) type {
     return struct {
         fn parse(arch: Target.Cpu.Arch, reader: *Io.Reader) !?Target.Cpu {
             var obj: impl = .{};
@@ -30,7 +30,7 @@ fn CpuinfoParser(comptime impl: anytype) type {
 }
 
 fn testParser(
-    parser: anytype,
+    parser: |_|,
     arch: Target.Cpu.Arch,
     expected_model: *const Target.Cpu.Model,
     input: []const u8,

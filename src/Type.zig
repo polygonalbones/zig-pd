@@ -3506,7 +3506,7 @@ pub const Comparison = struct {
         ctx: *Comparison,
         zcu: *Zcu,
 
-        pub fn format(self: Comparison.Formatter, writer: anytype) error{WriteFailed}!void {
+        pub fn format(self: Comparison.Formatter, writer: |_|) error{WriteFailed}!void {
             print(self.ty, writer, self.zcu, self.ctx) catch return error.WriteFailed;
         }
     };

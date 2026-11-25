@@ -658,7 +658,7 @@ test "authority.password" {
     try std.testing.expectEqualStrings(":", (try parse("scheme://username::@a")).password.?.percent_encoded);
 }
 
-fn testAuthorityHost(comptime hostlist: anytype) !void {
+fn testAuthorityHost(comptime hostlist: |_|) !void {
     inline for (hostlist) |hostname| {
         try std.testing.expectEqualStrings(hostname, (try parse("scheme://" ++ hostname)).host.?.percent_encoded);
     }

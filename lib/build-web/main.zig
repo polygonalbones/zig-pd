@@ -51,7 +51,7 @@ fn logFn(
     comptime message_level: log.Level,
     comptime scope: @EnumLiteral(),
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) void {
     const level_txt = comptime message_level.asText();
     const prefix2 = if (scope == .default) ": " else "(" ++ @tagName(scope) ++ "): ";
@@ -114,7 +114,7 @@ pub fn Slice(T: type) type {
     };
 }
 
-pub fn fatal(comptime format: []const u8, args: anytype) noreturn {
+pub fn fatal(comptime format: []const u8, args: |_|) noreturn {
     var buf: [500]u8 = undefined;
     const line = std.mem.print(&buf, format, args) catch l: {
         buf[buf.len - 3 ..][0..3].* = "...".*;

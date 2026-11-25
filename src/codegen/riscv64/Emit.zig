@@ -202,7 +202,7 @@ fn dbgAdvancePCAndLine(emit: *Emit, line: u32, column: u32) Error!void {
     }
 }
 
-fn fail(emit: *Emit, comptime format: []const u8, args: anytype) Error {
+fn fail(emit: *Emit, comptime format: []const u8, args: |_|) Error {
     return switch (emit.lower.fail(format, args)) {
         error.LowerFail => error.EmitFail,
         else => |e| e,

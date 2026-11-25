@@ -36,7 +36,7 @@ pub const XxHash64 = xxhash.XxHash64;
 pub const XxHash32 = xxhash.XxHash32;
 
 /// Integer-to-integer hashing for bit widths <= 256.
-pub fn int(input: anytype) @TypeOf(input) {
+pub fn int(input: |_|) @TypeOf(input) {
     // This function is only intended for integer types
     const info = @typeInfo(@TypeOf(input)).int;
     const bits = info.bits;

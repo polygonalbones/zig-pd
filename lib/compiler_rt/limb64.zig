@@ -69,7 +69,7 @@ fn Limbs(T: type) type {
     return [limb_cnt]u64;
 }
 
-fn asLimbs(v: anytype) Limbs(@TypeOf(v)) {
+fn asLimbs(v: |_|) Limbs(@TypeOf(v)) {
     const T = @TypeOf(v);
     const int_info = @typeInfo(T).int;
     const limb_cnt = comptime limbCount(int_info.bits);

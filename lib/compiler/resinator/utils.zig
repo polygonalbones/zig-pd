@@ -67,7 +67,7 @@ pub fn isNonAsciiDigit(c: u21) bool {
 
 pub const ErrorMessageType = enum { err, warning, note };
 
-pub fn renderErrorMessageToStderr(io: std.Io, msg_type: ErrorMessageType, comptime format: []const u8, args: anytype) !void {
+pub fn renderErrorMessageToStderr(io: std.Io, msg_type: ErrorMessageType, comptime format: []const u8, args: |_|) !void {
     var stderr = try io.lockStderr(&.{}, null);
     defer io.unlockStderr();
     try renderErrorMessage(stderr.terminal(), msg_type, format, args);
@@ -75,7 +75,7 @@ pub fn renderErrorMessageToStderr(io: std.Io, msg_type: ErrorMessageType, compti
 
 /// Used for generic colored errors/warnings/notes, more context-specific error messages
 /// are handled elsewhere.
-pub fn renderErrorMessage(t: Io.Terminal, msg_type: ErrorMessageType, comptime format: []const u8, args: anytype) !void {
+pub fn renderErrorMessage(t: Io.Terminal, msg_type: ErrorMessageType, comptime format: []const u8, args: |_|) !void {
     const writer = t.writer;
     switch (msg_type) {
         .err => {

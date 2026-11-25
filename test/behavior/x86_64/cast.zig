@@ -15,7 +15,7 @@ const Scalar = math.Scalar;
 const Sse = math.Sse;
 const tmin = math.tmin;
 
-fn cast(comptime op: anytype, comptime opts: struct { compare: Compare = .relaxed }) type {
+fn cast(comptime op: |_|, comptime opts: struct { compare: Compare = .relaxed }) type {
     return struct {
         // noinline so that `mem_arg` is on the stack
         noinline fn testArgKinds(

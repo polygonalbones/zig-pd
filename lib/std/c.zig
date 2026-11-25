@@ -95,7 +95,7 @@ pub inline fn versionCheck(comptime version: std.SemanticVersion) bool {
 }
 
 /// Get the errno if rc is -1 and SUCCESS if rc is not -1.
-pub fn errno(rc: anytype) E {
+pub fn errno(rc: |_|) E {
     return if (rc == -1) @fromBackingInt(@intCast(_errno().*)) else .SUCCESS;
 }
 

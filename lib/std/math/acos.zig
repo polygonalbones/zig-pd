@@ -21,7 +21,7 @@ const native_endian = builtin.cpu.arch.endian();
 ///
 /// Special cases:
 ///  - acos(x)   = nan if x < -1 or x > 1
-pub fn acos(x: anytype) @TypeOf(x) {
+pub fn acos(x: |_|) @TypeOf(x) {
     const T = @TypeOf(x);
     switch (@typeInfo(T)) {
         .float => |info| switch (info.bits) {

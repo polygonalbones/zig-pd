@@ -509,7 +509,7 @@ pub fn scanRelocs(self: *InternalObject, macho_file: *MachO) void {
 
 pub fn checkUndefs(self: InternalObject, macho_file: *MachO) !void {
     const addUndef = struct {
-        fn addUndef(mf: *MachO, index: MachO.SymbolResolver.Index, tag: anytype) !void {
+        fn addUndef(mf: *MachO, index: MachO.SymbolResolver.Index, tag: |_|) !void {
             const gpa = mf.base.comp.gpa;
             const io = mf.base.comp.io;
             mf.undefs_mutex.lockUncancelable(io);
@@ -618,7 +618,7 @@ pub fn writeAtoms(self: *InternalObject, macho_file: *MachO) !void {
     }
 }
 
-pub fn writeSymtab(self: InternalObject, macho_file: *MachO, ctx: anytype) void {
+pub fn writeSymtab(self: InternalObject, macho_file: *MachO, ctx: |_|) void {
     var n_strx = self.output_symtab_ctx.stroff;
     for (self.symbols.items, 0..) |sym, i| {
         const ref = self.getSymbolRef(@intCast(i), macho_file);

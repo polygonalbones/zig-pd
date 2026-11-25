@@ -1667,7 +1667,7 @@ test "optimized float mode" {
     try expect(S.strict(small) == tiny);
 }
 
-fn MakeType(comptime x: anytype) type {
+fn MakeType(comptime x: |_|) type {
     return struct {
         fn get() @TypeOf(x) {
             return x;

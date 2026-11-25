@@ -4,7 +4,7 @@ const std = @import("std");
 /// Returns the least common multiple (LCM) of two integers (`a` and `b`).
 /// For example, the LCM of `8` and `12` is `24`, that is, `lcm(8, 12) == 24`.
 /// If any of the arguments is zero, then the returned value is 0.
-pub fn lcm(a: anytype, b: anytype) @TypeOf(a, b) {
+pub fn lcm(a: |_|, b: |_|) @TypeOf(a, b) {
     // Behavior from C++ and Python
     // If an argument is zero, then the returned value is 0.
     if (a == 0 or b == 0) return 0;

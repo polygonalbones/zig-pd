@@ -763,7 +763,7 @@ const ErrorHandler = union(enum) {
         io: Io,
         msg_type: @import("utils.zig").ErrorMessageType,
         comptime format: []const u8,
-        args: anytype,
+        args: |_|,
     ) !void {
         switch (self.*) {
             .server => |*server| {
@@ -915,7 +915,7 @@ fn diagnosticsToErrorBundle(
     return try bundle.toOwnedBundle("");
 }
 
-fn errorStringToErrorBundle(allocator: Allocator, comptime format: []const u8, args: anytype) !ErrorBundle {
+fn errorStringToErrorBundle(allocator: Allocator, comptime format: []const u8, args: |_|) !ErrorBundle {
     @branchHint(.cold);
     var bundle: ErrorBundle.Wip = try .init(allocator);
     errdefer bundle.deinit();

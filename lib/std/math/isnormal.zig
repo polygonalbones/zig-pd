@@ -3,7 +3,7 @@ const math = std.math;
 const expect = std.testing.expect;
 
 /// Returns whether x is neither zero, subnormal, infinity, or NaN.
-pub fn isNormal(x: anytype) bool {
+pub fn isNormal(x: |_|) bool {
     const T = @TypeOf(x);
     const TBits = @Int(.unsigned, @typeInfo(T).float.bits);
 

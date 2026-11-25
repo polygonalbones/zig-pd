@@ -4,7 +4,7 @@
 #}
 
 #write test.zig {
-fn ignore(comptime param: anytype) void {
+fn ignore(comptime param: |_|) void {
     _ = param;
 }
 

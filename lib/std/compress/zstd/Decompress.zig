@@ -1782,7 +1782,7 @@ const ReverseBitReader = struct {
         return error.MissingStartBit;
     }
 
-    fn initBits(comptime T: type, out: anytype, num: u16) Bits(T) {
+    fn initBits(comptime T: type, out: |_|, num: u16) Bits(T) {
         const UT = @Int(.unsigned, @bitSizeOf(T));
         return .{
             @bitCast(@as(UT, @intCast(out))),
@@ -1870,7 +1870,7 @@ const BitReader = struct {
     bits: u8 = 0,
     count: u4 = 0,
 
-    fn initBits(comptime T: type, out: anytype, num: u16) Bits(T) {
+    fn initBits(comptime T: type, out: |_|, num: u16) Bits(T) {
         const UT = @Int(.unsigned, @bitSizeOf(T));
         return .{
             @bitCast(@as(UT, @intCast(out))),

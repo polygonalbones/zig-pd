@@ -103,7 +103,7 @@ pub const no_panic = @import("debug/no_panic.zig");
 pub fn FullPanic(comptime panicFn: fn ([]const u8, ?usize) noreturn) type {
     return struct {
         pub const call = panicFn;
-        pub fn sentinelMismatch(expected: anytype, found: @TypeOf(expected)) noreturn {
+        pub fn sentinelMismatch(expected: |_|, found: @TypeOf(expected)) noreturn {
             @branchHint(.cold);
             std.debug.panicExtra(@returnAddress(), "sentinel mismatch: expected {any}, found {any}", .{
                 expected, found,
@@ -121,7 +121,7 @@ pub fn FullPanic(comptime panicFn: fn ([]const u8, ?usize) noreturn) type {
             @branchHint(.cold);
             std.debug.panicExtra(@returnAddress(), "start index {d} is larger than end index {d}", .{ start, end });
         }
-        pub fn inactiveUnionField(active: anytype, accessed: @TypeOf(active)) noreturn {
+        pub fn inactiveUnionField(active: |_|, accessed: @TypeOf(active)) noreturn {
             @branchHint(.cold);
             std.debug.panicExtra(@returnAddress(), "access of union field '{s}' while field '{s}' is active", .{
                 @tagName(accessed), @tagName(active),
@@ -317,7 +317,7 @@ pub fn unlockStderr() void {
 ///
 /// Alternatively, use the higher-level `std.log` or `Io.lockStderr` to
 /// integrate with the application's chosen `Io` implementation.
-pub fn print(comptime fmt: []const u8, args: anytype) void {
+pub fn print(comptime fmt: []const u8, args: |_|) void {
     const io = std.Options.debug_io;
     const prev = io.swapCancelProtection(.blocked);
     defer _ = io.swapCancelProtection(prev);
@@ -447,13 +447,13 @@ pub fn assertReadable(slice: []const volatile u8) void {
 
 /// Invokes detectable illegal behavior when the provided array is not aligned
 /// to the provided amount.
-pub fn assertAligned(ptr: anytype, comptime alignment: std.mem.Alignment) void {
+pub fn assertAligned(ptr: |_|, comptime alignment: std.mem.Alignment) void {
     const aligned_ptr: *align(alignment.toByteUnits()) const anyopaque = @ptrCast(@alignCast(ptr));
     _ = aligned_ptr;
 }
 
 /// Equivalent to `@panic` but with a formatted message.
-pub fn panic(comptime format: []const u8, args: anytype) noreturn {
+pub fn panic(comptime format: []const u8, args: |_|) noreturn {
     @branchHint(.cold);
     panicExtra(@returnAddress(), format, args);
 }
@@ -463,7 +463,7 @@ pub fn panic(comptime format: []const u8, args: anytype) noreturn {
 pub fn panicExtra(
     ret_addr: ?usize,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) noreturn {
     @branchHint(.cold);
 

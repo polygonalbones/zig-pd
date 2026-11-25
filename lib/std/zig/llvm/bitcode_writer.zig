@@ -52,7 +52,7 @@ pub fn BitcodeWriter(comptime types: []const type) type {
             return self.buffer.items.len;
         }
 
-        pub fn writeBits(self: *BcWriter, value: anytype, bits: u16) Error!void {
+        pub fn writeBits(self: *BcWriter, value: |_|, bits: u16) Error!void {
             if (bits == 0) return;
 
             const allocator = self.allocator;
@@ -92,7 +92,7 @@ pub fn BitcodeWriter(comptime types: []const type) type {
             }
         }
 
-        pub fn writeVbr(self: *BcWriter, value: anytype, comptime vbr_bits: usize) Error!void {
+        pub fn writeVbr(self: *BcWriter, value: |_|, comptime vbr_bits: usize) Error!void {
             comptime {
                 std.debug.assert(vbr_bits > 1);
                 if (@bitSizeOf(@TypeOf(value)) > 64) @compileError("Unsupported VBR block type: " ++ @typeName(@TypeOf(value)));
@@ -114,7 +114,7 @@ pub fn BitcodeWriter(comptime types: []const type) type {
             try self.writeBits(in_buffer, vbr_bits);
         }
 
-        pub fn bitsVbr(value: anytype, comptime vbr_bits: usize) u16 {
+        pub fn bitsVbr(value: |_|, comptime vbr_bits: usize) u16 {
             comptime {
                 std.debug.assert(vbr_bits > 1);
                 if (@bitSizeOf(@TypeOf(value)) > 64) @compileError("Unsupported VBR block type: " ++ @typeName(@TypeOf(value)));
@@ -225,9 +225,9 @@ pub fn BitcodeWriter(comptime types: []const type) type {
                     }
                 }
 
-                pub fn writeAbbrev(self: *Self, params: anytype) Error!void {
+                pub fn writeAbbrev(self: *Self, params: |_|) Error!void {
                     return self.writeAbbrevAdapted(params, struct {
-                        pub fn get(_: @This(), param: anytype) @TypeOf(param) {
+                        pub fn get(_: @This(), param: |_|) @TypeOf(param) {
                             return param;
                         }
                     }{});
@@ -243,8 +243,8 @@ pub fn BitcodeWriter(comptime types: []const type) type {
 
                 pub fn writeAbbrevAdapted(
                     self: *Self,
-                    params: anytype,
-                    adapter: anytype,
+                    params: |_|,
+                    adapter: |_|,
                 ) Error!void {
                     const Abbrev = @TypeOf(params);
 
@@ -424,7 +424,7 @@ fn BufType(comptime T: type, comptime min_len: usize) type {
     })));
 }
 
-fn bufValue(value: anytype, comptime min_len: usize) BufType(@TypeOf(value), min_len) {
+fn bufValue(value: |_|, comptime min_len: usize) BufType(@TypeOf(value), min_len) {
     return switch (@typeInfo(@TypeOf(value))) {
         .comptime_int, .int => @intCast(value),
         .@"enum" => @backingInt(value),

@@ -3009,7 +3009,7 @@ pub fn getGlobalSymbol(self: *MachO, name: []const u8, lib_name: ?[]const u8) !u
     return self.getZigObject().?.getGlobalSymbol(self, name, lib_name);
 }
 
-pub fn padToIdeal(actual_size: anytype) @TypeOf(actual_size) {
+pub fn padToIdeal(actual_size: |_|) @TypeOf(actual_size) {
     return actual_size +| (actual_size / ideal_factor);
 }
 
@@ -3728,7 +3728,7 @@ pub fn reportParseError2(
     self: *MachO,
     file_index: File.Index,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) error{OutOfMemory}!void {
     const diags = &self.base.comp.link_diags;
     var err = try diags.addErrorWithNotes(1);
@@ -3742,7 +3742,7 @@ fn reportMissingDependencyError(
     path: []const u8,
     checked_paths: []const []const u8,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) error{OutOfMemory}!void {
     const diags = &self.base.comp.link_diags;
     var err = try diags.addErrorWithNotes(2 + checked_paths.len);
@@ -3759,7 +3759,7 @@ fn reportDependencyError(
     parent: File.Index,
     path: []const u8,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) error{OutOfMemory}!void {
     const diags = &self.base.comp.link_diags;
     var err = try diags.addErrorWithNotes(2);
@@ -5189,7 +5189,7 @@ pub fn setLength(macho_file: *MachO, length: u64) error{AlreadyReported}!void {
         return diags.fail("failed to set file end pos: {t}", .{err});
 }
 
-pub fn cast(macho_file: *MachO, comptime T: type, x: anytype) error{AlreadyReported}!T {
+pub fn cast(macho_file: *MachO, comptime T: type, x: |_|) error{AlreadyReported}!T {
     return std.math.cast(T, x) orelse {
         const comp = macho_file.base.comp;
         const diags = &comp.link_diags;

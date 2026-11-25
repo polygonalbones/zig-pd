@@ -1029,9 +1029,9 @@ test "initialize sentinel-terminated many-pointer with reference to empty array 
     comptime assert(a[0] == 0);
 }
 
-test "pass pointer to empty array initializer to anytype parameter" {
+test "pass pointer to empty array initializer to type capture parameter" {
     const S = struct {
-        fn TypeOf(x: anytype) type {
+        fn TypeOf(x: |_|) type {
             return @TypeOf(x);
         }
     };

@@ -175,7 +175,7 @@ pub fn ValidationAllocator(comptime T: type) type {
 
 /// Wraps an allocator with basic validation checks.
 /// Asserts that allocation sizes are greater than zero and returned pointers have correct alignment.
-pub fn validationWrap(allocator: anytype) ValidationAllocator(@TypeOf(allocator)) {
+pub fn validationWrap(allocator: |_|) ValidationAllocator(@TypeOf(allocator)) {
     return ValidationAllocator(@TypeOf(allocator)).init(allocator);
 }
 
@@ -504,7 +504,7 @@ test zeroes {
 /// Initializes all fields of the struct with their default value, or zero values if no default value is present.
 /// If the field is present in the provided initial values, it will have that value instead.
 /// Structs are initialized recursively.
-pub fn zeroInit(comptime T: type, init: anytype) T {
+pub fn zeroInit(comptime T: type, init: |_|) T {
     const Init = @TypeOf(init);
 
     switch (@typeInfo(T)) {
@@ -665,7 +665,7 @@ test zeroInit {
 pub fn sort(
     comptime T: type,
     items: []T,
-    context: anytype,
+    context: |_|,
     comptime lessThanFn: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) void {
     std.sort.block(T, items, context, lessThanFn);
@@ -680,7 +680,7 @@ pub fn sort(
 pub fn sortUnstable(
     comptime T: type,
     items: []T,
-    context: anytype,
+    context: |_|,
     comptime lessThanFn: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) void {
     std.sort.pdq(T, items, context, lessThanFn);
@@ -688,7 +688,7 @@ pub fn sortUnstable(
 
 /// TODO: currently this just calls `insertionSortContext`. The block sort implementation
 /// in this file needs to be adapted to use the sort context.
-pub fn sortContext(a: usize, b: usize, context: anytype) void {
+pub fn sortContext(a: usize, b: usize, context: |_|) void {
     std.sort.insertionContext(a, b, context);
 }
 
@@ -698,7 +698,7 @@ pub fn sortContext(a: usize, b: usize, context: anytype) void {
 ///
 /// The context must provide lessThan(a_idx, b_idx) and swap(a_idx, b_idx) methods.
 /// Uses pattern-defeating quicksort (PDQ) algorithm.
-pub fn sortUnstableContext(a: usize, b: usize, context: anytype) void {
+pub fn sortUnstableContext(a: usize, b: usize, context: |_|) void {
     std.sort.pdqContext(a, b, context);
 }
 
@@ -960,7 +960,7 @@ test Span {
 /// memory to find the sentinel and determine the length.
 /// Pointer attributes such as const are preserved.
 /// `[*c]` pointers are assumed to be non-null and 0-terminated.
-pub fn span(ptr: anytype) Span(@TypeOf(ptr)) {
+pub fn span(ptr: |_|) Span(@TypeOf(ptr)) {
     if (@typeInfo(@TypeOf(ptr)) == .optional) {
         if (ptr) |non_null| {
             return span(non_null);
@@ -1017,7 +1017,7 @@ fn SliceTo(comptime T: type, comptime end: std.meta.Elem(T)) type {
 /// will also be sentinel-terminated by `end`.
 /// Pointer properties such as mutability and alignment are preserved.
 /// C pointers are assumed to be non-null.
-pub fn sliceTo(ptr: anytype, comptime end: std.meta.Elem(@TypeOf(ptr))) SliceTo(@TypeOf(ptr), end) {
+pub fn sliceTo(ptr: |_|, comptime end: std.meta.Elem(@TypeOf(ptr))) SliceTo(@TypeOf(ptr), end) {
     if (@typeInfo(@TypeOf(ptr)) == .optional) {
         const non_null = ptr orelse return null;
         return sliceTo(non_null, end);
@@ -1080,7 +1080,7 @@ test sliceTo {
 }
 
 /// Private helper for sliceTo(). If you want the length, use sliceTo(foo, x).len
-fn lenSliceTo(ptr: anytype, comptime end: std.meta.Elem(@TypeOf(ptr))) usize {
+fn lenSliceTo(ptr: |_|, comptime end: std.meta.Elem(@TypeOf(ptr))) usize {
     switch (@typeInfo(@TypeOf(ptr))) {
         .pointer => |ptr_info| switch (ptr_info.size) {
             .one => switch (@typeInfo(ptr_info.child)) {
@@ -1161,7 +1161,7 @@ test lenSliceTo {
 /// Takes a sentinel-terminated pointer and iterates over the memory to find the
 /// sentinel and determine the length.
 /// `[*c]` pointers are assumed to be non-null and 0-terminated.
-pub fn len(value: anytype) usize {
+pub fn len(value: |_|) usize {
     switch (@typeInfo(@TypeOf(value))) {
         .pointer => |info| switch (info.size) {
             .many => {
@@ -2210,7 +2210,7 @@ test writePackedInt {
 
 /// Stores an integer to packed memory with provided bit_offset, bit_count, and signedness.
 /// If negative, the written value is sign-extended.
-pub fn writeVarPackedInt(bytes: []u8, bit_offset: usize, bit_count: usize, value: anytype, endian: std.builtin.Endian) void {
+pub fn writeVarPackedInt(bytes: []u8, bit_offset: usize, bit_count: usize, value: |_|, endian: std.builtin.Endian) void {
     const T = @TypeOf(value);
     const uN = @Int(.unsigned, @bitSizeOf(T));
 
@@ -4065,7 +4065,7 @@ pub fn ReverseIterator(comptime T: type) type {
 }
 
 /// Iterates over a slice in reverse.
-pub fn reverseIterator(slice: anytype) ReverseIterator(@TypeOf(slice)) {
+pub fn reverseIterator(slice: |_|) ReverseIterator(@TypeOf(slice)) {
     return .{ .ptr = slice.ptr, .index = slice.len };
 }
 
@@ -4345,7 +4345,7 @@ pub fn nativeToBig(comptime T: type, x: T) T {
 /// - The aligned pointer would not fit the address space,
 /// - The delta required to align the pointer is not a multiple of the pointee's
 ///   type.
-pub fn alignPointerOffset(ptr: anytype, align_to: usize) ?usize {
+pub fn alignPointerOffset(ptr: |_|, align_to: usize) ?usize {
     assert(isValidAlign(align_to));
 
     const T = @TypeOf(ptr);
@@ -4377,7 +4377,7 @@ pub fn alignPointerOffset(ptr: anytype, align_to: usize) ?usize {
 /// - The aligned pointer would not fit the address space,
 /// - The delta required to align the pointer is not a multiple of the pointee's
 ///   type.
-pub fn alignPointer(ptr: anytype, align_to: usize) ?@TypeOf(ptr) {
+pub fn alignPointer(ptr: |_|, align_to: usize) ?@TypeOf(ptr) {
     const adjust_off = alignPointerOffset(ptr, align_to) orelse return null;
     // Avoid the use of ptrFromInt to avoid losing the pointer provenance info.
     return @alignCast(ptr + adjust_off);
@@ -4426,7 +4426,7 @@ fn AsBytesReturnType(comptime P: type) type {
 }
 
 /// Given a pointer to a single item, returns a slice of the underlying bytes, preserving pointer attributes.
-pub fn asBytes(ptr: anytype) AsBytesReturnType(@TypeOf(ptr)) {
+pub fn asBytes(ptr: |_|) AsBytesReturnType(@TypeOf(ptr)) {
     return @ptrCast(@alignCast(ptr));
 }
 
@@ -4489,7 +4489,7 @@ test "asBytes preserves pointer attributes" {
 }
 
 /// Given any value, returns a copy of its bytes in an array.
-pub fn toBytes(value: anytype) [@sizeOf(@TypeOf(value))]u8 {
+pub fn toBytes(value: |_|) [@sizeOf(@TypeOf(value))]u8 {
     return asBytes(&value).*;
 }
 
@@ -4513,7 +4513,7 @@ fn BytesAsValueReturnType(comptime T: type, comptime B: type) type {
 
 /// Given a pointer to an array of bytes, returns a pointer to a value of the specified type
 /// backed by those bytes, preserving pointer attributes.
-pub fn bytesAsValue(comptime T: type, bytes: anytype) BytesAsValueReturnType(T, @TypeOf(bytes)) {
+pub fn bytesAsValue(comptime T: type, bytes: |_|) BytesAsValueReturnType(T, @TypeOf(bytes)) {
     return @ptrCast(bytes);
 }
 
@@ -4573,7 +4573,7 @@ test "bytesAsValue preserves pointer attributes" {
 
 /// Given a pointer to an array of bytes, returns a value of the specified type backed by a
 /// copy of those bytes.
-pub fn bytesToValue(comptime T: type, bytes: anytype) T {
+pub fn bytesToValue(comptime T: type, bytes: |_|) T {
     return bytesAsValue(T, bytes).*;
 }
 test bytesToValue {
@@ -4593,7 +4593,7 @@ fn BytesAsSliceReturnType(comptime T: type, comptime bytesType: type) type {
 /// Given a slice of bytes, returns a slice of the specified type
 /// backed by those bytes, preserving pointer attributes.
 /// If `T` is zero-bytes sized, the returned slice has a len of zero.
-pub fn bytesAsSlice(comptime T: type, bytes: anytype) BytesAsSliceReturnType(T, @TypeOf(bytes)) {
+pub fn bytesAsSlice(comptime T: type, bytes: |_|) BytesAsSliceReturnType(T, @TypeOf(bytes)) {
     // let's not give an undefined pointer to @ptrCast
     // it may be equal to zero and fail a null check
     if (bytes.len == 0 or @sizeOf(T) == 0) {
@@ -4692,7 +4692,7 @@ fn SliceAsBytesReturnType(comptime Slice: type) type {
 }
 
 /// Given a slice, returns a slice of the underlying bytes, preserving pointer attributes.
-pub fn sliceAsBytes(slice: anytype) SliceAsBytesReturnType(@TypeOf(slice)) {
+pub fn sliceAsBytes(slice: |_|) SliceAsBytesReturnType(@TypeOf(slice)) {
     const Slice = @TypeOf(slice);
 
     // a slice of zero-bit values always occupies zero bytes
@@ -4789,7 +4789,7 @@ test "sliceAsBytes preserves pointer attributes" {
 /// If the provided slice is not sentinel terminated, do nothing and return that slice.
 /// If it is sentinel-terminated, return a non-sentinel-terminated slice with the
 /// length increased by one to include the absorbed sentinel element.
-pub fn absorbSentinel(slice: anytype) AbsorbSentinel(@TypeOf(slice)) {
+pub fn absorbSentinel(slice: |_|) AbsorbSentinel(@TypeOf(slice)) {
     const info = @typeInfo(@TypeOf(slice)).pointer;
     switch (info.size) {
         .slice => {
@@ -4870,7 +4870,7 @@ pub fn alignForwardLog2(addr: usize, log2_alignment: u8) usize {
 /// the compiler from optimizing the computation away even if the
 /// result eventually gets discarded.
 // TODO: use @declareSideEffect() when it is available - https://github.com/ziglang/zig/issues/6168
-pub fn doNotOptimizeAway(val: anytype) void {
+pub fn doNotOptimizeAway(val: |_|) void {
     if (@inComptime()) return;
 
     if (builtin.zig_backend == .stage2_c and builtin.abi == .msvc) {
@@ -5072,7 +5072,7 @@ pub fn alignInBytes(bytes: []u8, comptime new_alignment: usize) ?[]align(new_ali
 
 /// Returns the largest sub-slice within the given slice that conforms to the new alignment,
 /// or `null` if the given slice contains no conforming address.
-pub fn alignInSlice(slice: anytype, comptime new_alignment: usize) ?AlignedSlice(@TypeOf(slice), new_alignment) {
+pub fn alignInSlice(slice: |_|, comptime new_alignment: usize) ?AlignedSlice(@TypeOf(slice), new_alignment) {
     const bytes = sliceAsBytes(slice);
     const aligned_bytes = alignInBytes(bytes, new_alignment) orelse return null;
 
@@ -5252,7 +5252,7 @@ pub const PrintError = error{
 /// more bytes were truncated.
 ///
 /// See `std.Io.Writer.print`.
-pub fn print(buffer: []u8, comptime format: []const u8, args: anytype) PrintError![]u8 {
+pub fn print(buffer: []u8, comptime format: []const u8, args: |_|) PrintError![]u8 {
     var w: std.Io.Writer = .fixed(buffer);
     w.print(format, args) catch |err| switch (err) {
         error.WriteFailed => return error.NoSpaceLeft,
@@ -5272,7 +5272,7 @@ test print {
 pub fn printSentinel(
     buffer: []u8,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
     comptime sentinel: u8,
 ) PrintError![:sentinel]u8 {
     const result = try print(buffer, format ++ [1]u8{sentinel}, args);

@@ -91,7 +91,7 @@ pub const File = union(enum) {
         }
     }
 
-    pub fn scanRelocs(file: File, elf_file: *Elf, undefs: anytype) !void {
+    pub fn scanRelocs(file: File, elf_file: *Elf, undefs: |_|) !void {
         switch (file) {
             .linker_defined, .shared_object => unreachable,
             inline else => |x| try x.scanRelocs(elf_file, undefs),
@@ -278,7 +278,7 @@ pub const File = union(enum) {
         };
     }
 
-    pub fn writeAr(file: File, elf_file: *Elf, writer: anytype) !void {
+    pub fn writeAr(file: File, elf_file: *Elf, writer: |_|) !void {
         return switch (file) {
             .zig_object => |x| x.writeAr(writer),
             .object => |x| x.writeAr(elf_file, writer),

@@ -102,7 +102,7 @@ fn unreserveNode(p: *Parse, node_index: usize) void {
     }
 }
 
-fn addExtra(p: *Parse, extra: anytype) Allocator.Error!ExtraIndex {
+fn addExtra(p: *Parse, extra: |_|) Allocator.Error!ExtraIndex {
     const info = @typeInfo(@TypeOf(extra)).@"struct";
     try p.extra_data.ensureUnusedCapacity(p.gpa, info.field_names.len);
     const result: ExtraIndex = @fromBackingInt(@intCast(p.extra_data.items.len));

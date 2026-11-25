@@ -1315,7 +1315,7 @@ pub const Header = struct {
         };
     }
 
-    pub fn init(hdr: anytype, endian: Endian) Header {
+    pub fn init(hdr: |_|, endian: Endian) Header {
         // Converting integers to exhaustive enums using `@enumFromInt` could cause a panic.
         comptime assert(@typeInfo(OSABI).@"enum".mode == .nonexhaustive);
         return .{

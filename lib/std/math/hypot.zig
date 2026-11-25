@@ -20,7 +20,7 @@ const floatTrueMin = math.floatTrueMin;
 /// |  any  | +-inf | +inf  |
 /// |  nan  |  fin  |  nan  |
 /// |  fin  |  nan  |  nan  |
-pub fn hypot(x: anytype, y: anytype) @TypeOf(x, y) {
+pub fn hypot(x: |_|, y: |_|) @TypeOf(x, y) {
     const T = @TypeOf(x, y);
     switch (@typeInfo(T)) {
         .float => {},

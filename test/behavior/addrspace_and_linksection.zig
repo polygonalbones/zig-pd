@@ -16,7 +16,7 @@ test "addrspace on container-level const" {
 
     const S = struct {
         const a: u32 addrspace(.generic) = 123;
-        fn check(ptr: anytype) !void {
+        fn check(ptr: |_|) !void {
             if (ptr.* != 123) return error.TestFailed;
         }
     };
@@ -28,7 +28,7 @@ test "linksection on container-level const" {
     if (linksections == null) return;
     const S = struct {
         const a: u32 linksection(const_linksection) = 123;
-        fn check(ptr: anytype) !void {
+        fn check(ptr: |_|) !void {
             if (ptr.* != 123) return error.TestFailed;
         }
     };
@@ -40,7 +40,7 @@ test "addrspace and linksection on container-level const" {
     if (linksections == null) return;
     const S = struct {
         const a: u32 addrspace(.generic) linksection(const_linksection) = 123;
-        fn check(ptr: anytype) !void {
+        fn check(ptr: |_|) !void {
             if (ptr.* != 123) return error.TestFailed;
         }
     };
@@ -53,7 +53,7 @@ test "addrspace on container-level var" {
 
     const S = struct {
         var a: u32 addrspace(.generic) = 123;
-        fn check(ptr: anytype) !void {
+        fn check(ptr: |_|) !void {
             if (ptr.* != 123) return error.TestFailed;
         }
     };
@@ -64,7 +64,7 @@ test "linksection on container-level var" {
     if (linksections == null) return;
     const S = struct {
         var a: u32 linksection(var_linksection) = 123;
-        fn check(ptr: anytype) !void {
+        fn check(ptr: |_|) !void {
             if (ptr.* != 123) return error.TestFailed;
         }
     };
@@ -75,7 +75,7 @@ test "addrspace and linksection on container-level var" {
     if (linksections == null) return;
     const S = struct {
         var a: u32 addrspace(.generic) linksection(var_linksection) = 123;
-        fn check(ptr: anytype) !void {
+        fn check(ptr: |_|) !void {
             if (ptr.* != 123) return error.TestFailed;
         }
     };
@@ -89,7 +89,7 @@ test "addrspace on fn" {
         fn f() addrspace(.generic) u32 {
             return 123;
         }
-        fn check(fnPtr: anytype) !void {
+        fn check(fnPtr: |_|) !void {
             if (fnPtr() != 123) return error.TestFailed;
         }
     };
@@ -103,7 +103,7 @@ test "linksection on fn" {
         fn f() linksection(fn_linksection) u32 {
             return 123;
         }
-        fn check(fnPtr: anytype) !void {
+        fn check(fnPtr: |_|) !void {
             if (fnPtr() != 123) return error.TestFailed;
         }
     };
@@ -117,7 +117,7 @@ test "addrspace and linksection on fn" {
         fn f() addrspace(.generic) linksection(fn_linksection) u32 {
             return 123;
         }
-        fn check(fnPtr: anytype) !void {
+        fn check(fnPtr: |_|) !void {
             if (fnPtr() != 123) return error.TestFailed;
         }
     };

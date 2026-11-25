@@ -269,7 +269,7 @@ pub fn HashMap(
         /// Otherwise, puts a new item with undefined key and value, and
         /// the `Entry` pointers point to it. Caller must then initialize
         /// the key and value.
-        pub fn getOrPutAdapted(self: *Self, key: anytype, ctx: anytype) Allocator.Error!GetOrPutResult {
+        pub fn getOrPutAdapted(self: *Self, key: |_|, ctx: |_|) Allocator.Error!GetOrPutResult {
             return self.unmanaged.getOrPutContextAdapted(self.allocator, key, ctx, self.ctx);
         }
 
@@ -291,7 +291,7 @@ pub fn HashMap(
         /// the key and value.
         /// If a new entry needs to be stored, this function asserts there
         /// is enough capacity to store it.
-        pub fn getOrPutAssumeCapacityAdapted(self: *Self, key: anytype, ctx: anytype) GetOrPutResult {
+        pub fn getOrPutAssumeCapacityAdapted(self: *Self, key: |_|, ctx: |_|) GetOrPutResult {
             return self.unmanaged.getOrPutAssumeCapacityAdapted(key, ctx);
         }
 
@@ -360,7 +360,7 @@ pub fn HashMap(
             return self.unmanaged.fetchRemoveContext(key, self.ctx);
         }
 
-        pub fn fetchRemoveAdapted(self: *Self, key: anytype, ctx: anytype) ?KV {
+        pub fn fetchRemoveAdapted(self: *Self, key: |_|, ctx: |_|) ?KV {
             return self.unmanaged.fetchRemoveAdapted(key, ctx);
         }
 
@@ -368,14 +368,14 @@ pub fn HashMap(
         pub fn get(self: Self, key: K) ?V {
             return self.unmanaged.getContext(key, self.ctx);
         }
-        pub fn getAdapted(self: Self, key: anytype, ctx: anytype) ?V {
+        pub fn getAdapted(self: Self, key: |_|, ctx: |_|) ?V {
             return self.unmanaged.getAdapted(key, ctx);
         }
 
         pub fn getPtr(self: Self, key: K) ?*V {
             return self.unmanaged.getPtrContext(key, self.ctx);
         }
-        pub fn getPtrAdapted(self: Self, key: anytype, ctx: anytype) ?*V {
+        pub fn getPtrAdapted(self: Self, key: |_|, ctx: |_|) ?*V {
             return self.unmanaged.getPtrAdapted(key, ctx);
         }
 
@@ -383,14 +383,14 @@ pub fn HashMap(
         pub fn getKey(self: Self, key: K) ?K {
             return self.unmanaged.getKeyContext(key, self.ctx);
         }
-        pub fn getKeyAdapted(self: Self, key: anytype, ctx: anytype) ?K {
+        pub fn getKeyAdapted(self: Self, key: |_|, ctx: |_|) ?K {
             return self.unmanaged.getKeyAdapted(key, ctx);
         }
 
         pub fn getKeyPtr(self: Self, key: K) ?*K {
             return self.unmanaged.getKeyPtrContext(key, self.ctx);
         }
-        pub fn getKeyPtrAdapted(self: Self, key: anytype, ctx: anytype) ?*K {
+        pub fn getKeyPtrAdapted(self: Self, key: |_|, ctx: |_|) ?*K {
             return self.unmanaged.getKeyPtrAdapted(key, ctx);
         }
 
@@ -399,7 +399,7 @@ pub fn HashMap(
             return self.unmanaged.getEntryContext(key, self.ctx);
         }
 
-        pub fn getEntryAdapted(self: Self, key: anytype, ctx: anytype) ?Entry {
+        pub fn getEntryAdapted(self: Self, key: |_|, ctx: |_|) ?Entry {
             return self.unmanaged.getEntryAdapted(key, ctx);
         }
 
@@ -408,7 +408,7 @@ pub fn HashMap(
             return self.unmanaged.containsContext(key, self.ctx);
         }
 
-        pub fn containsAdapted(self: Self, key: anytype, ctx: anytype) bool {
+        pub fn containsAdapted(self: Self, key: |_|, ctx: |_|) bool {
             return self.unmanaged.containsAdapted(key, ctx);
         }
 
@@ -424,7 +424,7 @@ pub fn HashMap(
 
         /// TODO: answer the question in these doc comments, does this
         /// increase the unused capacity by one?
-        pub fn removeAdapted(self: *Self, key: anytype, ctx: anytype) bool {
+        pub fn removeAdapted(self: *Self, key: |_|, ctx: |_|) bool {
             return self.unmanaged.removeAdapted(key, ctx);
         }
 
@@ -451,7 +451,7 @@ pub fn HashMap(
         }
 
         /// Creates a copy of this map, using a specified context
-        pub fn cloneWithContext(self: Self, new_ctx: anytype) Allocator.Error!HashMap(K, V, @TypeOf(new_ctx), max_load_percentage) {
+        pub fn cloneWithContext(self: Self, new_ctx: |_|) Allocator.Error!HashMap(K, V, @TypeOf(new_ctx), max_load_percentage) {
             var other = try self.unmanaged.cloneContext(self.allocator, new_ctx);
             return other.promoteContext(self.allocator, new_ctx);
         }
@@ -460,7 +460,7 @@ pub fn HashMap(
         pub fn cloneWithAllocatorAndContext(
             self: Self,
             new_allocator: Allocator,
-            new_ctx: anytype,
+            new_ctx: |_|,
         ) Allocator.Error!HashMap(K, V, @TypeOf(new_ctx), max_load_percentage) {
             var other = try self.unmanaged.cloneContext(new_allocator, new_ctx);
             return other.promoteContext(new_allocator, new_ctx);
@@ -941,7 +941,7 @@ fn Custom(
         pub fn fetchRemoveContext(self: *Self, key: K, ctx: Context) ?KV {
             return self.fetchRemoveAdapted(key, ctx);
         }
-        pub fn fetchRemoveAdapted(self: *Self, key: anytype, ctx: anytype) ?KV {
+        pub fn fetchRemoveAdapted(self: *Self, key: |_|, ctx: |_|) ?KV {
             if (self.getIndex(key, ctx)) |idx| {
                 const old_key = &self.keys()[idx];
                 const old_val = &self.values()[idx];
@@ -961,7 +961,7 @@ fn Custom(
         }
 
         /// Find the index containing the data for the given key.
-        fn getIndex(self: Self, key: anytype, ctx: anytype) ?usize {
+        fn getIndex(self: Self, key: |_|, ctx: |_|) ?usize {
             if (self.size == 0) {
                 // We use cold instead of unlikely to force a jump to this case,
                 // no matter the weight of the opposing side.
@@ -1005,7 +1005,7 @@ fn Custom(
         pub fn getEntryContext(self: Self, key: K, ctx: Context) ?Entry {
             return self.getEntryAdapted(key, ctx);
         }
-        pub fn getEntryAdapted(self: Self, key: anytype, ctx: anytype) ?Entry {
+        pub fn getEntryAdapted(self: Self, key: |_|, ctx: |_|) ?Entry {
             if (self.getIndex(key, ctx)) |idx| {
                 return Entry{
                     .key_ptr = &self.keys()[idx],
@@ -1035,7 +1035,7 @@ fn Custom(
         pub fn getKeyPtrContext(self: Self, key: K, ctx: Context) ?*K {
             return self.getKeyPtrAdapted(key, ctx);
         }
-        pub fn getKeyPtrAdapted(self: Self, key: anytype, ctx: anytype) ?*K {
+        pub fn getKeyPtrAdapted(self: Self, key: |_|, ctx: |_|) ?*K {
             if (self.getIndex(key, ctx)) |idx| {
                 return &self.keys()[idx];
             }
@@ -1051,7 +1051,7 @@ fn Custom(
         pub fn getKeyContext(self: Self, key: K, ctx: Context) ?K {
             return self.getKeyAdapted(key, ctx);
         }
-        pub fn getKeyAdapted(self: Self, key: anytype, ctx: anytype) ?K {
+        pub fn getKeyAdapted(self: Self, key: |_|, ctx: |_|) ?K {
             if (self.getIndex(key, ctx)) |idx| {
                 return self.keys()[idx];
             }
@@ -1067,7 +1067,7 @@ fn Custom(
         pub fn getPtrContext(self: Self, key: K, ctx: Context) ?*V {
             return self.getPtrAdapted(key, ctx);
         }
-        pub fn getPtrAdapted(self: Self, key: anytype, ctx: anytype) ?*V {
+        pub fn getPtrAdapted(self: Self, key: |_|, ctx: |_|) ?*V {
             if (self.getIndex(key, ctx)) |idx| {
                 return &self.values()[idx];
             }
@@ -1083,7 +1083,7 @@ fn Custom(
         pub fn getContext(self: Self, key: K, ctx: Context) ?V {
             return self.getAdapted(key, ctx);
         }
-        pub fn getAdapted(self: Self, key: anytype, ctx: anytype) ?V {
+        pub fn getAdapted(self: Self, key: |_|, ctx: |_|) ?V {
             if (self.getIndex(key, ctx)) |idx| {
                 return self.values()[idx];
             }
@@ -1102,12 +1102,12 @@ fn Custom(
             }
             return gop;
         }
-        pub fn getOrPutAdapted(self: *Self, allocator: Allocator, key: anytype, key_ctx: anytype) Allocator.Error!GetOrPutResult {
+        pub fn getOrPutAdapted(self: *Self, allocator: Allocator, key: |_|, key_ctx: |_|) Allocator.Error!GetOrPutResult {
             if (@sizeOf(Context) != 0)
                 @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call getOrPutContextAdapted instead.");
             return self.getOrPutContextAdapted(allocator, key, key_ctx, undefined);
         }
-        pub fn getOrPutContextAdapted(self: *Self, allocator: Allocator, key: anytype, key_ctx: anytype, ctx: Context) Allocator.Error!GetOrPutResult {
+        pub fn getOrPutContextAdapted(self: *Self, allocator: Allocator, key: |_|, key_ctx: |_|, ctx: Context) Allocator.Error!GetOrPutResult {
             {
                 self.pointer_stability.lock();
                 defer self.pointer_stability.unlock();
@@ -1138,7 +1138,7 @@ fn Custom(
             }
             return result;
         }
-        pub fn getOrPutAssumeCapacityAdapted(self: *Self, key: anytype, ctx: anytype) GetOrPutResult {
+        pub fn getOrPutAssumeCapacityAdapted(self: *Self, key: |_|, ctx: |_|) GetOrPutResult {
 
             // If you get a compile error on this line, it means that your generic hash
             // function is invalid for these parameters.
@@ -1218,7 +1218,7 @@ fn Custom(
         pub fn containsContext(self: Self, key: K, ctx: Context) bool {
             return self.containsAdapted(key, ctx);
         }
-        pub fn containsAdapted(self: Self, key: anytype, ctx: anytype) bool {
+        pub fn containsAdapted(self: Self, key: |_|, ctx: |_|) bool {
             return self.getIndex(key, ctx) != null;
         }
 
@@ -1250,7 +1250,7 @@ fn Custom(
 
         /// TODO: answer the question in these doc comments, does this
         /// increase the unused capacity by one?
-        pub fn removeAdapted(self: *Self, key: anytype, ctx: anytype) bool {
+        pub fn removeAdapted(self: *Self, key: |_|, ctx: |_|) bool {
             if (self.getIndex(key, ctx)) |idx| {
                 self.removeByIndex(idx);
                 return true;
@@ -1300,7 +1300,7 @@ fn Custom(
                 @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call cloneContext instead.");
             return self.cloneContext(allocator, @as(Context, undefined));
         }
-        pub fn cloneContext(self: Self, allocator: Allocator, new_ctx: anytype) Allocator.Error!HashMapUnmanaged(K, V, @TypeOf(new_ctx), max_load_percentage) {
+        pub fn cloneContext(self: Self, allocator: Allocator, new_ctx: |_|) Allocator.Error!HashMapUnmanaged(K, V, @TypeOf(new_ctx), max_load_percentage) {
             var other: HashMapUnmanaged(K, V, @TypeOf(new_ctx), max_load_percentage) = .empty;
             if (self.size == 0)
                 return other;
@@ -1345,7 +1345,7 @@ fn Custom(
         /// After this function is called, there will be no tombstones in
         /// the HashMap, each of the entries is rehashed and any existing
         /// key/value pointers into the HashMap are invalidated.
-        pub fn rehash(self: *Self, ctx: anytype) void {
+        pub fn rehash(self: *Self, ctx: |_|) void {
             const mask = self.capacity() - 1;
 
             var metadata = self.metadata.?;

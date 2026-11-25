@@ -301,7 +301,7 @@ pub const File = union(enum) {
         };
     }
 
-    pub fn writeSymtab(file: File, macho_file: *MachO, ctx: anytype) void {
+    pub fn writeSymtab(file: File, macho_file: *MachO, ctx: |_|) void {
         return switch (file) {
             inline else => |x| x.writeSymtab(macho_file, ctx),
         };
@@ -322,7 +322,7 @@ pub const File = union(enum) {
         };
     }
 
-    pub fn writeAr(file: File, macho_file: *MachO, writer: anytype) !void {
+    pub fn writeAr(file: File, macho_file: *MachO, writer: |_|) !void {
         return switch (file) {
             .dylib, .internal => unreachable,
             .zig_object => |x| x.writeAr(writer),

@@ -47,7 +47,7 @@ const Blob = union(enum) {
         };
     }
 
-    fn write(self: Blob, writer: anytype) !void {
+    fn write(self: Blob, writer: |_|) !void {
         return switch (self) {
             .code_directory => |x| x.write(writer),
             .requirements => |x| x.write(writer),
@@ -121,7 +121,7 @@ const CodeDirectory = struct {
         return @sizeOf(macho.CodeDirectory) + @as(u32, @intCast(self.ident.len + 1 + special_slots + code_slots));
     }
 
-    fn write(self: CodeDirectory, writer: anytype) !void {
+    fn write(self: CodeDirectory, writer: |_|) !void {
         try writer.writeInt(u32, self.inner.magic, .big);
         try writer.writeInt(u32, self.inner.length, .big);
         try writer.writeInt(u32, self.inner.version, .big);
@@ -174,7 +174,7 @@ const Requirements = struct {
         return 3 * @sizeOf(u32);
     }
 
-    fn write(self: Requirements, writer: anytype) !void {
+    fn write(self: Requirements, writer: |_|) !void {
         try writer.writeInt(u32, macho.CSMAGIC_REQUIREMENTS, .big);
         try writer.writeInt(u32, self.size(), .big);
         try writer.writeInt(u32, 0, .big);
@@ -197,7 +197,7 @@ const Entitlements = struct {
         return @as(u32, @intCast(self.inner.len)) + 2 * @sizeOf(u32);
     }
 
-    fn write(self: Entitlements, writer: anytype) !void {
+    fn write(self: Entitlements, writer: |_|) !void {
         try writer.writeInt(u32, macho.CSMAGIC_EMBEDDED_ENTITLEMENTS, .big);
         try writer.writeInt(u32, self.size(), .big);
         try writer.writeAll(self.inner);
@@ -220,7 +220,7 @@ const Signature = struct {
         return 2 * @sizeOf(u32);
     }
 
-    fn write(self: Signature, writer: anytype) !void {
+    fn write(self: Signature, writer: |_|) !void {
         try writer.writeInt(u32, macho.CSMAGIC_BLOBWRAPPER, .big);
         try writer.writeInt(u32, self.size(), .big);
     }

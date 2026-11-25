@@ -114,7 +114,7 @@ pub fn benchTime(io: Io) i96 {
     return Io.Clock.awake.now(io).nanoseconds;
 }
 
-pub fn benchmarkHash(comptime H: anytype, bytes: usize, allocator: std.mem.Allocator, io: Io) !Result {
+pub fn benchmarkHash(comptime H: |_|, bytes: usize, allocator: std.mem.Allocator, io: Io) !Result {
     var blocks = try allocator.alloc(u8, bytes);
     defer allocator.free(blocks);
     random.bytes(blocks);
@@ -158,7 +158,7 @@ pub fn benchmarkHash(comptime H: anytype, bytes: usize, allocator: std.mem.Alloc
     };
 }
 
-pub fn benchmarkHashSmallKeys(comptime H: anytype, key_size: usize, bytes: usize, allocator: std.mem.Allocator, io: Io) !Result {
+pub fn benchmarkHashSmallKeys(comptime H: |_|, key_size: usize, bytes: usize, allocator: std.mem.Allocator, io: Io) !Result {
     var blocks = try allocator.alloc(u8, bytes);
     defer allocator.free(blocks);
     random.bytes(blocks);
@@ -203,7 +203,7 @@ pub fn benchmarkHashSmallKeys(comptime H: anytype, key_size: usize, bytes: usize
 // if you see strange performance changes consider using `.never_inline` or `.always_inline`
 // to ensure the changes are not only due to the optimiser inlining the benchmark differently
 pub fn benchmarkHashSmallKeysArrayPtr(
-    comptime H: anytype,
+    comptime H: |_|,
     comptime key_size: usize,
     bytes: usize,
     allocator: std.mem.Allocator,
@@ -252,7 +252,7 @@ pub fn benchmarkHashSmallKeysArrayPtr(
 // if you see strange performance changes consider using `.never_inline` or `.always_inline`
 // to ensure the changes are not only due to the optimiser inlining the benchmark differently
 pub fn benchmarkHashSmallKeysArray(
-    comptime H: anytype,
+    comptime H: |_|,
     comptime key_size: usize,
     bytes: usize,
     allocator: std.mem.Allocator,
@@ -298,7 +298,7 @@ pub fn benchmarkHashSmallKeysArray(
     };
 }
 
-pub fn benchmarkHashSmallApi(comptime H: anytype, key_size: usize, bytes: usize, allocator: std.mem.Allocator, io: Io) !Result {
+pub fn benchmarkHashSmallApi(comptime H: |_|, key_size: usize, bytes: usize, allocator: std.mem.Allocator, io: Io) !Result {
     var blocks = try allocator.alloc(u8, bytes);
     defer allocator.free(blocks);
     random.bytes(blocks);

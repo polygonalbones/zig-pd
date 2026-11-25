@@ -75,7 +75,7 @@ pub fn benchTime(io: Io) i96 {
     return Io.Clock.awake.now(io).nanoseconds;
 }
 
-pub fn benchmark(comptime H: anytype, io: Io, bytes: usize, comptime block_size: usize) !Result {
+pub fn benchmark(comptime H: |_|, io: Io, bytes: usize, comptime block_size: usize) !Result {
     var rng = blk: {
         if (H.init_u8s) |init| {
             break :blk H.ty.init(init[0..].*);

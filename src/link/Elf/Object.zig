@@ -596,7 +596,7 @@ fn filterRelocs(
     return .{ .start = f_start, .len = f_len };
 }
 
-pub fn scanRelocs(self: *Object, elf_file: *Elf, undefs: anytype) !void {
+pub fn scanRelocs(self: *Object, elf_file: *Elf, undefs: |_|) !void {
     const comp = elf_file.base.comp;
     const gpa = comp.gpa;
     for (self.atoms_indexes.items) |atom_index| {
@@ -759,7 +759,7 @@ pub fn markImportsExports(self: *Object, elf_file: *Elf) void {
     }
 }
 
-pub fn checkDuplicates(self: *Object, dupes: anytype, elf_file: *Elf) error{OutOfMemory}!void {
+pub fn checkDuplicates(self: *Object, dupes: |_|, elf_file: *Elf) error{OutOfMemory}!void {
     const gpa = elf_file.base.comp.gpa;
 
     const first_global = self.first_global orelse return;
@@ -1028,7 +1028,7 @@ pub fn convertCommonSymbols(self: *Object, elf_file: *Elf) !void {
     }
 }
 
-pub fn resolveGroups(self: *Object, elf_file: *Elf, table: anytype) !void {
+pub fn resolveGroups(self: *Object, elf_file: *Elf, table: |_|) !void {
     for (self.groups.items, 0..) |*g, gi| {
         const signature = g.signature(elf_file);
         const gop = try table.getOrPut(signature);
@@ -1142,7 +1142,7 @@ pub fn updateArSize(self: *Object, elf_file: *Elf) !void {
     };
 }
 
-pub fn writeAr(self: Object, elf_file: *Elf, writer: anytype) !void {
+pub fn writeAr(self: Object, elf_file: *Elf, writer: |_|) !void {
     const comp = elf_file.base.comp;
     const gpa = comp.gpa;
     const io = comp.io;

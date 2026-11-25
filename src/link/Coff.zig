@@ -579,7 +579,7 @@ pub const Member = struct {
         @memcpy(&header.end_of_header, std.coff.archive_end_of_header);
     }
 
-    pub fn storeHeaderDecimalStr(field_ptr: anytype, value: u64) void {
+    pub fn storeHeaderDecimalStr(field_ptr: |_|, value: u64) void {
         const array_info = @typeInfo(@typeInfo(@TypeOf(field_ptr)).pointer.child).array;
         assert(array_info.child == u8);
         assert(value < comptime try std.math.powi(u64, 10, array_info.len));
@@ -590,7 +590,7 @@ pub const Member = struct {
         });
     }
 
-    pub fn loadHeaderDecimalStr(field_ptr: anytype, value: u64) void {
+    pub fn loadHeaderDecimalStr(field_ptr: |_|, value: u64) void {
         const array_info = @typeInfo(@typeInfo(@TypeOf(field_ptr)).pointer.child).array;
         assert(array_info.child == u8);
         assert(value < comptime try std.math.powi(u64, 10, array_info.len));
@@ -2495,7 +2495,7 @@ fn TargetAddr(comptime magic: std.coff.OptionalHeader.Magic) type {
     };
 }
 
-fn targetLoad(coff: *const Coff, ptr: anytype) @typeInfo(@TypeOf(ptr)).pointer.child {
+fn targetLoad(coff: *const Coff, ptr: |_|) @typeInfo(@TypeOf(ptr)).pointer.child {
     const Child = @typeInfo(@TypeOf(ptr)).pointer.child;
     return switch (@typeInfo(Child)) {
         else => @compileError(@typeName(Child)),
@@ -2506,7 +2506,7 @@ fn targetLoad(coff: *const Coff, ptr: anytype) @typeInfo(@TypeOf(ptr)).pointer.c
         ),
     };
 }
-fn targetStore(coff: *const Coff, ptr: anytype, val: @typeInfo(@TypeOf(ptr)).pointer.child) void {
+fn targetStore(coff: *const Coff, ptr: |_|, val: @typeInfo(@TypeOf(ptr)).pointer.child) void {
     const Child = @typeInfo(@TypeOf(ptr)).pointer.child;
     return switch (@typeInfo(Child)) {
         else => @compileError(@typeName(Child)),

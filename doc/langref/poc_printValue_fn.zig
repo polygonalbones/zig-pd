@@ -1,5 +1,5 @@
 const Writer = struct {
-    pub fn printValue(self: *Writer, value: anytype) !void {
+    pub fn printValue(self: *Writer, value: |_|) !void {
         switch (@typeInfo(@TypeOf(value))) {
             .int => {
                 return self.writeInt(value);
@@ -20,11 +20,11 @@ const Writer = struct {
         _ = self;
         _ = value;
     }
-    fn writeInt(self: *Writer, value: anytype) !void {
+    fn writeInt(self: *Writer, value: |_|) !void {
         _ = self;
         _ = value;
     }
-    fn writeFloat(self: *Writer, value: anytype) !void {
+    fn writeFloat(self: *Writer, value: |_|) !void {
         _ = self;
         _ = value;
     }

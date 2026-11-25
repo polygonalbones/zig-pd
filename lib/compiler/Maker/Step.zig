@@ -444,12 +444,12 @@ pub fn setFailedCommand(
 
 pub const FailError = error{ OutOfMemory, MakeFailed };
 
-pub fn fail(step: *Step, maker: *const Maker, comptime fmt: []const u8, args: anytype) FailError {
+pub fn fail(step: *Step, maker: *const Maker, comptime fmt: []const u8, args: |_|) FailError {
     try step.addError(maker, fmt, args);
     return error.MakeFailed;
 }
 
-pub fn addError(step: *Step, maker: *const Maker, comptime fmt: []const u8, args: anytype) error{OutOfMemory}!void {
+pub fn addError(step: *Step, maker: *const Maker, comptime fmt: []const u8, args: |_|) error{OutOfMemory}!void {
     const graph = maker.graph;
     const arena = graph.arena; // TODO don't leak into the process_arena
     const msg = try arena.print(fmt, args);

@@ -7,7 +7,7 @@
 pub fn sort(
     comptime T: type,
     items: []T,
-    context: anytype,
+    context: |_|,
     lessThan: *const fn (context: @TypeOf(context), lhs: T, rhs: T) u32,
 ) void {
     _ = items;

@@ -216,7 +216,7 @@ fn isComplete(self: *const Stringify) bool {
 /// assuming the resulting formatted string represents a single complete value;
 /// e.g. `"1"`, `"[]"`, `"[1,2]"`, not `"1,2"`.
 /// This function may be useful for doing your own number formatting.
-pub fn print(self: *Stringify, comptime fmt: []const u8, args: anytype) Error!void {
+pub fn print(self: *Stringify, comptime fmt: []const u8, args: |_|) Error!void {
     if (build_mode_has_safety) assert(self.raw_streaming_mode == .none);
     try self.valueStart();
     try self.writer.print(fmt, args);
@@ -331,13 +331,13 @@ pub fn endObjectFieldRaw(self: *Stringify) void {
 ///  * Zig `[]T`, `[N]T`, `*[N]T`, `@Vector(N, T)`, and similar -> JSON array of the rendering of each item.
 ///  * Zig tuple -> JSON array of the rendering of each item.
 ///  * Zig `struct` -> JSON object with each field in declaration order.
-///      * If the struct declares a method `pub fn jsonStringify(self: *@This(), jw: anytype) !void`, it is called to do the serialization instead of the default behavior. The given `jw` is a pointer to this `Stringify`. See `std.json.Value` for an example.
+///      * If the struct declares a method `pub fn jsonStringify(self: *@This(), jw: |_|) !void`, it is called to do the serialization instead of the default behavior. The given `jw` is a pointer to this `Stringify`. See `std.json.Value` for an example.
 ///      * See `Options.emit_null_optional_fields`.
 ///  * Zig `union(enum)` -> JSON object with one field named for the active tag and a value representing the payload.
 ///      * If the payload is `void`, then the emitted value is `{}`.
-///      * If the union declares a method `pub fn jsonStringify(self: *@This(), jw: anytype) !void`, it is called to do the serialization instead of the default behavior. The given `jw` is a pointer to this `Stringify`.
+///      * If the union declares a method `pub fn jsonStringify(self: *@This(), jw: |_|) !void`, it is called to do the serialization instead of the default behavior. The given `jw` is a pointer to this `Stringify`.
 ///  * Zig `enum` -> JSON string naming the active tag.
-///      * If the enum declares a method `pub fn jsonStringify(self: *@This(), jw: anytype) !void`, it is called to do the serialization instead of the default behavior. The given `jw` is a pointer to this `Stringify`.
+///      * If the enum declares a method `pub fn jsonStringify(self: *@This(), jw: |_|) !void`, it is called to do the serialization instead of the default behavior. The given `jw` is a pointer to this `Stringify`.
 ///      * If the enum is non-exhaustive, unnamed values are rendered as integers.
 ///  * Zig untyped enum literal -> JSON string naming the active tag.
 ///  * Zig error -> JSON string naming the error.
@@ -345,7 +345,7 @@ pub fn endObjectFieldRaw(self: *Stringify) void {
 ///
 /// See also alternative functions `print` and `beginWriteRaw`.
 /// For writing object field names, use `objectField` instead.
-pub fn write(self: *Stringify, v: anytype) Error!void {
+pub fn write(self: *Stringify, v: |_|) Error!void {
     if (build_mode_has_safety) assert(self.raw_streaming_mode == .none);
     const T = @TypeOf(v);
     switch (@typeInfo(T)) {
@@ -570,7 +570,7 @@ pub const Options = struct {
 /// Writes the given value to the `Writer` writer.
 /// See `Stringify` for how the given value is serialized into JSON.
 /// The maximum nesting depth of the output JSON document is 256.
-pub fn value(v: anytype, options: Options, writer: *Writer) Error!void {
+pub fn value(v: |_|, options: Options, writer: *Writer) Error!void {
     var s: Stringify = .{ .writer = writer, .options = options };
     try s.write(v);
 }
@@ -615,7 +615,7 @@ test value {
 /// of taking a writer.
 ///
 /// Caller owns returned memory.
-pub fn valueAlloc(gpa: Allocator, v: anytype, options: Options) error{OutOfMemory}![]u8 {
+pub fn valueAlloc(gpa: Allocator, v: |_|, options: Options) error{OutOfMemory}![]u8 {
     var aw: Writer.Allocating = .init(gpa);
     defer aw.deinit();
     value(v, options, &aw.writer) catch return error.OutOfMemory;
@@ -957,7 +957,7 @@ test "stringify struct with custom stringifier" {
     try testStringify("[\"something special\",42]", struct {
         foo: u32,
         const Self = @This();
-        pub fn jsonStringify(v: @This(), jws: anytype) !void {
+        pub fn jsonStringify(v: @This(), jws: |_|) !void {
             _ = v;
             try jws.beginArray();
             try jws.write("something special");
@@ -967,7 +967,7 @@ test "stringify struct with custom stringifier" {
     }{ .foo = 42 }, .{});
 }
 
-fn testStringify(expected: []const u8, v: anytype, options: Options) !void {
+fn testStringify(expected: []const u8, v: |_|, options: Options) !void {
     var buffer: [4096]u8 = undefined;
     var w: Writer = .fixed(&buffer);
     try value(v, options, &w);

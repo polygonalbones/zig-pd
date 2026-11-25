@@ -122,8 +122,8 @@ inline fn copyBlocksAlignedSource(
 /// that is less than `max_bytes` where `T` is the child type of `src` and
 /// `dest`.
 inline fn copyBlocks(
-    noalias dest: anytype,
-    noalias src: anytype,
+    noalias dest: |_|,
+    noalias src: |_|,
     max_bytes: usize,
 ) void {
     @setRuntimeSafety(false);
@@ -186,7 +186,7 @@ inline fn copyRange4(
     copyFixedLength(dest + last, src + last, copy_len);
 }
 
-fn testMemcpyImpl(comptime memcpyImpl: anytype) !void {
+fn testMemcpyImpl(comptime memcpyImpl: |_|) !void {
     const max_len = 1024;
     var buffer: [max_len + @alignOf(Element) - 1]u8 align(@alignOf(Element)) = undefined;
     for (&buffer, 0..) |*b, i| {

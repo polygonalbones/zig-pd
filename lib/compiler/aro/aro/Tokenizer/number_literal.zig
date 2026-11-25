@@ -435,7 +435,7 @@ pub const Parser = struct {
         };
     };
 
-    fn err(p: *Parser, diagnostic: Diagnostic, args: anytype) !void {
+    fn err(p: *Parser, diagnostic: Diagnostic, args: |_|) !void {
         if (p.comp.diagnostics.effectiveKind(diagnostic) == .off) return;
 
         var bfa_buf: [1024]u8 = undefined;

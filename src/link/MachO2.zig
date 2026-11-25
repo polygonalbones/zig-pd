@@ -1954,7 +1954,7 @@ fn targetPageAlign(macho: *const MachO) MappedFile.Alignment {
         .x86_64 => .fromByteUnits(0x1000),
     };
 }
-fn targetLoad(macho: *const MachO, ptr: anytype) @typeInfo(@TypeOf(ptr)).pointer.child {
+fn targetLoad(macho: *const MachO, ptr: |_|) @typeInfo(@TypeOf(ptr)).pointer.child {
     const pointer_ty = @typeInfo(@TypeOf(ptr)).pointer;
     const Child = pointer_ty.child;
     const alignment = pointer_ty.attrs.@"align" orelse @alignOf(Child);
@@ -1967,7 +1967,7 @@ fn targetLoad(macho: *const MachO, ptr: anytype) @typeInfo(@TypeOf(ptr)).pointer
         ),
     };
 }
-fn targetStore(macho: *const MachO, ptr: anytype, val: @typeInfo(@TypeOf(ptr)).pointer.child) void {
+fn targetStore(macho: *const MachO, ptr: |_|, val: @typeInfo(@TypeOf(ptr)).pointer.child) void {
     const pointer_ty = @typeInfo(@TypeOf(ptr)).pointer;
     const Child = pointer_ty.child;
     const alignment = pointer_ty.attrs.@"align" orelse @alignOf(Child);

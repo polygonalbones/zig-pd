@@ -3412,14 +3412,14 @@ pub fn strtabStringIfExists(self: *const Builder, bytes: []const u8) ?StrtabStri
     );
 }
 
-pub fn strtabStringFmt(self: *Builder, comptime fmt_str: []const u8, fmt_args: anytype) Allocator.Error!StrtabString {
+pub fn strtabStringFmt(self: *Builder, comptime fmt_str: []const u8, fmt_args: |_|) Allocator.Error!StrtabString {
     try self.strtab_string_map.ensureUnusedCapacity(self.gpa, 1);
     try self.strtab_string_bytes.ensureUnusedCapacity(self.gpa, @intCast(std.fmt.count(fmt_str, fmt_args)));
     try self.strtab_string_indices.ensureUnusedCapacity(self.gpa, 1);
     return self.strtabStringFmtAssumeCapacity(fmt_str, fmt_args);
 }
 
-pub fn strtabStringFmtAssumeCapacity(self: *Builder, comptime fmt_str: []const u8, fmt_args: anytype) StrtabString {
+pub fn strtabStringFmtAssumeCapacity(self: *Builder, comptime fmt_str: []const u8, fmt_args: |_|) StrtabString {
     self.strtab_string_bytes.printAssumeCapacity(fmt_str, fmt_args);
     return self.trailingStrtabStringAssumeCapacity();
 }
@@ -7622,7 +7622,7 @@ pub const WipFunction = struct {
             index: Instruction.ExtraIndex = 0,
             items: []u32,
 
-            fn addExtra(wip_extra: *@This(), extra: anytype) Instruction.ExtraIndex {
+            fn addExtra(wip_extra: *@This(), extra: |_|) Instruction.ExtraIndex {
                 const result = wip_extra.index;
                 const info = @typeInfo(@TypeOf(extra)).@"struct";
                 inline for (info.field_names, info.field_types) |field_name, field_type| {
@@ -7648,7 +7648,7 @@ pub const WipFunction = struct {
                 return result;
             }
 
-            fn appendSlice(wip_extra: *@This(), slice: anytype) void {
+            fn appendSlice(wip_extra: *@This(), slice: |_|) void {
                 if (@typeInfo(@TypeOf(slice)).pointer.child == Value)
                     @compileError("use appendMappedValues");
                 const data: []const u32 = @ptrCast(slice);
@@ -7656,7 +7656,7 @@ pub const WipFunction = struct {
                 wip_extra.index += @intCast(data.len);
             }
 
-            fn appendMappedValues(wip_extra: *@This(), vals: []const Value, ctx: anytype) void {
+            fn appendMappedValues(wip_extra: *@This(), vals: []const Value, ctx: |_|) void {
                 for (wip_extra.items[wip_extra.index..][0..vals.len], vals) |*extra, val|
                     extra.* = @backingInt(ctx.map(val));
                 wip_extra.index += @intCast(vals.len);
@@ -8282,7 +8282,7 @@ pub const WipFunction = struct {
         return index;
     }
 
-    fn addExtraAssumeCapacity(self: *WipFunction, extra: anytype) Instruction.ExtraIndex {
+    fn addExtraAssumeCapacity(self: *WipFunction, extra: |_|) Instruction.ExtraIndex {
         const result: Instruction.ExtraIndex = @intCast(self.extra.items.len);
         const info = @typeInfo(@TypeOf(extra)).@"struct";
         inline for (info.field_names, info.field_types) |field_name, field_type| {
@@ -9862,7 +9862,7 @@ pub const Metadata = bitpack struct(u32) {
                 .raw => |node| try w.writeAll(node),
             }
         }
-        inline fn fmt(formatter: *Formatter, prefix: []const u8, node: anytype, special: ?FormatFlags) switch (@TypeOf(node)) {
+        inline fn fmt(formatter: *Formatter, prefix: []const u8, node: |_|, special: ?FormatFlags) switch (@TypeOf(node)) {
             Metadata, Metadata.Optional, ?Metadata => Allocator.Error,
             else => error{},
         }!std.fmt.Alt(FormatData, format) {
@@ -9983,7 +9983,7 @@ pub const Metadata = bitpack struct(u32) {
                 DIGlobalVariable,
                 DIGlobalVariableExpression,
             },
-            nodes: anytype,
+            nodes: |_|,
             w: *Writer,
         ) !void {
             const names = @typeInfo(@TypeOf(nodes)).@"struct".field_names;
@@ -10264,14 +10264,14 @@ pub fn stringIfExists(self: *const Builder, bytes: []const u8) ?String {
     );
 }
 
-pub fn fmt(self: *Builder, comptime fmt_str: []const u8, fmt_args: anytype) Allocator.Error!String {
+pub fn fmt(self: *Builder, comptime fmt_str: []const u8, fmt_args: |_|) Allocator.Error!String {
     try self.string_map.ensureUnusedCapacity(self.gpa, 1);
     try self.string_bytes.ensureUnusedCapacity(self.gpa, @intCast(std.fmt.count(fmt_str, fmt_args)));
     try self.string_indices.ensureUnusedCapacity(self.gpa, 1);
     return self.fmtAssumeCapacity(fmt_str, fmt_args);
 }
 
-pub fn fmtAssumeCapacity(self: *Builder, comptime fmt_str: []const u8, fmt_args: anytype) String {
+pub fn fmtAssumeCapacity(self: *Builder, comptime fmt_str: []const u8, fmt_args: |_|) String {
     self.string_bytes.printAssumeCapacity(fmt_str, fmt_args);
     return self.trailingStringAssumeCapacity();
 }
@@ -10670,7 +10670,7 @@ pub fn getIntrinsic(
     return function_index;
 }
 
-pub fn intConst(self: *Builder, ty: Type, value: anytype) Allocator.Error!Constant {
+pub fn intConst(self: *Builder, ty: Type, value: |_|) Allocator.Error!Constant {
     const int_value = switch (@typeInfo(@TypeOf(value))) {
         .int, .comptime_int => value,
         .@"enum" => @backingInt(value),
@@ -10686,7 +10686,7 @@ pub fn intConst(self: *Builder, ty: Type, value: anytype) Allocator.Error!Consta
     return self.bigIntConst(ty, std.math.big.int.Mutable.init(&limbs, int_value).toConst());
 }
 
-pub fn intValue(self: *Builder, ty: Type, value: anytype) Allocator.Error!Value {
+pub fn intValue(self: *Builder, ty: Type, value: |_|) Allocator.Error!Value {
     return (try self.intConst(ty, value)).toValue();
 }
 
@@ -12439,7 +12439,7 @@ fn getOrPutTypeNoExtraAssumeCapacity(self: *Builder, item: Type.Item) struct { n
     return .{ .new = !gop.found_existing, .type = @fromBackingInt(@intCast(gop.index)) };
 }
 
-fn addTypeExtraAssumeCapacity(self: *Builder, extra: anytype) Type.Item.ExtraIndex {
+fn addTypeExtraAssumeCapacity(self: *Builder, extra: |_|) Type.Item.ExtraIndex {
     const result: Type.Item.ExtraIndex = @intCast(self.type_extra.items.len);
     const info = @typeInfo(@TypeOf(extra)).@"struct";
     inline for (info.field_names, info.field_types) |field_name, field_type| {
@@ -13380,7 +13380,7 @@ fn getOrPutConstantAggregateAssumeCapacity(
     return .{ .new = !gop.found_existing, .constant = @fromBackingInt(@intCast(gop.index)) };
 }
 
-fn addConstantExtraAssumeCapacity(self: *Builder, extra: anytype) Constant.Item.ExtraIndex {
+fn addConstantExtraAssumeCapacity(self: *Builder, extra: |_|) Constant.Item.ExtraIndex {
     const result: Constant.Item.ExtraIndex = @intCast(self.constant_extra.items.len);
     const info = @typeInfo(@TypeOf(extra)).@"struct";
     inline for (info.field_names, info.field_types) |field_name, field_type| {
@@ -13458,7 +13458,7 @@ fn ensureUnusedMetadataCapacity(
     );
 }
 
-fn addMetadataExtraAssumeCapacity(self: *Builder, extra: anytype) Metadata.Item.ExtraIndex {
+fn addMetadataExtraAssumeCapacity(self: *Builder, extra: |_|) Metadata.Item.ExtraIndex {
     const result: Metadata.Item.ExtraIndex = @intCast(self.metadata_extra.items.len);
     const info = @typeInfo(@TypeOf(extra)).@"struct";
     inline for (info.field_names, info.field_types) |field_name, field_type| {
@@ -13551,7 +13551,7 @@ pub fn metadataStringFromStrtabString(
 pub fn metadataStringFmt(
     self: *Builder,
     comptime fmt_str: []const u8,
-    fmt_args: anytype,
+    fmt_args: |_|,
 ) Allocator.Error!Metadata.String {
     try self.metadata_string_map.ensureUnusedCapacity(self.gpa, 1);
     try self.metadata_string_bytes.ensureUnusedCapacity(
@@ -13565,7 +13565,7 @@ pub fn metadataStringFmt(
 pub fn metadataStringFmtAssumeCapacity(
     self: *Builder,
     comptime fmt_str: []const u8,
-    fmt_args: anytype,
+    fmt_args: |_|,
 ) Metadata.String {
     self.metadata_string_bytes.printAssumeCapacity(fmt_str, fmt_args);
     return self.trailingMetadataStringAssumeCapacity();
@@ -14011,7 +14011,7 @@ pub fn resolveDebugForwardReference(self: *Builder, fwd_ref: Metadata, value: Me
     self.metadata_forward_references.items[fwd_ref.index] = value.toOptional();
 }
 
-fn metadataSimpleAssumeCapacity(self: *Builder, tag: Metadata.Tag, value: anytype) Metadata {
+fn metadataSimpleAssumeCapacity(self: *Builder, tag: Metadata.Tag, value: |_|) Metadata {
     const Key = struct {
         tag: Metadata.Tag,
         value: @TypeOf(value),
@@ -14050,7 +14050,7 @@ fn metadataSimpleAssumeCapacity(self: *Builder, tag: Metadata.Tag, value: anytyp
     return .{ .index = @intCast(gop.index), .kind = .node };
 }
 
-fn metadataDistinctAssumeCapacity(self: *Builder, tag: Metadata.Tag, value: anytype) Metadata {
+fn metadataDistinctAssumeCapacity(self: *Builder, tag: Metadata.Tag, value: |_|) Metadata {
     const index = self.metadata_items.len;
     _ = self.metadata_map.entries.addOneAssumeCapacity();
     self.metadata_items.appendAssumeCapacity(.{
@@ -15192,7 +15192,7 @@ pub fn toBitcode(self: *Builder, allocator: Allocator, producer: Producer) bitco
             builder: *const Builder,
             globals: *const std.array_hash_map.Auto(Global.Index, void),
 
-            pub fn get(adapter: @This(), param: anytype) switch (@TypeOf(param)) {
+            pub fn get(adapter: @This(), param: |_|) switch (@TypeOf(param)) {
                 Constant => u32,
                 else => |Param| Param,
             } {
@@ -15640,7 +15640,7 @@ pub fn toBitcode(self: *Builder, allocator: Allocator, producer: Producer) bitco
         const MetadataAdapter = struct {
             constant_adapter: ConstantAdapter,
 
-            pub fn get(adapter: @This(), param: anytype) switch (@TypeOf(param)) {
+            pub fn get(adapter: @This(), param: |_|) switch (@TypeOf(param)) {
                 Metadata, Metadata.Optional, Metadata.String, Metadata.String.Optional, Constant => u32,
                 else => |Result| Result,
             } {
@@ -16077,7 +16077,7 @@ pub fn toBitcode(self: *Builder, allocator: Allocator, producer: Producer) bitco
                 func: *const Function,
                 instruction_index: Function.Instruction.Index,
 
-                pub fn get(adapter: @This(), param: anytype) switch (@TypeOf(param)) {
+                pub fn get(adapter: @This(), param: |_|) switch (@TypeOf(param)) {
                     Value, Constant, FunctionAttributes => u32,
                     else => |Result| Result,
                 } {

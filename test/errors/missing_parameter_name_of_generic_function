@@ -4,7 +4,7 @@
 #}
 
 #write test.zig {
-fn dump(anytype) void {}
+fn dump(|_|) void {}
 export fn entry() void {
     var a: u8 = 9;
     dump((&a).*);

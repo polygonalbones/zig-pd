@@ -43,6 +43,6 @@ const std = @import("std");
 #}
 #update
 #check errors {
-test.zig:3:9: error: expected type 'fn (anytype, anytype) noreturn', found 'fn () void'
+test.zig:3:9: error: expected type 'fn (|_|, |_|) noreturn', found 'fn () void'
 test.zig:3:9: note: non-generic function cannot cast into a generic function
 #}

@@ -2,7 +2,7 @@ const math = @import("math.zig");
 const imax = math.imax;
 const imin = math.imin;
 
-fn accessSlice(comptime array: anytype) !void {
+fn accessSlice(comptime array: |_|) !void {
     var slice: []const @typeInfo(@TypeOf(array)).array.child = undefined;
     slice = &array;
     inline for (0.., &array) |ct_index, *elem| {
@@ -40,7 +40,7 @@ test accessSlice {
     });
 }
 
-fn accessVector(comptime init: anytype) !void {
+fn accessVector(comptime init: |_|) !void {
     const Vector = @TypeOf(init);
     const Elem = @typeInfo(Vector).vector.child;
     const ct_vals: [2]Elem = switch (Elem) {

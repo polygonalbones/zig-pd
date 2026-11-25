@@ -3140,7 +3140,7 @@ const ScanDeclIter = struct {
     pass: enum { named, unnamed },
     unnamed_test_index: usize = 0,
 
-    fn avoidNameConflict(iter: *ScanDeclIter, comptime fmt: []const u8, args: anytype) !InternPool.NullTerminatedString {
+    fn avoidNameConflict(iter: *ScanDeclIter, comptime fmt: []const u8, args: |_|) !InternPool.NullTerminatedString {
         const pt = iter.pt;
         const ip = &pt.zcu.intern_pool;
         const comp = pt.zcu.comp;
@@ -3843,7 +3843,7 @@ pub fn reportRetryableFileError(
     pt: Zcu.PerThread,
     file_index: Zcu.File.Index,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) error{OutOfMemory}!void {
     const zcu = pt.zcu;
     const comp = zcu.comp;
@@ -4112,7 +4112,7 @@ pub fn undefRef(pt: Zcu.PerThread, ty: Type) Allocator.Error!Air.Inst.Ref {
     return .fromValue(try pt.undefValue(ty));
 }
 
-pub fn intValue(pt: Zcu.PerThread, ty: Type, x: anytype) Allocator.Error!Value {
+pub fn intValue(pt: Zcu.PerThread, ty: Type, x: |_|) Allocator.Error!Value {
     if (std.math.cast(u64, x)) |casted| return pt.intValue_u64(ty, casted);
     if (std.math.cast(i64, x)) |casted| return pt.intValue_i64(ty, casted);
     var limbs_buffer: [4]usize = undefined;
@@ -4120,7 +4120,7 @@ pub fn intValue(pt: Zcu.PerThread, ty: Type, x: anytype) Allocator.Error!Value {
     return pt.intValue_big(ty, big_int.toConst());
 }
 
-pub fn intRef(pt: Zcu.PerThread, ty: Type, x: anytype) Allocator.Error!Air.Inst.Ref {
+pub fn intRef(pt: Zcu.PerThread, ty: Type, x: |_|) Allocator.Error!Air.Inst.Ref {
     return Air.internedToRef((try pt.intValue(ty, x)).toIntern());
 }
 
@@ -4208,7 +4208,7 @@ pub fn aggregateSplatValue(pt: Zcu.PerThread, ty: Type, repeated_elem: Value) Al
 
 /// This function casts the float representation down to the representation of the type, potentially
 /// losing data if the representation wasn't correct.
-pub fn floatValue(pt: Zcu.PerThread, ty: Type, x: anytype) Allocator.Error!Value {
+pub fn floatValue(pt: Zcu.PerThread, ty: Type, x: |_|) Allocator.Error!Value {
     const storage: InternPool.Key.Float.Storage = switch (ty.floatBits(pt.zcu.getTarget())) {
         16 => .{ .f16 = @as(f16, @floatCast(x)) },
         32 => .{ .f32 = @as(f32, @floatCast(x)) },

@@ -445,7 +445,7 @@ pub const Wip = struct {
         return index;
     }
 
-    pub fn printString(wip: *Wip, comptime fmt: []const u8, args: anytype) Allocator.Error!String {
+    pub fn printString(wip: *Wip, comptime fmt: []const u8, args: |_|) Allocator.Error!String {
         const gpa = wip.gpa;
         const index: String = @intCast(wip.string_bytes.items.len);
         try wip.string_bytes.print(gpa, fmt, args);
@@ -751,14 +751,14 @@ pub const Wip = struct {
         return src_loc;
     }
 
-    fn addExtra(wip: *Wip, extra: anytype) Allocator.Error!u32 {
+    fn addExtra(wip: *Wip, extra: |_|) Allocator.Error!u32 {
         const gpa = wip.gpa;
         const fields = @typeInfo(@TypeOf(extra)).@"struct".field_names;
         try wip.extra.ensureUnusedCapacity(gpa, fields.len);
         return addExtraAssumeCapacity(wip, extra);
     }
 
-    fn addExtraAssumeCapacity(wip: *Wip, extra: anytype) u32 {
+    fn addExtraAssumeCapacity(wip: *Wip, extra: |_|) u32 {
         const fields = @typeInfo(@TypeOf(extra)).@"struct".field_names;
         const result: u32 = @intCast(wip.extra.items.len);
         wip.extra.items.len += fields.len;
@@ -766,7 +766,7 @@ pub const Wip = struct {
         return result;
     }
 
-    fn setExtra(wip: *Wip, index: usize, extra: anytype) void {
+    fn setExtra(wip: *Wip, index: usize, extra: |_|) void {
         const extra_info = @typeInfo(@TypeOf(extra)).@"struct";
         const field_names = extra_info.field_names;
         const field_types = extra_info.field_types;

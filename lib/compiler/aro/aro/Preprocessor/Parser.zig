@@ -26,7 +26,7 @@ pub const Value = union(enum) {
     signed: intmax,
     unsigned: uintmax,
 
-    fn init(val: anytype) Value {
+    fn init(val: |_|) Value {
         return switch (@TypeOf(val)) {
             comptime_int => .{ .signed = val },
             bool => .{ .signed = @intFromBool(val) },

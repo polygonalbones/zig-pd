@@ -499,7 +499,7 @@ const BinaryElfOutput = struct {
         return segment.offset <= section.elfOffset and (segment.offset + segment.filesz) >= (section.elfOffset + section.fileSize);
     }
 
-    fn sectionValidForOutput(shdr: anytype) bool {
+    fn sectionValidForOutput(shdr: |_|) bool {
         return shdr.sh_type != elf.SHT_NOBITS and
             ((shdr.sh_flags & elf.SHF_ALLOC) == elf.SHF_ALLOC);
     }

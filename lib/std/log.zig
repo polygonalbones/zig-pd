@@ -65,7 +65,7 @@ fn log(
     comptime level: Level,
     comptime scope: @EnumLiteral(),
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) void {
     if (comptime !logEnabled(level, scope)) return;
 
@@ -97,7 +97,7 @@ pub fn defaultLog(
     comptime level: Level,
     comptime scope: @EnumLiteral(),
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) void {
     const io = std.Options.debug_io;
     const prev = io.swapCancelProtection(.blocked);
@@ -112,7 +112,7 @@ pub fn defaultLogFileTerminal(
     comptime level: Level,
     comptime scope: @EnumLiteral(),
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
     t: std.Io.Terminal,
 ) std.Io.Writer.Error!void {
     t.setColor(switch (level) {
@@ -141,7 +141,7 @@ pub fn scoped(comptime scope: @EnumLiteral()) type {
         /// be followed by the program exiting.
         pub fn err(
             comptime format: []const u8,
-            args: anytype,
+            args: |_|,
         ) void {
             @branchHint(.cold);
             log(.err, scope, format, args);
@@ -152,7 +152,7 @@ pub fn scoped(comptime scope: @EnumLiteral()) type {
         /// circumstances would be worth investigating.
         pub fn warn(
             comptime format: []const u8,
-            args: anytype,
+            args: |_|,
         ) void {
             log(.warn, scope, format, args);
         }
@@ -161,7 +161,7 @@ pub fn scoped(comptime scope: @EnumLiteral()) type {
         /// general messages about the state of the program.
         pub fn info(
             comptime format: []const u8,
-            args: anytype,
+            args: |_|,
         ) void {
             log(.info, scope, format, args);
         }
@@ -170,7 +170,7 @@ pub fn scoped(comptime scope: @EnumLiteral()) type {
         /// messages which are only useful for debugging.
         pub fn debug(
             comptime format: []const u8,
-            args: anytype,
+            args: |_|,
         ) void {
             log(.debug, scope, format, args);
         }

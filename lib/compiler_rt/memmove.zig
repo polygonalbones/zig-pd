@@ -169,8 +169,8 @@ inline fn copyBlocksAlignedSource(
 /// that is less than `max_bytes` where `T` is the child type of `src` and
 /// `dest`; `max_bytes` must be at least `@sizeOf(T)`.
 inline fn copyBlocks(
-    dest: anytype,
-    src: anytype,
+    dest: |_|,
+    src: |_|,
     max_bytes: usize,
 ) void {
     @setRuntimeSafety(compiler_rt.test_safety);

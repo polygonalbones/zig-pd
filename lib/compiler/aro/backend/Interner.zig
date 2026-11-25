@@ -754,13 +754,13 @@ pub fn put(i: *Interner, gpa: Allocator, key: Key) !Ref {
     return @fromBackingInt(@intCast(gop.index));
 }
 
-fn addExtra(i: *Interner, gpa: Allocator, extra: anytype) Allocator.Error!u32 {
+fn addExtra(i: *Interner, gpa: Allocator, extra: |_|) Allocator.Error!u32 {
     const field_count = @typeInfo(@TypeOf(extra)).@"struct".field_names.len;
     try i.extra.ensureUnusedCapacity(gpa, field_count);
     return i.addExtraAssumeCapacity(extra);
 }
 
-fn addExtraAssumeCapacity(i: *Interner, extra: anytype) u32 {
+fn addExtraAssumeCapacity(i: *Interner, extra: |_|) u32 {
     const result = @as(u32, @intCast(i.extra.items.len));
     const info = @typeInfo(@TypeOf(extra)).@"struct";
     inline for (info.field_names, info.field_types) |field_name, field_type| {

@@ -13,7 +13,7 @@ const Complex = cmath.Complex;
 const ldexp_cexp = @import("ldexp.zig").ldexp_cexp;
 
 /// Returns the hyperbolic arc-cosine of z.
-pub fn cosh(z: anytype) Complex(@TypeOf(z.re, z.im)) {
+pub fn cosh(z: |_|) Complex(@TypeOf(z.re, z.im)) {
     const T = @TypeOf(z.re, z.im);
     return switch (T) {
         f32 => cosh32(z),

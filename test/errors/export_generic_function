@@ -5,7 +5,7 @@
 #}
 
 #write test.zig {
-export fn foo(num: anytype) i32 {
+export fn foo(num: |_|) i32 {
     _ = num;
     return 0;
 }

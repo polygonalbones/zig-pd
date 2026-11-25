@@ -246,26 +246,26 @@ pub const lgamma = @import("math/gamma.zig").lgamma;
 /// Sine trigonometric function on a floating point number.
 /// Uses a dedicated hardware instruction when available.
 /// This is the same as calling the builtin @sin
-pub inline fn sin(value: anytype) @TypeOf(value) {
+pub inline fn sin(value: |_|) @TypeOf(value) {
     return @sin(value);
 }
 
 /// Cosine trigonometric function on a floating point number.
 /// Uses a dedicated hardware instruction when available.
 /// This is the same as calling the builtin @cos
-pub inline fn cos(value: anytype) @TypeOf(value) {
+pub inline fn cos(value: |_|) @TypeOf(value) {
     return @cos(value);
 }
 
 /// Tangent trigonometric function on a floating point number.
 /// Uses a dedicated hardware instruction when available.
 /// This is the same as calling the builtin @tan
-pub inline fn tan(value: anytype) @TypeOf(value) {
+pub inline fn tan(value: |_|) @TypeOf(value) {
     return @tan(value);
 }
 
 /// Converts an angle in radians to degrees. T must be a float or comptime number or a vector of floats.
-pub fn radiansToDegrees(ang: anytype) if (@TypeOf(ang) == comptime_int) comptime_float else @TypeOf(ang) {
+pub fn radiansToDegrees(ang: |_|) if (@TypeOf(ang) == comptime_int) comptime_float else @TypeOf(ang) {
     const T = @TypeOf(ang);
     switch (@typeInfo(T)) {
         .float, .comptime_float, .comptime_int => return ang * deg_per_rad,
@@ -300,7 +300,7 @@ test radiansToDegrees {
 }
 
 /// Converts an angle in degrees to radians. T must be a float or comptime number or a vector of floats.
-pub fn degreesToRadians(ang: anytype) if (@TypeOf(ang) == comptime_int) comptime_float else @TypeOf(ang) {
+pub fn degreesToRadians(ang: |_|) if (@TypeOf(ang) == comptime_int) comptime_float else @TypeOf(ang) {
     const T = @TypeOf(ang);
     switch (@typeInfo(T)) {
         .float, .comptime_float, .comptime_int => return ang * rad_per_deg,
@@ -331,14 +331,14 @@ test degreesToRadians {
 /// Base-e exponential function on a floating point number.
 /// Uses a dedicated hardware instruction when available.
 /// This is the same as calling the builtin @exp
-pub inline fn exp(value: anytype) @TypeOf(value) {
+pub inline fn exp(value: |_|) @TypeOf(value) {
     return @exp(value);
 }
 
 /// Base-2 exponential function on a floating point number.
 /// Uses a dedicated hardware instruction when available.
 /// This is the same as calling the builtin @exp2
-pub inline fn exp2(value: anytype) @TypeOf(value) {
+pub inline fn exp2(value: |_|) @TypeOf(value) {
     return @exp2(value);
 }
 
@@ -440,7 +440,7 @@ pub fn Min(comptime A: type, comptime B: type) type {
 ///         |
 /// ```
 /// Limit x to the half-open interval [-r, r).
-pub fn wrap(x: anytype, r: anytype) @TypeOf(x) {
+pub fn wrap(x: |_|, r: |_|) @TypeOf(x) {
     const info_x = @typeInfo(@TypeOf(x));
     const info_r = @typeInfo(@TypeOf(r));
     if (info_x == .int and info_x.int.signedness != .signed) {
@@ -523,7 +523,7 @@ test wrap {
 ///         |
 /// ```
 /// Limit val to the inclusive range [lower, upper].
-pub fn clamp(val: anytype, lower: anytype, upper: anytype) @TypeOf(val, lower, upper) {
+pub fn clamp(val: |_|, lower: |_|, upper: |_|) @TypeOf(val, lower, upper) {
     const T = @TypeOf(val, lower, upper);
     switch (@typeInfo(T)) {
         .int, .float, .comptime_int, .comptime_float => assert(lower <= upper),
@@ -580,7 +580,7 @@ pub fn sub(comptime T: type, a: T, b: T) (error{Overflow}!T) {
     return ov[0];
 }
 
-pub fn negate(x: anytype) !@TypeOf(x) {
+pub fn negate(x: |_|) !@TypeOf(x) {
     return sub(@TypeOf(x), 0, x);
 }
 
@@ -595,7 +595,7 @@ pub fn shlExact(comptime T: type, a: T, shift_amt: Log2Int(T)) !T {
 
 /// Shifts left. Overflowed bits are truncated.
 /// A negative shift amount results in a right shift.
-pub fn shl(comptime T: type, a: T, shift_amt: anytype) T {
+pub fn shl(comptime T: type, a: T, shift_amt: |_|) T {
     const is_shl = shift_amt >= 0;
     const abs_shift_amt = @abs(shift_amt);
     const casted_shift_amt = casted_shift_amt: switch (@typeInfo(T)) {
@@ -644,7 +644,7 @@ test shl {
 
 /// Shifts right. Overflowed bits are truncated.
 /// A negative shift amount results in a left shift.
-pub fn shr(comptime T: type, a: T, shift_amt: anytype) T {
+pub fn shr(comptime T: type, a: T, shift_amt: |_|) T {
     const is_shl = shift_amt < 0;
     const abs_shift_amt = @abs(shift_amt);
     const casted_shift_amt = casted_shift_amt: switch (@typeInfo(T)) {
@@ -693,7 +693,7 @@ test shr {
 
 /// Rotates right. Only unsigned values can be rotated.  Negative shift
 /// values result in shift modulo the bit count.
-pub fn rotr(comptime T: type, x: T, r: anytype) T {
+pub fn rotr(comptime T: type, x: T, r: |_|) T {
     if (@typeInfo(T) == .vector) {
         const C = @typeInfo(T).vector.child;
         if (C == u0) return @splat(0);
@@ -736,7 +736,7 @@ test rotr {
 
 /// Rotates left. Only unsigned values can be rotated.  Negative shift
 /// values result in shift modulo the bit count.
-pub fn rotl(comptime T: type, x: T, r: anytype) T {
+pub fn rotl(comptime T: type, x: T, r: |_|) T {
     if (@typeInfo(T) == .vector) {
         const C = @typeInfo(T).vector.child;
         if (C == u0) return @splat(0);
@@ -1042,7 +1042,7 @@ fn testRem() !void {
 
 /// Returns the negation of the integer parameter.
 /// Result is a signed integer.
-pub fn negateCast(x: anytype) !@Int(.signed, @bitSizeOf(@TypeOf(x))) {
+pub fn negateCast(x: |_|) !@Int(.signed, @bitSizeOf(@TypeOf(x))) {
     if (@typeInfo(@TypeOf(x)).int.signedness == .signed) return negate(x);
 
     const int = @Int(.signed, @bitSizeOf(@TypeOf(x)));
@@ -1065,7 +1065,7 @@ test negateCast {
 
 /// Cast an integer to a different integer type. If the value doesn't fit,
 /// return null.
-pub fn cast(comptime T: type, x: anytype) ?T {
+pub fn cast(comptime T: type, x: |_|) ?T {
     comptime assert(@typeInfo(T) == .int); // must pass an integer
     const is_comptime = @TypeOf(x) == comptime_int;
     comptime assert(is_comptime or @typeInfo(@TypeOf(x)) == .int); // must pass an integer
@@ -1108,13 +1108,13 @@ fn AlignCastResult(comptime alignment: Alignment, comptime Ptr: type) type {
 }
 
 /// Align cast a pointer but return an error if it's the wrong alignment
-pub fn alignCast(comptime alignment: Alignment, ptr: anytype) AlignCastError!AlignCastResult(alignment, @TypeOf(ptr)) {
+pub fn alignCast(comptime alignment: Alignment, ptr: |_|) AlignCastError!AlignCastResult(alignment, @TypeOf(ptr)) {
     if (alignment.check(@intFromPtr(ptr))) return @alignCast(ptr);
     return error.UnalignedMemory;
 }
 
 /// Asserts `int > 0`.
-pub fn isPowerOfTwo(int: anytype) bool {
+pub fn isPowerOfTwo(int: |_|) bool {
     assert(int > 0);
     return (int & (int - 1)) == 0;
 }
@@ -1150,21 +1150,21 @@ test ByteAlignedInt {
 /// If two integers are equally close, rounds away from zero.
 /// Uses a dedicated hardware instruction when available.
 /// This is the same as calling the builtin @round
-pub inline fn round(value: anytype) @TypeOf(value) {
+pub inline fn round(value: |_|) @TypeOf(value) {
     return @round(value);
 }
 
 /// Rounds the given floating point number to an integer, towards zero.
 /// Uses a dedicated hardware instruction when available.
 /// This is the same as calling the builtin @trunc
-pub inline fn trunc(value: anytype) @TypeOf(value) {
+pub inline fn trunc(value: |_|) @TypeOf(value) {
     return @trunc(value);
 }
 
 /// Returns the largest integral value not greater than the given floating point number.
 /// Uses a dedicated hardware instruction when available.
 /// This is the same as calling the builtin @floor
-pub inline fn floor(value: anytype) @TypeOf(value) {
+pub inline fn floor(value: |_|) @TypeOf(value) {
     return @floor(value);
 }
 
@@ -1199,7 +1199,7 @@ fn testFloorPowerOfTwo() !void {
 /// Returns the smallest integral value not less than the given floating point number.
 /// Uses a dedicated hardware instruction when available.
 /// This is the same as calling the builtin @ceil
-pub inline fn ceil(value: anytype) @TypeOf(value) {
+pub inline fn ceil(value: |_|) @TypeOf(value) {
     return @ceil(value);
 }
 
@@ -1321,7 +1321,7 @@ test log2_int_ceil {
 /// Cast a value to a different type. If the value doesn't fit in, or
 /// can't be perfectly represented by, the new type, it will be
 /// converted to the closest possible representation.
-pub fn lossyCast(comptime T: type, value: anytype) T {
+pub fn lossyCast(comptime T: type, value: |_|) T {
     switch (@typeInfo(T)) {
         .float => {
             switch (@typeInfo(@TypeOf(value))) {
@@ -1379,7 +1379,7 @@ test lossyCast {
 ///
 /// This does not guarantee returning *b* if *t* is 1 due to floating-point errors.
 /// This is monotonic.
-pub fn lerp(a: anytype, b: anytype, t: anytype) @TypeOf(a, b, t) {
+pub fn lerp(a: |_|, b: |_|, t: |_|) @TypeOf(a, b, t) {
     const Type = @TypeOf(a, b, t);
     return @mulAdd(Type, b - a, t, a);
 }
@@ -1602,7 +1602,7 @@ pub const Order = enum {
 };
 
 /// Given two numbers, this function returns the order they are with respect to each other.
-pub fn order(a: anytype, b: anytype) Order {
+pub fn order(a: |_|, b: |_|) Order {
     if (a == b) {
         return .eq;
     } else if (a < b) {
@@ -1655,7 +1655,7 @@ pub const CompareOperator = enum {
 /// This function does the same thing as comparison operators, however the
 /// operator is a runtime-known enum value. Works on any operands that
 /// support comparison operators.
-pub fn compare(a: anytype, op: CompareOperator, b: anytype) bool {
+pub fn compare(a: |_|, op: CompareOperator, b: |_|) bool {
     return switch (op) {
         .lt => a < b,
         .lte => a <= b,
@@ -1740,7 +1740,7 @@ test boolMask {
 }
 
 /// Return the mod of `num` with the smallest integer type
-pub fn comptimeMod(num: anytype, comptime denom: comptime_int) IntFittingRange(0, denom - 1) {
+pub fn comptimeMod(num: |_|, comptime denom: comptime_int) IntFittingRange(0, denom - 1) {
     return @as(IntFittingRange(0, denom - 1), @intCast(@mod(num, denom)));
 }
 
@@ -1777,7 +1777,7 @@ fn SignOf(T: type) type {
 /// Unsigned integer types will always return 0 or 1.
 /// The returned integer type is the smallest that fits the possible values.
 /// Branchless.
-pub inline fn sign(n: anytype) SignOf(@TypeOf(n)) {
+pub inline fn sign(n: |_|) SignOf(@TypeOf(n)) {
     const T = SignOf(@TypeOf(n));
     const zero: T = if (@typeInfo(T) == .vector) @splat(0) else 0;
     const pos: T = @intCast(@intFromBool(n > zero));
@@ -1869,7 +1869,7 @@ test sign {
 /// Increases the bit width of an integer by copying the most significant bit.
 /// This results in the input and output having the same arithmetic value, when
 /// interpreted as two's complement integers.
-pub fn signExtend(To: type, n: anytype) To {
+pub fn signExtend(To: type, n: |_|) To {
     const From = @TypeOf(n);
     if (From == u0) return 0;
     const FromSigned = @Int(.signed, @typeInfo(From).int.bits);

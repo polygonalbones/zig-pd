@@ -1016,7 +1016,7 @@ fn evalPragma(pp: *Preprocessor, name_tok: TokenWithExpansionLocs, pragma_start:
 
 /// Get raw token source string.
 /// Returned slice is invalidated when comp.generated_buf is updated.
-pub fn tokSlice(pp: *const Preprocessor, token: anytype) []const u8 {
+pub fn tokSlice(pp: *const Preprocessor, token: |_|) []const u8 {
     if (token.id.lexeme()) |some| return some;
     const source = pp.comp.getSource(token.source);
     return source.buf[token.start..token.end];
@@ -1036,7 +1036,7 @@ fn tokFromRaw(raw: RawToken) TokenWithExpansionLocs {
 
 pub const Diagnostic = @import("Preprocessor/Diagnostic.zig");
 
-pub fn err(pp: *const Preprocessor, loc: anytype, diagnostic: Diagnostic, args: anytype) Compilation.Error!void {
+pub fn err(pp: *const Preprocessor, loc: |_|, diagnostic: Diagnostic, args: |_|) Compilation.Error!void {
     if (pp.diagnostics.effectiveKind(diagnostic) == .off) return;
     const old_suppress_system = pp.diagnostics.state.suppress_system_headers;
     defer pp.diagnostics.state.suppress_system_headers = old_suppress_system;
@@ -1071,7 +1071,7 @@ pub fn err(pp: *const Preprocessor, loc: anytype, diagnostic: Diagnostic, args: 
     }, true);
 }
 
-fn fatal(pp: *Preprocessor, raw: RawToken, comptime fmt: []const u8, args: anytype) Compilation.Error {
+fn fatal(pp: *Preprocessor, raw: RawToken, comptime fmt: []const u8, args: |_|) Compilation.Error {
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, pp.comp.gpa);
     var allocating: std.Io.Writer.Allocating = .init(bfa.allocator());
@@ -1110,7 +1110,7 @@ fn fatalNotFound(pp: *Preprocessor, tok: TokenWithExpansionLocs, filename: []con
     unreachable; // should've returned FatalError
 }
 
-fn verboseLog(pp: *Preprocessor, raw: RawToken, comptime fmt: []const u8, args: anytype) void {
+fn verboseLog(pp: *Preprocessor, raw: RawToken, comptime fmt: []const u8, args: |_|) void {
     @branchHint(.cold);
     const source = pp.comp.getSource(raw.source);
     const line_col = source.lineCol(.{ .id = raw.source, .line = raw.line, .byte_offset = raw.start });
@@ -2758,7 +2758,7 @@ fn expandMacro(pp: *Preprocessor, tokenizer: *Tokenizer, raw: RawToken) MacroErr
     } });
 }
 
-fn expandedSliceExtra(pp: *const Preprocessor, tok: anytype, macro_ws_handling: enum { single_macro_ws, preserve_macro_ws }) []const u8 {
+fn expandedSliceExtra(pp: *const Preprocessor, tok: |_|, macro_ws_handling: enum { single_macro_ws, preserve_macro_ws }) []const u8 {
     if (tok.id.lexeme()) |some| {
         if (!tok.id.allowsDigraphs(pp.comp.langopts) and !(tok.id == .macro_ws and macro_ws_handling == .preserve_macro_ws)) return some;
     }
@@ -2780,7 +2780,7 @@ fn expandedSliceExtra(pp: *const Preprocessor, tok: anytype, macro_ws_handling: 
 }
 
 /// Get expanded token source string.
-pub fn expandedSlice(pp: *const Preprocessor, tok: anytype) []const u8 {
+pub fn expandedSlice(pp: *const Preprocessor, tok: |_|) []const u8 {
     return pp.expandedSliceExtra(tok, .single_macro_ws);
 }
 

@@ -134,7 +134,7 @@ pub const Options = struct {
         comptime message_level: log.Level,
         comptime scope: @EnumLiteral(),
         comptime format: []const u8,
-        args: anytype,
+        args: |_|,
     ) void = log.defaultLog,
 
     /// Overrides `std.heap.page_size_min`.

@@ -328,7 +328,7 @@ fn deinit(runner: *Runner) void {
 }
 
 const FailError = error{AlreadyReported} || std.mem.Allocator.Error || std.Io.Cancelable;
-fn fail(runner: *Runner, comptime fmt: []const u8, args: anytype) FailError {
+fn fail(runner: *Runner, comptime fmt: []const u8, args: |_|) FailError {
     return runner.failString(try runner.eb_wip.printString(fmt, args));
 }
 fn failString(runner: *Runner, msg: std.zig.ErrorBundle.String) FailError {
@@ -881,7 +881,7 @@ pub const SourceReader = struct {
         s: *SourceReader,
         src_loc: []const u8,
         comptime fmt: []const u8,
-        args: anytype,
+        args: |_|,
     ) FailError {
         return s.failString(src_loc, try s.eb_wip.printString(fmt, args));
     }
@@ -1115,7 +1115,7 @@ const Update = struct {
         }
     }
 
-    fn fail(update: *const Update, comptime fmt: []const u8, args: anytype) FailError {
+    fn fail(update: *const Update, comptime fmt: []const u8, args: |_|) FailError {
         return update.failString(try update.runner.eb_wip.printString(fmt, args));
     }
     fn failString(update: *const Update, msg: std.zig.ErrorBundle.String) FailError {
@@ -1147,7 +1147,7 @@ const Update = struct {
         update: *const Update,
         src: ContentsSrc,
         comptime fmt: []const u8,
-        args: anytype,
+        args: |_|,
     ) FailError {
         return update.failContentsString(src, try update.runner.eb_wip.printString(fmt, args));
     }
@@ -3583,7 +3583,7 @@ pub fn main(init: std.process.Init) (std.mem.Allocator.Error || std.Io.Cancelabl
     };
     return if (success) 0 else 1;
 }
-fn fatal(comptime fmt: []const u8, args: anytype) u8 {
+fn fatal(comptime fmt: []const u8, args: |_|) u8 {
     std.log.err(fmt, args);
     return 1;
 }
@@ -3811,7 +3811,7 @@ fn log(
     comptime level: std.log.Level,
     comptime scope: @EnumLiteral(),
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) void {
     if (@backingInt(level) > @backingInt(global_log_level)) return;
     std.log.defaultLog(level, scope, format, args);

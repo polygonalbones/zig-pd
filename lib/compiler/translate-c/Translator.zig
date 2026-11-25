@@ -178,10 +178,10 @@ pub fn addTopLevelDecl(t: *Translator, name: []const u8, decl_node: ZigNode) !vo
 
 fn fail(
     t: *Translator,
-    err: anytype,
+    err: |_|,
     source_loc: TokenIndex,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) (@TypeOf(err) || error{OutOfMemory}) {
     try t.warn(&t.global_scope.base, source_loc, format, args);
     return err;
@@ -193,7 +193,7 @@ pub fn failDecl(
     tok_idx: TokenIndex,
     name: []const u8,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) Error!void {
     const loc = t.tree.tokens.items(.loc)[tok_idx];
     return t.failDeclExtra(scope, loc, name, format, args);
@@ -205,7 +205,7 @@ pub fn failDeclExtra(
     loc: aro.Source.Location,
     name: []const u8,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) Error!void {
     // location
     // pub const name = @compileError(msg);
@@ -232,7 +232,7 @@ pub fn failDeclExtra(
     }
 }
 
-fn warn(t: *Translator, scope: *Scope, tok_idx: TokenIndex, comptime format: []const u8, args: anytype) !void {
+fn warn(t: *Translator, scope: *Scope, tok_idx: TokenIndex, comptime format: []const u8, args: |_|) !void {
     const loc = t.tree.tokens.items(.loc)[tok_idx];
     const str = try t.locStr(loc);
     const value = try t.arena.print("// {s}: warning: " ++ format, .{str} ++ args);
@@ -4177,7 +4177,7 @@ fn createIntNode(t: *Translator, int: aro.Value) !ZigNode {
     return res;
 }
 
-fn createNumberNode(t: *Translator, num: anytype) !ZigNode {
+fn createNumberNode(t: *Translator, num: |_|) !ZigNode {
     const str = try t.arena.print("{d}", .{num});
     return ZigTag.integer_literal.create(t.arena, str);
 }
@@ -4243,7 +4243,7 @@ fn vectorTypeInfo(t: *Translator, vec_node: ZigNode, field: []const u8) TransErr
 
 /// Returns true if the given array length qualifies as a flexible array member
 /// under the current -fstrict-flex-arrays level.
-fn isFlexibleArrayLen(t: *const Translator, len: anytype) bool {
+fn isFlexibleArrayLen(t: *const Translator, len: |_|) bool {
     return switch (t.strict_flex_arrays) {
         .@"0" => true,
         .@"1" => switch (len) {

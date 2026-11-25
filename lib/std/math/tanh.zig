@@ -17,7 +17,7 @@ const maxInt = std.math.maxInt;
 ///  - tanh(+-0)   = +-0
 ///  - tanh(+-inf) = +-1
 ///  - tanh(nan)   = nan
-pub fn tanh(x: anytype) @TypeOf(x) {
+pub fn tanh(x: |_|) @TypeOf(x) {
     const T = @TypeOf(x);
     return switch (T) {
         f32 => tanh32(x),

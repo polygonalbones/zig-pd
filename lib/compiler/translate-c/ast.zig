@@ -898,7 +898,7 @@ const Context = struct {
     extra_data: std.ArrayList(u32) = .empty,
     tokens: std.zig.Ast.TokenList = .empty,
 
-    fn addTokenFmt(c: *Context, tag: TokenTag, comptime format: []const u8, args: anytype) Allocator.Error!TokenIndex {
+    fn addTokenFmt(c: *Context, tag: TokenTag, comptime format: []const u8, args: |_|) Allocator.Error!TokenIndex {
         const start_index = c.buf.items.len;
         try c.buf.print(c.gpa, format ++ " ", args);
 
@@ -934,7 +934,7 @@ const Context = struct {
         return result;
     }
 
-    fn addExtra(c: *Context, extra: anytype) Allocator.Error!std.zig.Ast.ExtraIndex {
+    fn addExtra(c: *Context, extra: |_|) Allocator.Error!std.zig.Ast.ExtraIndex {
         const field_names = comptime std.meta.fieldNames(@TypeOf(extra));
         const field_types = comptime std.meta.fieldTypes(@TypeOf(extra));
         try c.extra_data.ensureUnusedCapacity(c.gpa, field_names.len);

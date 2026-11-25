@@ -44,7 +44,7 @@ pub const Aes256Siv = AesSiv(crypto.core.aes.Aes256);
 /// The total key size is double the AES key size (256 bits for AES-128-SIV, 512 bits for AES-256-SIV).
 ///
 /// Defined in RFC 5297.
-fn AesSiv(comptime Aes: anytype) type {
+fn AesSiv(comptime Aes: |_|) type {
     debug.assert(Aes.block.block_length == 16);
 
     return struct {

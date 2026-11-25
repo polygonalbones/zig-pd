@@ -183,7 +183,7 @@ fn expectArgOrFatal(args: []const [:0]const u8, index_ptr: *usize, first: []cons
     return arg;
 }
 
-fn fatalWithHint(comptime f: []const u8, args: anytype) noreturn {
+fn fatalWithHint(comptime f: []const u8, args: |_|) noreturn {
     log.info("to access the help menu: zig build -h", .{});
     fatal(f, args);
 }

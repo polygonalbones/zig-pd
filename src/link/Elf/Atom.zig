@@ -297,7 +297,7 @@ pub fn scanRelocsRequiresCode(self: Atom, elf_file: *Elf) bool {
     return false;
 }
 
-pub fn scanRelocs(self: Atom, elf_file: *Elf, code: ?[]const u8, undefs: anytype) RelocError!void {
+pub fn scanRelocs(self: Atom, elf_file: *Elf, code: ?[]const u8, undefs: |_|) RelocError!void {
     const cpu_arch = elf_file.getTarget().cpu.arch;
     const file_ptr = self.file(elf_file).?;
     const rels = self.relocs(elf_file);
@@ -583,7 +583,7 @@ fn reportUndefined(
     elf_file: *Elf,
     sym: *const Symbol,
     rel: elf.Elf64_Rela,
-    undefs: anytype,
+    undefs: |_|,
 ) !bool {
     const comp = elf_file.base.comp;
     const gpa = comp.gpa;
@@ -792,7 +792,7 @@ fn applyDynamicReloc(value: i64, code: []u8, r_offset: usize) void {
     mem.writeInt(i64, code[r_offset..][0..8], value, .little);
 }
 
-pub fn resolveRelocsNonAlloc(self: Atom, elf_file: *Elf, code: []u8, undefs: anytype) !void {
+pub fn resolveRelocsNonAlloc(self: Atom, elf_file: *Elf, code: []u8, undefs: |_|) !void {
     relocs_log.debug("0x{x}: {s}", .{ self.address(elf_file), self.name(elf_file) });
 
     const cpu_arch = elf_file.getTarget().cpu.arch;

@@ -185,7 +185,7 @@ pub const Decode = struct {
         reader: *Reader,
         allocating: *Writer.Allocating,
         /// `CircularBuffer` or `std.compress.lzma2.AccumBuffer`.
-        buffer: anytype,
+        buffer: |_|,
         decoder: *RangeDecoder,
         n_read: *u64,
     ) !ProcessingStatus {
@@ -266,7 +266,7 @@ pub const Decode = struct {
         self: *Decode,
         reader: *Reader,
         /// `CircularBuffer` or `std.compress.lzma2.AccumBuffer`.
-        buffer: anytype,
+        buffer: |_|,
         decoder: *RangeDecoder,
         n_read: *u64,
     ) !u8 {

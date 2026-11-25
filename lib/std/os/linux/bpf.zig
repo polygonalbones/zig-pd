@@ -534,7 +534,7 @@ pub const Insn = bitpack struct {
         imm: i32,
     };
 
-    fn imm_reg(code: u8, dst: Reg, src: anytype, off: i16) Insn {
+    fn imm_reg(code: u8, dst: Reg, src: |_|, off: i16) Insn {
         const imm_or_reg = if (@TypeOf(src) == Reg or @typeInfo(@TypeOf(src)) == .enum_literal)
             ImmOrReg{ .reg = @as(Reg, src) }
         else
@@ -560,7 +560,7 @@ pub const Insn = bitpack struct {
         };
     }
 
-    pub fn alu(comptime width: comptime_int, op: AluOp, dst: Reg, src: anytype) Insn {
+    pub fn alu(comptime width: comptime_int, op: AluOp, dst: Reg, src: |_|) Insn {
         const width_bitfield = switch (width) {
             32 => ALU,
             64 => ALU64,
@@ -570,39 +570,39 @@ pub const Insn = bitpack struct {
         return imm_reg(width_bitfield | @backingInt(op), dst, src, 0);
     }
 
-    pub fn mov(dst: Reg, src: anytype) Insn {
+    pub fn mov(dst: Reg, src: |_|) Insn {
         return alu(64, .mov, dst, src);
     }
 
-    pub fn add(dst: Reg, src: anytype) Insn {
+    pub fn add(dst: Reg, src: |_|) Insn {
         return alu(64, .add, dst, src);
     }
 
-    pub fn sub(dst: Reg, src: anytype) Insn {
+    pub fn sub(dst: Reg, src: |_|) Insn {
         return alu(64, .sub, dst, src);
     }
 
-    pub fn mul(dst: Reg, src: anytype) Insn {
+    pub fn mul(dst: Reg, src: |_|) Insn {
         return alu(64, .mul, dst, src);
     }
 
-    pub fn div(dst: Reg, src: anytype) Insn {
+    pub fn div(dst: Reg, src: |_|) Insn {
         return alu(64, .div, dst, src);
     }
 
-    pub fn alu_or(dst: Reg, src: anytype) Insn {
+    pub fn alu_or(dst: Reg, src: |_|) Insn {
         return alu(64, .alu_or, dst, src);
     }
 
-    pub fn alu_and(dst: Reg, src: anytype) Insn {
+    pub fn alu_and(dst: Reg, src: |_|) Insn {
         return alu(64, .alu_and, dst, src);
     }
 
-    pub fn lsh(dst: Reg, src: anytype) Insn {
+    pub fn lsh(dst: Reg, src: |_|) Insn {
         return alu(64, .lsh, dst, src);
     }
 
-    pub fn rsh(dst: Reg, src: anytype) Insn {
+    pub fn rsh(dst: Reg, src: |_|) Insn {
         return alu(64, .rsh, dst, src);
     }
 
@@ -610,19 +610,19 @@ pub const Insn = bitpack struct {
         return alu(64, .neg, dst, 0);
     }
 
-    pub fn mod(dst: Reg, src: anytype) Insn {
+    pub fn mod(dst: Reg, src: |_|) Insn {
         return alu(64, .mod, dst, src);
     }
 
-    pub fn xor(dst: Reg, src: anytype) Insn {
+    pub fn xor(dst: Reg, src: |_|) Insn {
         return alu(64, .xor, dst, src);
     }
 
-    pub fn arsh(dst: Reg, src: anytype) Insn {
+    pub fn arsh(dst: Reg, src: |_|) Insn {
         return alu(64, .arsh, dst, src);
     }
 
-    pub fn jmp(op: JmpOp, dst: Reg, src: anytype, off: i16) Insn {
+    pub fn jmp(op: JmpOp, dst: Reg, src: |_|, off: i16) Insn {
         return imm_reg(JMP | @backingInt(op), dst, src, off);
     }
 
@@ -630,47 +630,47 @@ pub const Insn = bitpack struct {
         return jmp(.ja, .r0, 0, off);
     }
 
-    pub fn jeq(dst: Reg, src: anytype, off: i16) Insn {
+    pub fn jeq(dst: Reg, src: |_|, off: i16) Insn {
         return jmp(.jeq, dst, src, off);
     }
 
-    pub fn jgt(dst: Reg, src: anytype, off: i16) Insn {
+    pub fn jgt(dst: Reg, src: |_|, off: i16) Insn {
         return jmp(.jgt, dst, src, off);
     }
 
-    pub fn jge(dst: Reg, src: anytype, off: i16) Insn {
+    pub fn jge(dst: Reg, src: |_|, off: i16) Insn {
         return jmp(.jge, dst, src, off);
     }
 
-    pub fn jlt(dst: Reg, src: anytype, off: i16) Insn {
+    pub fn jlt(dst: Reg, src: |_|, off: i16) Insn {
         return jmp(.jlt, dst, src, off);
     }
 
-    pub fn jle(dst: Reg, src: anytype, off: i16) Insn {
+    pub fn jle(dst: Reg, src: |_|, off: i16) Insn {
         return jmp(.jle, dst, src, off);
     }
 
-    pub fn jset(dst: Reg, src: anytype, off: i16) Insn {
+    pub fn jset(dst: Reg, src: |_|, off: i16) Insn {
         return jmp(.jset, dst, src, off);
     }
 
-    pub fn jne(dst: Reg, src: anytype, off: i16) Insn {
+    pub fn jne(dst: Reg, src: |_|, off: i16) Insn {
         return jmp(.jne, dst, src, off);
     }
 
-    pub fn jsgt(dst: Reg, src: anytype, off: i16) Insn {
+    pub fn jsgt(dst: Reg, src: |_|, off: i16) Insn {
         return jmp(.jsgt, dst, src, off);
     }
 
-    pub fn jsge(dst: Reg, src: anytype, off: i16) Insn {
+    pub fn jsge(dst: Reg, src: |_|, off: i16) Insn {
         return jmp(.jsge, dst, src, off);
     }
 
-    pub fn jslt(dst: Reg, src: anytype, off: i16) Insn {
+    pub fn jslt(dst: Reg, src: |_|, off: i16) Insn {
         return jmp(.jslt, dst, src, off);
     }
 
-    pub fn jsle(dst: Reg, src: anytype, off: i16) Insn {
+    pub fn jsle(dst: Reg, src: |_|, off: i16) Insn {
         return jmp(.jsle, dst, src, off);
     }
 

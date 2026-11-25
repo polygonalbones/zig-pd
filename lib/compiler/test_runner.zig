@@ -347,7 +347,7 @@ pub fn log(
     comptime message_level: std.log.Level,
     comptime scope: @EnumLiteral(),
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) void {
     @disableInstrumentation();
     if (@backingInt(message_level) <= @backingInt(std.log.Level.err)) {
@@ -542,7 +542,7 @@ var fuzz_runner: if (builtin.fuzz) struct {
 } else void = undefined;
 
 pub fn fuzz(
-    context: anytype,
+    context: |_|,
     comptime testOne: fn (context: @TypeOf(context), *std.testing.Smith) anyerror!void,
     options: testing.FuzzInputOptions,
 ) anyerror!void {

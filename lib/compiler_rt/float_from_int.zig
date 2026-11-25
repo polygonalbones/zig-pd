@@ -460,7 +460,7 @@ pub fn f128_floatFromInt_unsigned(a: []const u8) f128 {
     return floatFromBigInt(f128, .unsigned, @ptrCast(@alignCast(a)));
 }
 
-inline fn floatFromInt(comptime T: type, x: anytype) T {
+inline fn floatFromInt(comptime T: type, x: |_|) T {
     if (x == 0) return 0;
 
     // Various constants whose values follow from the type parameters.

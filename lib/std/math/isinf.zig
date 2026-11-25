@@ -3,7 +3,7 @@ const math = std.math;
 const expect = std.testing.expect;
 
 /// Returns whether x is an infinity, ignoring sign.
-pub inline fn isInf(x: anytype) bool {
+pub inline fn isInf(x: |_|) bool {
     const T = @TypeOf(x);
     const TBits = @Int(.unsigned, @typeInfo(T).float.bits);
     const remove_sign = ~@as(TBits, 0) >> 1;
@@ -11,12 +11,12 @@ pub inline fn isInf(x: anytype) bool {
 }
 
 /// Returns whether x is an infinity with a positive sign.
-pub inline fn isPositiveInf(x: anytype) bool {
+pub inline fn isPositiveInf(x: |_|) bool {
     return x == math.inf(@TypeOf(x));
 }
 
 /// Returns whether x is an infinity with a negative sign.
-pub inline fn isNegativeInf(x: anytype) bool {
+pub inline fn isNegativeInf(x: |_|) bool {
     return x == -math.inf(@TypeOf(x));
 }
 

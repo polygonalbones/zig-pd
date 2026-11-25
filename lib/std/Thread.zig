@@ -341,7 +341,7 @@ pub const SpawnError = error{
 /// `config` can be used as hints to the platform for how to spawn and execute the `function`.
 /// The caller must eventually either call `join()` to wait for the thread to finish and free its resources
 /// or call `detach()` to excuse the caller from calling `join()` and have the thread clean up its resources on completion.
-pub fn spawn(config: SpawnConfig, comptime function: anytype, args: anytype) SpawnError!Thread {
+pub fn spawn(config: SpawnConfig, comptime function: |_|, args: |_|) SpawnError!Thread {
     if (builtin.single_threaded) {
         @compileError("Cannot spawn thread when building in single-threaded mode");
     }
@@ -398,7 +398,7 @@ const Completion = std.atomic.Value(enum(if (builtin.zig_backend == .stage2_risc
 
 /// Performs implementation-agnostic thread setup (`maybeAttachSignalStack`), then calls the given
 /// thread entry point `f` with `args` and handles the result.
-fn callFn(comptime f: anytype, args: anytype) switch (Impl) {
+fn callFn(comptime f: |_|, args: |_|) switch (Impl) {
     WindowsThreadImpl => windows.NTSTATUS,
     LinuxThreadImpl => u8,
     PosixThreadImpl => ?*anyopaque,
@@ -472,7 +472,7 @@ const UnsupportedImpl = struct {
         return unsupported({});
     }
 
-    fn spawn(config: SpawnConfig, comptime f: anytype, args: anytype) !Impl {
+    fn spawn(config: SpawnConfig, comptime f: |_|, args: |_|) !Impl {
         return unsupported(.{ config, f, args });
     }
 
@@ -488,7 +488,7 @@ const UnsupportedImpl = struct {
         return unsupported(self);
     }
 
-    fn unsupported(unused: anytype) noreturn {
+    fn unsupported(unused: |_|) noreturn {
         _ = unused;
         @compileError("Unsupported operating system " ++ @tagName(native_os));
     }
@@ -520,7 +520,7 @@ const WindowsThreadImpl = struct {
         }
     };
 
-    fn spawn(config: SpawnConfig, comptime f: anytype, args: anytype) !Impl {
+    fn spawn(config: SpawnConfig, comptime f: |_|, args: |_|) !Impl {
         const Args = @TypeOf(args);
         const Instance = struct {
             fn_args: Args,
@@ -742,7 +742,7 @@ const PosixThreadImpl = struct {
 
     handle: ThreadHandle,
 
-    fn spawn(config: SpawnConfig, comptime f: anytype, args: anytype) !Impl {
+    fn spawn(config: SpawnConfig, comptime f: |_|, args: |_|) !Impl {
         const Args = @TypeOf(args);
         const allocator = std.heap.c_allocator;
 
@@ -905,7 +905,7 @@ const WasiThreadImpl = struct {
         }
     }
 
-    fn spawn(config: std.Thread.SpawnConfig, comptime f: anytype, args: anytype) SpawnError!WasiThreadImpl {
+    fn spawn(config: std.Thread.SpawnConfig, comptime f: |_|, args: |_|) SpawnError!WasiThreadImpl {
         if (config.allocator == null) {
             @panic("an allocator is required to spawn a WASI thread");
         }
@@ -1453,7 +1453,7 @@ const LinuxThreadImpl = struct {
     /// Provided by compiler-rt.
     extern fn __zig_elf_static_tls_fill(area: [*]u8) usize;
 
-    fn spawn(config: SpawnConfig, comptime f: anytype, args: anytype) !Impl {
+    fn spawn(config: SpawnConfig, comptime f: |_|, args: |_|) !Impl {
         const page_size = std.heap.pageSize();
         const Args = @TypeOf(args);
         const Instance = struct {

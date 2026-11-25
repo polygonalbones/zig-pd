@@ -1,6 +1,6 @@
 const Writer = struct {
     /// Calls print and then flushes the buffer.
-    pub fn print(self: *Writer, comptime format: []const u8, args: anytype) anyerror!void {
+    pub fn print(self: *Writer, comptime format: []const u8, args: |_|) anyerror!void {
         const State = enum {
             start,
             open_brace,
@@ -67,7 +67,7 @@ const Writer = struct {
         _ = self;
         _ = value;
     }
-    pub fn printValue(self: *Writer, value: anytype) !void {
+    pub fn printValue(self: *Writer, value: |_|) !void {
         _ = self;
         _ = value;
     }

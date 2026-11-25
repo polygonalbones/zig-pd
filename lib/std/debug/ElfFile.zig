@@ -384,7 +384,7 @@ fn loadSeparateDebugFile(
     main_loaded: *LoadInnerResult,
     opt_crc: ?u32,
     comptime fmt: []const u8,
-    args: anytype,
+    args: |_|,
 ) Allocator.Error!?[]align(std.heap.page_size_min) const u8 {
     const path = try arena.print(fmt, args);
     const elf_file = Io.Dir.cwd().openFile(io, path, .{}) catch return null;

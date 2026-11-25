@@ -11,7 +11,7 @@ const cmath = math.complex;
 const Complex = cmath.Complex;
 
 /// Returns the arc-tangent of z.
-pub fn atan(z: anytype) Complex(@TypeOf(z.re, z.im)) {
+pub fn atan(z: |_|) Complex(@TypeOf(z.re, z.im)) {
     const T = @TypeOf(z.re, z.im);
     return switch (T) {
         f32 => atan32(z),

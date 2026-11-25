@@ -292,13 +292,13 @@ fn getString(map: *const Map, index: u32) struct { []const u8, u32 } {
     };
 }
 
-pub fn attrs(map: *const Map, opt_node: anytype) []const Attribute.Map.Ref {
+pub fn attrs(map: *const Map, opt_node: |_|) []const Attribute.Map.Ref {
     const node: Tree.Node.Index = opt_node.unpack() orelse return &.{};
     const index, const len = map.decl_attrs.get(node) orelse return &.{};
     return @ptrCast(map.extra.items[index..][0..len]);
 }
 
-pub fn getAttribute(map: *const Map, opt_node: anytype, tag: Attribute.Tag) ?Attribute {
+pub fn getAttribute(map: *const Map, opt_node: |_|, tag: Attribute.Tag) ?Attribute {
     const node: Tree.Node.Index = opt_node.unpack() orelse return null;
     const node_attrs = map.attrs(node);
 
@@ -311,7 +311,7 @@ pub fn getAttribute(map: *const Map, opt_node: anytype, tag: Attribute.Tag) ?Att
     return null;
 }
 
-pub fn requestedAlignment(map: *const Map, opt_node: anytype, comp: *const Compilation) ?u32 {
+pub fn requestedAlignment(map: *const Map, opt_node: |_|, comp: *const Compilation) ?u32 {
     const node: Tree.Node.Index = opt_node.unpack() orelse return null;
     var max_requested: ?u32 = null;
     for (map.attrs(node)) |ref| {
@@ -326,7 +326,7 @@ pub fn requestedAlignment(map: *const Map, opt_node: anytype, comp: *const Compi
     return max_requested;
 }
 
-pub fn hasAttribute(map: *const Map, opt_node: anytype, tag: Attribute.Tag) bool {
+pub fn hasAttribute(map: *const Map, opt_node: |_|, tag: Attribute.Tag) bool {
     const node: Tree.Node.Index = opt_node.unpack() orelse return false;
     for (map.attrs(node)) |ref| {
         const attr = map.get(ref);

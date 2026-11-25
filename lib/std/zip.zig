@@ -177,7 +177,7 @@ fn isBadFilename(filename: []const u8) bool {
     return false;
 }
 
-fn isMaxInt(uint: anytype) bool {
+fn isMaxInt(uint: |_|) bool {
     return uint == std.math.maxInt(@TypeOf(uint));
 }
 

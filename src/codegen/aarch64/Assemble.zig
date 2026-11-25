@@ -34,7 +34,7 @@ pub fn nextInstruction(as: *Assemble) !?Instruction {
     return error.InvalidSyntax;
 }
 
-fn zonCast(comptime Result: type, zon_value: anytype, symbols: anytype) Result {
+fn zonCast(comptime Result: type, zon_value: |_|, symbols: |_|) Result {
     const ZonValue = @TypeOf(zon_value);
     const Symbols = @TypeOf(symbols);
     switch (@typeInfo(ZonValue)) {

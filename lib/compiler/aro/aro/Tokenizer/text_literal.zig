@@ -150,7 +150,7 @@ pub const Kind = enum {
 pub const Ascii = struct {
     val: u7,
 
-    pub fn init(val: anytype) Ascii {
+    pub fn init(val: |_|) Ascii {
         return .{ .val = @intCast(val) };
     }
 
@@ -401,14 +401,14 @@ pub const Parser = struct {
         // };
     };
 
-    pub fn err(p: *Parser, diagnostic: Diagnostic, args: anytype) !void {
+    pub fn err(p: *Parser, diagnostic: Diagnostic, args: |_|) !void {
         defer p.offset = 0;
         if (p.errored) return;
         defer p.errored = true;
         try p.warn(diagnostic, args);
     }
 
-    pub fn warn(p: *Parser, diagnostic: Diagnostic, args: anytype) Compilation.Error!void {
+    pub fn warn(p: *Parser, diagnostic: Diagnostic, args: |_|) Compilation.Error!void {
         defer p.offset = 0;
         if (p.errored) return;
         if (p.comp.diagnostics.effectiveKind(diagnostic) == .off) return;

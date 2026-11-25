@@ -54,7 +54,7 @@ fn expect(mt: *MacroTranslator, expected_id: CToken.Id) ParseError!void {
     mt.i += 1;
 }
 
-fn fail(mt: *MacroTranslator, comptime fmt: []const u8, args: anytype) !void {
+fn fail(mt: *MacroTranslator, comptime fmt: []const u8, args: |_|) !void {
     return mt.t.failDeclExtra(&mt.t.global_scope.base, mt.macro.loc, mt.name, fmt, args);
 }
 

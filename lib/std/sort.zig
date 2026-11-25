@@ -16,7 +16,7 @@ pub const pdqContext = @import("sort/pdq.zig").pdqContext;
 pub fn insertion(
     comptime T: type,
     items: []T,
-    context: anytype,
+    context: |_|,
     comptime lessThanFn: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) void {
     const Context = struct {
@@ -39,7 +39,7 @@ pub fn insertion(
 /// `context` must have methods `swap` and `lessThan`,
 /// which each take 2 `usize` parameters indicating the index of an item.
 /// Sorts in ascending order with respect to `lessThan`.
-pub fn insertionContext(a: usize, b: usize, context: anytype) void {
+pub fn insertionContext(a: usize, b: usize, context: |_|) void {
     assert(a <= b);
 
     var i = a + 1;
@@ -57,7 +57,7 @@ pub fn insertionContext(a: usize, b: usize, context: anytype) void {
 pub fn heap(
     comptime T: type,
     items: []T,
-    context: anytype,
+    context: |_|,
     comptime lessThanFn: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) void {
     const Context = struct {
@@ -80,7 +80,7 @@ pub fn heap(
 /// `context` must have methods `swap` and `lessThan`,
 /// which each take 2 `usize` parameters indicating the index of an item.
 /// Sorts in ascending order with respect to `lessThan`.
-pub fn heapContext(a: usize, b: usize, context: anytype) void {
+pub fn heapContext(a: usize, b: usize, context: |_|) void {
     assert(a <= b);
     // build the heap in linear time.
     var i = a + (b - a) / 2;
@@ -98,7 +98,7 @@ pub fn heapContext(a: usize, b: usize, context: anytype) void {
     }
 }
 
-fn siftDown(a: usize, target: usize, b: usize, context: anytype) void {
+fn siftDown(a: usize, target: usize, b: usize, context: |_|) void {
     var cur = target;
     while (true) {
         // When we don't overflow from the multiply below, the following expression equals (2*cur) - (2*a) + a + 1
@@ -151,14 +151,14 @@ const asc_i32 = asc(i32);
 const desc_u8 = desc(u8);
 const desc_i32 = desc(i32);
 
-const sort_funcs = &[_]fn (comptime type, anytype, anytype, comptime anytype) void{
+const sort_funcs = &[_]fn (comptime type, |_|, |_|, comptime |_|) void{
     block,
     pdq,
     insertion,
     heap,
 };
 
-const context_sort_funcs = &[_]fn (usize, usize, anytype) void{
+const context_sort_funcs = &[_]fn (usize, usize, |_|) void{
     // blockContext,
     pdqContext,
     insertionContext,
@@ -450,7 +450,7 @@ test "sort fuzz testing" {
 pub fn binarySearch(
     comptime T: type,
     items: []const T,
-    context: anytype,
+    context: |_|,
     comptime compareFn: fn (@TypeOf(context), T) std.math.Order,
 ) ?usize {
     var low: usize = 0;
@@ -534,7 +534,7 @@ test binarySearch {
 pub fn lowerBound(
     comptime T: type,
     items: []const T,
-    context: anytype,
+    context: |_|,
     comptime compareFn: fn (@TypeOf(context), T) std.math.Order,
 ) usize {
     const S = struct {
@@ -604,7 +604,7 @@ test lowerBound {
 pub fn upperBound(
     comptime T: type,
     items: []const T,
-    context: anytype,
+    context: |_|,
     comptime compareFn: fn (@TypeOf(context), T) std.math.Order,
 ) usize {
     const S = struct {
@@ -675,7 +675,7 @@ test upperBound {
 pub fn partitionPoint(
     comptime T: type,
     items: []const T,
-    context: anytype,
+    context: |_|,
     comptime predicate: fn (@TypeOf(context), T) bool,
 ) usize {
     var it: usize = 0;
@@ -771,7 +771,7 @@ test partitionPoint {
 pub fn equalRange(
     comptime T: type,
     items: []const T,
-    context: anytype,
+    context: |_|,
     comptime compareFn: fn (@TypeOf(context), T) std.math.Order,
 ) struct { usize, usize } {
     var low: usize = 0;
@@ -846,7 +846,7 @@ test equalRange {
 pub fn argMin(
     comptime T: type,
     items: []const T,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) ?usize {
     if (items.len == 0) {
@@ -878,7 +878,7 @@ test argMin {
 pub fn min(
     comptime T: type,
     items: []const T,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (context: @TypeOf(context), lhs: T, rhs: T) bool,
 ) ?T {
     const i = argMin(T, items, context, lessThan) orelse return null;
@@ -898,7 +898,7 @@ test min {
 pub fn argMax(
     comptime T: type,
     items: []const T,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (context: @TypeOf(context), lhs: T, rhs: T) bool,
 ) ?usize {
     if (items.len == 0) {
@@ -930,7 +930,7 @@ test argMax {
 pub fn max(
     comptime T: type,
     items: []const T,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (context: @TypeOf(context), lhs: T, rhs: T) bool,
 ) ?T {
     const i = argMax(T, items, context, lessThan) orelse return null;
@@ -950,7 +950,7 @@ test max {
 pub fn isSorted(
     comptime T: type,
     items: []const T,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (context: @TypeOf(context), lhs: T, rhs: T) bool,
 ) bool {
     var i: usize = 1;

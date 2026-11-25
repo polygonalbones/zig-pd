@@ -13,7 +13,7 @@ pub const Aes256Ocb = AesOcb(aes.Aes256);
 const Block = [16]u8;
 
 /// AES-OCB (RFC 7253 - https://competitions.cr.yp.to/round3/ocbv11.pdf)
-fn AesOcb(comptime Aes: anytype) type {
+fn AesOcb(comptime Aes: |_|) type {
     const EncryptCtx = aes.AesEncryptCtx(Aes);
     const DecryptCtx = aes.AesDecryptCtx(Aes);
 

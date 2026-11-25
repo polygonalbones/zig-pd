@@ -423,7 +423,7 @@ pub fn FieldEnum(comptime T: type) type {
     return @Enum(IntTag, .exhaustive, field_names, &std.simd.iota(IntTag, field_names.len));
 }
 
-fn expectEqualEnum(expected: anytype, actual: @TypeOf(expected)) !void {
+fn expectEqualEnum(expected: |_|, actual: @TypeOf(expected)) !void {
     try testing.expectEqual(@typeInfo(expected).@"enum", @typeInfo(actual).@"enum");
     try testing.expectEqual(
         @typeInfo(expected).@"enum".tag_type,
@@ -573,7 +573,7 @@ test Tag {
 }
 
 /// Returns the active tag of a tagged union
-pub fn activeTag(u: anytype) Tag(@TypeOf(u)) {
+pub fn activeTag(u: |_|) Tag(@TypeOf(u)) {
     const T = @TypeOf(u);
     return @as(Tag(T), u);
 }
@@ -598,7 +598,7 @@ test activeTag {
 
 /// Compares two of any type for equality. Containers that do not support comparison
 /// on their own are compared on a field-by-field basis. Pointers are not followed.
-pub fn eql(a: anytype, b: @TypeOf(a)) bool {
+pub fn eql(a: |_|, b: @TypeOf(a)) bool {
     const T = @TypeOf(a);
 
     switch (@typeInfo(T)) {
@@ -770,7 +770,7 @@ pub fn ArgsTuple(comptime Function: type) type {
 
     var argument_field_list: [function_info.param_types.len]type = undefined;
     inline for (function_info.param_types, 0..) |arg_type, i| {
-        const T = arg_type orelse @compileError("cannot create ArgsTuple for function with an 'anytype' parameter");
+        const T = arg_type orelse @compileError("cannot create ArgsTuple for function with a type capture parameter");
         argument_field_list[i] = T;
     }
 
@@ -783,7 +783,7 @@ const TupleTester = struct {
             @compileError("Expected type " ++ @typeName(Expected) ++ ", but got type " ++ @typeName(Actual));
     }
 
-    fn assertTuple(comptime expected: anytype, comptime Actual: type) void {
+    fn assertTuple(comptime expected: |_|, comptime Actual: type) void {
         const info = @typeInfo(Actual);
         if (info != .@"struct")
             @compileError("Expected struct type");
@@ -826,7 +826,7 @@ test "ArgsTuple forwarding" {
 }
 
 /// Returns whether `error_union` contains an error.
-pub fn isError(error_union: anytype) bool {
+pub fn isError(error_union: |_|) bool {
     return if (error_union) |_| false else |_| true;
 }
 

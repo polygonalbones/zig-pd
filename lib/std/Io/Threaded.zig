@@ -1484,7 +1484,7 @@ const Syscall = struct {
         };
     }
     /// Convenience wrapper which calls `finish`, then returns `err`.
-    fn fail(s: Syscall, err: anytype) @TypeOf(err) {
+    fn fail(s: Syscall, err: |_|) @TypeOf(err) {
         s.finish();
         return err;
     }
@@ -1588,7 +1588,7 @@ const AlertableSyscall = struct {
         }
     }
 
-    fn fail(s: AlertableSyscall, err: anytype) @TypeOf(err) {
+    fn fail(s: AlertableSyscall, err: |_|) @TypeOf(err) {
         s.finish();
         return err;
     }
@@ -12537,7 +12537,7 @@ fn setSocketOptionPosix(fd: posix.fd_t, level: i32, opt_name: u32, option: u32) 
     }
 }
 
-fn setSocketOptionAfd(socket: net.Socket.Handle, level: i32, opt_name: u32, opt_val: anytype) !void {
+fn setSocketOptionAfd(socket: net.Socket.Handle, level: i32, opt_name: u32, opt_val: |_|) !void {
     try socketOptionAfd(socket, .set, level, opt_name, @ptrCast(@constCast(&opt_val)));
 }
 

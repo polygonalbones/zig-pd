@@ -7,7 +7,7 @@ const mem = std.mem;
 
 /// A more basic implementation of std.testing.expectError which
 /// does not require formatter/printing support
-fn expectError(expected_err: anyerror, observed_err_union: anytype) !void {
+fn expectError(expected_err: anyerror, observed_err_union: |_|) !void {
     if (observed_err_union) |_| {
         return error.TestExpectedError;
     } else |err| if (err == expected_err) {
@@ -391,7 +391,7 @@ test "error: Infer error set from literals" {
     _ = comptime intLiteral("n") catch |err| handleErrors(err);
 }
 
-fn handleErrors(err: anytype) noreturn {
+fn handleErrors(err: |_|) noreturn {
     switch (err) {
         error.T => {},
     }
@@ -596,7 +596,7 @@ test "error payload type is correctly resolved" {
 
 test "error union comptime caching" {
     const S = struct {
-        fn quux(comptime arg: anytype) void {
+        fn quux(comptime arg: |_|) void {
             arg catch {};
         }
     };

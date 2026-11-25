@@ -339,7 +339,7 @@ inline fn int32(array: *const [4]u8) u32 {
     return std.mem.toNative(u32, @bitCast(array.*), .little);
 }
 
-inline fn intShift(comptime T: type, x: anytype) T {
+inline fn intShift(comptime T: type, x: |_|) T {
     switch (@import("builtin").cpu.arch.endian()) {
         .little => return @truncate(x >> (@bitSizeOf(@TypeOf(x)) - @bitSizeOf(T))),
         .big => return @truncate(x),

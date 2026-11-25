@@ -100,7 +100,7 @@ const Pull = struct {
 pub fn block(
     comptime T: type,
     items: []T,
-    context: anytype,
+    context: |_|,
     comptime lessThanFn: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) void {
     const lessThan = if (builtin.mode == .debug) struct {
@@ -760,7 +760,7 @@ fn mergeInPlace(
     items: []T,
     A_arg: Range,
     B_arg: Range,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) void {
     if (A_arg.length() == 0 or B_arg.length() == 0) return;
@@ -810,7 +810,7 @@ fn mergeInternal(
     A: Range,
     B: Range,
     buffer: Range,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) void {
     // whenever we find a value to add to the final array, swap it with the value that's already in that spot
@@ -854,7 +854,7 @@ fn findFirstForward(
     value: T,
     range: Range,
     unique: usize,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) usize {
     if (range.length() == 0) return range.start;
@@ -876,7 +876,7 @@ fn findFirstBackward(
     value: T,
     range: Range,
     unique: usize,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) usize {
     if (range.length() == 0) return range.start;
@@ -898,7 +898,7 @@ fn findLastForward(
     value: T,
     range: Range,
     unique: usize,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) usize {
     if (range.length() == 0) return range.start;
@@ -920,7 +920,7 @@ fn findLastBackward(
     value: T,
     range: Range,
     unique: usize,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) usize {
     if (range.length() == 0) return range.start;
@@ -941,7 +941,7 @@ fn binaryFirst(
     items: []T,
     value: T,
     range: Range,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) usize {
     var curr = range.start;
@@ -964,7 +964,7 @@ fn binaryLast(
     items: []T,
     value: T,
     range: Range,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) usize {
     var curr = range.start;
@@ -988,7 +988,7 @@ fn mergeInto(
     A: Range,
     B: Range,
     into: []T,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) void {
     var A_index: usize = A.start;
@@ -1028,7 +1028,7 @@ fn mergeExternal(
     A: Range,
     B: Range,
     cache: []T,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) void {
     // A fits into the cache, so use that instead of the internal buffer
@@ -1065,7 +1065,7 @@ fn swap(
     order: *[8]u8,
     x: usize,
     y: usize,
-    context: anytype,
+    context: |_|,
     comptime lessThan: fn (@TypeOf(context), lhs: T, rhs: T) bool,
 ) void {
     if (lessThan(context, items[y], items[x]) or ((order.*)[x] > (order.*)[y] and !lessThan(context, items[x], items[y]))) {

@@ -225,7 +225,7 @@ fn __atomic_store_16(dst: *u128, value: u128, model: i32) callconv(.c) void {
     return atomic_store_N(u128, dst, value, model);
 }
 
-fn wideUpdate(comptime T: type, ptr: *T, val: T, update: anytype) T {
+fn wideUpdate(comptime T: type, ptr: *T, val: T, update: |_|) T {
     const WideAtomic = @Int(.unsigned, smallest_atomic_fetch_exch_size * 8);
 
     const addr = @intFromPtr(ptr);

@@ -487,7 +487,7 @@ pub fn voidType(cg: *CodeGen) !Id {
     return result_id;
 }
 
-pub fn opaqueType(cg: *CodeGen, comptime fmt: []const u8, args: anytype) !Id {
+pub fn opaqueType(cg: *CodeGen, comptime fmt: []const u8, args: |_|) !Id {
     const result_id = cg.allocId();
     try cg.module.emitFormatted(cg.gpa, .OpTypeOpaque, &.{result_id}, fmt, args);
     try cg.debugNameFmt(result_id, fmt, args);
@@ -795,7 +795,7 @@ pub fn debugName(cg: *CodeGen, target: Id, name: []const u8) !void {
     });
 }
 
-pub fn debugNameFmt(cg: *CodeGen, target: Id, comptime fmt: []const u8, args: anytype) !void {
+pub fn debugNameFmt(cg: *CodeGen, target: Id, comptime fmt: []const u8, args: |_|) !void {
     if (cg.zcu.comp.config.root_strip) return;
     try cg.module.emitFormatted(cg.gpa, .OpName, &.{target}, fmt, args);
 }
@@ -925,12 +925,12 @@ fn decorateLayout(cg: *CodeGen, ty: Type, ty_id: spec.Id) Error!void {
     }
 }
 
-pub fn fail(cg: *CodeGen, comptime format: []const u8, args: anytype) Error {
+pub fn fail(cg: *CodeGen, comptime format: []const u8, args: |_|) Error {
     @branchHint(.cold);
     return cg.zcu.codegenFail(cg.owner_nav, format, args);
 }
 
-pub fn todo(cg: *CodeGen, comptime format: []const u8, args: anytype) Error {
+pub fn todo(cg: *CodeGen, comptime format: []const u8, args: |_|) Error {
     return cg.fail("TODO (SPIR-V): " ++ format, args);
 }
 
@@ -1147,7 +1147,7 @@ fn literalInt(cg: *CodeGen, bits: u16, value: u64) spec.LiteralContextDependentN
 }
 
 /// Emits an integer constant.
-fn constInt(cg: *CodeGen, ty: Type, value: anytype) !Id {
+fn constInt(cg: *CodeGen, ty: Type, value: |_|) !Id {
     const gpa = cg.gpa;
     const zcu = cg.zcu;
     const scalar_ty = ty.scalarType(zcu);
@@ -8453,7 +8453,7 @@ fn builtin3D(
     result_ty: Type,
     built_in: spec.BuiltIn,
     dimension: u32,
-    out_of_range_value: anytype,
+    out_of_range_value: |_|,
 ) !Id {
     const gpa = cg.gpa;
     if (dimension >= 3) return try cg.constInt(result_ty, out_of_range_value);

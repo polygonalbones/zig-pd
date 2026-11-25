@@ -9,10 +9,10 @@ const C = struct {
     b: u32,
 };
 const S = struct {
-    fn foo(b: u32, c: anytype) void {
+    fn foo(b: u32, c: |_|) void {
         bar(C{ .c = c, .b = b });
     }
-    fn bar(_: anytype) void {}
+    fn bar(_: |_|) void {}
 };
 
 export fn entry() void {

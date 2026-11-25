@@ -565,7 +565,7 @@ pub fn calcSymtabSize(self: *Dylib, macho_file: *MachO) void {
     }
 }
 
-pub fn writeSymtab(self: Dylib, macho_file: *MachO, ctx: anytype) void {
+pub fn writeSymtab(self: Dylib, macho_file: *MachO, ctx: |_|) void {
     const tracy = trace(@src());
     defer tracy.end();
 
@@ -846,15 +846,15 @@ pub const Id = struct {
 
     pub const ParseError = fmt.ParseIntError || mem.PrintError;
 
-    pub fn parseCurrentVersion(id: *Id, version: anytype) ParseError!void {
+    pub fn parseCurrentVersion(id: *Id, version: |_|) ParseError!void {
         id.current_version = try parseVersion(version);
     }
 
-    pub fn parseCompatibilityVersion(id: *Id, version: anytype) ParseError!void {
+    pub fn parseCompatibilityVersion(id: *Id, version: |_|) ParseError!void {
         id.compatibility_version = try parseVersion(version);
     }
 
-    fn parseVersion(version: anytype) ParseError!u32 {
+    fn parseVersion(version: |_|) ParseError!u32 {
         const string = blk: {
             switch (version) {
                 .int => |int| {

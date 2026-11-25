@@ -148,14 +148,14 @@ pub fn shuffleVectorIndex(comptime this_index: c_int, comptime source_vector_len
 /// The quotient is not representable if denominator is zero, or if numerator is the minimum integer for
 /// the type and denominator is -1. C has undefined behavior for those two cases; this function has safety
 /// checked undefined behavior
-pub fn signedRemainder(numerator: anytype, denominator: anytype) @TypeOf(numerator, denominator) {
+pub fn signedRemainder(numerator: |_|, denominator: |_|) @TypeOf(numerator, denominator) {
     std.debug.assert(@typeInfo(@TypeOf(numerator, denominator)).int.signedness == .signed);
     if (denominator > 0) return @rem(numerator, denominator);
     return numerator - @divTrunc(numerator, denominator) * denominator;
 }
 
 /// Given a type and value, cast the value to the type as c would.
-pub fn cast(comptime DestType: type, target: anytype) DestType {
+pub fn cast(comptime DestType: type, target: |_|) DestType {
     // this function should behave like transCCast in translate-c, except it's for macros
     const SourceType = @TypeOf(target);
     switch (@typeInfo(DestType)) {
@@ -212,7 +212,7 @@ pub fn cast(comptime DestType: type, target: anytype) DestType {
     return @as(DestType, target);
 }
 
-fn castInt(comptime DestType: type, target: anytype) DestType {
+fn castInt(comptime DestType: type, target: |_|) DestType {
     const dest = @typeInfo(DestType).int;
     const source = @typeInfo(@TypeOf(target)).int;
 
@@ -224,11 +224,11 @@ fn castInt(comptime DestType: type, target: anytype) DestType {
         return @as(DestType, @bitCast(@as(Int, target)));
 }
 
-fn castPtr(comptime DestType: type, target: anytype) DestType {
+fn castPtr(comptime DestType: type, target: |_|) DestType {
     return @ptrCast(@alignCast(@constCast(@volatileCast(target))));
 }
 
-fn castToPtr(comptime DestType: type, comptime SourceType: type, target: anytype) DestType {
+fn castToPtr(comptime DestType: type, comptime SourceType: type, target: |_|) DestType {
     switch (@typeInfo(SourceType)) {
         .int => {
             return @as(DestType, @ptrFromInt(castInt(usize, target)));
@@ -257,7 +257,7 @@ fn castToPtr(comptime DestType: type, comptime SourceType: type, target: anytype
 }
 
 /// Given a value returns its size as C's sizeof operator would.
-pub fn sizeof(target: anytype) usize {
+pub fn sizeof(target: |_|) usize {
     const T: type = if (@TypeOf(target) == type) target else @TypeOf(target);
     switch (@typeInfo(T)) {
         .float, .int, .@"struct", .@"union", .array, .bool, .vector => return @sizeOf(T),
@@ -324,7 +324,7 @@ pub fn sizeof(target: anytype) usize {
     }
 }
 
-pub fn div(a: anytype, b: anytype) ArithmeticConversion(@TypeOf(a), @TypeOf(b)) {
+pub fn div(a: |_|, b: |_|) ArithmeticConversion(@TypeOf(a), @TypeOf(b)) {
     const ResType = ArithmeticConversion(@TypeOf(a), @TypeOf(b));
     const a_casted = cast(ResType, a);
     const b_casted = cast(ResType, b);
@@ -335,7 +335,7 @@ pub fn div(a: anytype, b: anytype) ArithmeticConversion(@TypeOf(a), @TypeOf(b)) 
     }
 }
 
-pub fn rem(a: anytype, b: anytype) ArithmeticConversion(@TypeOf(a), @TypeOf(b)) {
+pub fn rem(a: |_|, b: |_|) ArithmeticConversion(@TypeOf(a), @TypeOf(b)) {
     const ResType = ArithmeticConversion(@TypeOf(a), @TypeOf(b));
     const a_casted = cast(ResType, a);
     const b_casted = cast(ResType, b);
@@ -353,7 +353,7 @@ pub fn rem(a: anytype, b: anytype) ArithmeticConversion(@TypeOf(a), @TypeOf(b)) 
 
 /// A 2-argument function-like macro defined as #define FOO(A, B) (A)(B)
 /// could be either: cast B to A, or call A with the value B.
-pub fn CAST_OR_CALL(a: anytype, b: anytype) switch (@typeInfo(@TypeOf(a))) {
+pub fn CAST_OR_CALL(a: |_|, b: |_|) switch (@typeInfo(@TypeOf(a))) {
     .type => a,
     .@"fn" => |fn_info| fn_info.return_type orelse void,
     else => |info| @compileError("Unexpected argument type: " ++ @tagName(info)),
@@ -365,7 +365,7 @@ pub fn CAST_OR_CALL(a: anytype, b: anytype) switch (@typeInfo(@TypeOf(a))) {
     }
 }
 
-pub inline fn DISCARD(x: anytype) void {
+pub inline fn DISCARD(x: |_|) void {
     _ = x;
 }
 
@@ -373,7 +373,7 @@ pub fn F_SUFFIX(comptime f: comptime_float) f32 {
     return @as(f32, f);
 }
 
-fn L_SUFFIX_ReturnType(comptime number: anytype) type {
+fn L_SUFFIX_ReturnType(comptime number: |_|) type {
     switch (@typeInfo(@TypeOf(number))) {
         .int, .comptime_int => return @TypeOf(promoteIntLiteral(c_long, number, .decimal)),
         .float, .comptime_float => return c_longdouble,
@@ -381,7 +381,7 @@ fn L_SUFFIX_ReturnType(comptime number: anytype) type {
     }
 }
 
-pub inline fn L_SUFFIX(comptime number: anytype) L_SUFFIX_ReturnType(number) {
+pub inline fn L_SUFFIX(comptime number: |_|) L_SUFFIX_ReturnType(number) {
     switch (@typeInfo(@TypeOf(number))) {
         .int, .comptime_int => return promoteIntLiteral(c_long, number, .decimal),
         .float, .comptime_float => @compileError("TODO: c_longdouble initialization from comptime_float not supported"),
@@ -405,6 +405,6 @@ pub inline fn ULL_SUFFIX(comptime n: comptime_int) @TypeOf(promoteIntLiteral(c_u
     return promoteIntLiteral(c_ulonglong, n, .decimal);
 }
 
-pub fn WL_CONTAINER_OF(ptr: anytype, sample: anytype, comptime member: []const u8) @TypeOf(sample) {
+pub fn WL_CONTAINER_OF(ptr: |_|, sample: |_|, comptime member: []const u8) @TypeOf(sample) {
     return @fieldParentPtr(member, ptr);
 }

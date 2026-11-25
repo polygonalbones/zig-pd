@@ -211,7 +211,7 @@ pub const FormatIntField = struct {
 pub fn fail(
     d: *Objdump,
     comptime fmt: []const u8,
-    args: anytype,
+    args: |_|,
 ) (Io.Writer.Error || error{AlreadyReported}) {
     d.any_errors = true;
     try d.w.flush();
@@ -223,7 +223,7 @@ pub fn fail(
 pub fn warn(
     d: *Objdump,
     comptime fmt: []const u8,
-    args: anytype,
+    args: |_|,
 ) Error!void {
     d.any_errors = true;
     try d.w.flush();

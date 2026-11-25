@@ -10,13 +10,13 @@ fn List(comptime Head: type, comptime Tail: type) type {
         head: Head,
         tail: Tail,
 
-        fn AppendReturnType(comptime item: anytype) type {
+        fn AppendReturnType(comptime item: |_|) type {
             return List(Head, List(@TypeOf(item), void));
         }
     };
 }
 
-fn makeList(item: anytype) List(@TypeOf(item), void) {
+fn makeList(item: |_|) List(@TypeOf(item), void) {
     return List(@TypeOf(item), void){ .head = item };
 }
 

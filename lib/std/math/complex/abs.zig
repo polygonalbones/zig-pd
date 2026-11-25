@@ -5,7 +5,7 @@ const cmath = math.complex;
 const Complex = cmath.Complex;
 
 /// Returns the absolute value (modulus) of z.
-pub fn abs(z: anytype) @TypeOf(z.re, z.im) {
+pub fn abs(z: |_|) @TypeOf(z.re, z.im) {
     return math.hypot(z.re, z.im);
 }
 

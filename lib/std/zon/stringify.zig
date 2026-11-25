@@ -44,7 +44,7 @@ pub const SerializeOptions = struct {
 /// Serialize the given value as ZON.
 ///
 /// It is asserted at comptime that `@TypeOf(val)` is not a recursive type.
-pub fn serialize(val: anytype, options: SerializeOptions, writer: *Writer) Writer.Error!void {
+pub fn serialize(val: |_|, options: SerializeOptions, writer: *Writer) Writer.Error!void {
     var s: Serializer = .{
         .writer = writer,
         .options = .{ .whitespace = options.whitespace },
@@ -62,7 +62,7 @@ pub fn serialize(val: anytype, options: SerializeOptions, writer: *Writer) Write
 /// Returns `error.ExceededMaxDepth` if `depth` is exceeded. Every nested value adds one to a
 /// value's depth.
 pub fn serializeMaxDepth(
-    val: anytype,
+    val: |_|,
     options: SerializeOptions,
     writer: *Writer,
     depth: usize,
@@ -83,7 +83,7 @@ pub fn serializeMaxDepth(
 ///
 /// It is the caller's responsibility to ensure that `val` does not contain cycles.
 pub fn serializeArbitraryDepth(
-    val: anytype,
+    val: |_|,
     options: SerializeOptions,
     writer: *Writer,
 ) Serializer.Error!void {
@@ -122,7 +122,7 @@ fn isNestedOptionalInner(T: type) bool {
 
 fn expectSerializeEqual(
     expected: []const u8,
-    value: anytype,
+    value: |_|,
     options: SerializeOptions,
 ) !void {
     var aw: Writer.Allocating = .init(std.testing.allocator);

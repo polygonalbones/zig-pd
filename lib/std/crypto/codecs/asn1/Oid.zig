@@ -174,7 +174,7 @@ pub fn StaticMap(comptime Enum: type) type {
     };
 
     return struct {
-        pub fn initComptime(comptime key_pairs: anytype) ReturnType {
+        pub fn initComptime(comptime key_pairs: |_|) ReturnType {
             const struct_info = @typeInfo(@TypeOf(key_pairs)).@"struct";
             const error_msg = "Each field of '" ++ @typeName(Enum) ++ "' must map to exactly one OID";
             if (enum_info.mode == .nonexhaustive or enum_info.field_names.len != struct_info.field_names.len) {

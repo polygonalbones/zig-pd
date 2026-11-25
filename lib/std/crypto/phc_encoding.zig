@@ -189,21 +189,21 @@ pub fn deserialize(comptime HashResult: type, str: []const u8) Error!HashResult 
 ///   - `hash`: output of the hash function
 ///
 /// `params` can also include any additional parameters.
-pub fn serialize(params: anytype, str: []u8) Error![]const u8 {
+pub fn serialize(params: |_|, str: []u8) Error![]const u8 {
     var w: Writer = .fixed(str);
     serializeTo(params, &w) catch return error.NoSpaceLeft;
     return w.buffered();
 }
 
 /// Compute the number of bytes required to serialize `params`
-pub fn calcSize(params: anytype) usize {
+pub fn calcSize(params: |_|) usize {
     var trash: [128]u8 = undefined;
     var d: Writer.Discarding = .init(&trash);
     serializeTo(params, &d.writer) catch unreachable;
     return @intCast(d.fullCount());
 }
 
-fn serializeTo(params: anytype, out: *std.Io.Writer) !void {
+fn serializeTo(params: |_|, out: *std.Io.Writer) !void {
     const HashResult = @TypeOf(params);
 
     if (@hasField(HashResult, version_param_name)) {

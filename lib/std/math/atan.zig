@@ -22,7 +22,7 @@ const testing = std.testing;
 /// Special Cases:
 ///  - atan(+-0)   = +-0
 ///  - atan(+-inf) = +-pi/2
-pub fn atan(x: anytype) @TypeOf(x) {
+pub fn atan(x: |_|) @TypeOf(x) {
     const T = @TypeOf(x);
     switch (@typeInfo(T)) {
         .float => |info| switch (info.bits) {

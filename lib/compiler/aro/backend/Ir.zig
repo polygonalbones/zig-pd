@@ -201,7 +201,7 @@ pub const Renderer = struct {
         r: *Renderer,
         name: []const u8,
         comptime format: []const u8,
-        args: anytype,
+        args: |_|,
     ) Error {
         try r.errors.ensureUnusedCapacity(r.gpa, 1);
         r.errors.putAssumeCapacity(name, try r.gpa.print(format, args));

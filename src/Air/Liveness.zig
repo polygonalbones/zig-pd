@@ -350,13 +350,13 @@ const Analysis = struct {
     special: std.AutoHashMapUnmanaged(Air.Inst.Index, u32),
     extra: std.ArrayList(u32),
 
-    fn addExtra(a: *Analysis, extra: anytype) Allocator.Error!u32 {
+    fn addExtra(a: *Analysis, extra: |_|) Allocator.Error!u32 {
         const field_count = @typeInfo(@TypeOf(extra)).@"struct".field_names.len;
         try a.extra.ensureUnusedCapacity(a.gpa, field_count);
         return addExtraAssumeCapacity(a, extra);
     }
 
-    fn addExtraAssumeCapacity(a: *Analysis, extra: anytype) u32 {
+    fn addExtraAssumeCapacity(a: *Analysis, extra: |_|) u32 {
         const info = @typeInfo(@TypeOf(extra)).@"struct";
         const result = @as(u32, @intCast(a.extra.items.len));
         inline for (info.field_names, info.field_types) |field_name, field_type| {

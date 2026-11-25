@@ -19,7 +19,7 @@ const sign = math.sign;
 const Sse = math.Sse;
 const tmin = math.tmin;
 
-fn binary(comptime op: anytype, comptime opts: struct { compare: Compare = .relaxed }) type {
+fn binary(comptime op: |_|, comptime opts: struct { compare: Compare = .relaxed }) type {
     return struct {
         // noinline so that `mem_lhs` and `mem_rhs` are on the stack
         noinline fn testArgKinds(

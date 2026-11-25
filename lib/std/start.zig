@@ -867,7 +867,7 @@ inline fn callMain(args: std.process.Args.Vector, environ: std.process.Environ.B
     }));
 }
 
-inline fn wrapMain(result: anytype) u8 {
+inline fn wrapMain(result: |_|) u8 {
     const ReturnType = @TypeOf(result);
     switch (ReturnType) {
         void => return 0,

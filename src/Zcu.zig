@@ -1283,7 +1283,7 @@ pub const ErrorMsg = struct {
         gpa: Allocator,
         src_loc: LazySrcLoc,
         comptime format: []const u8,
-        args: anytype,
+        args: |_|,
     ) !*ErrorMsg {
         assert(src_loc.offset != .unneeded);
         const err_msg = try gpa.create(ErrorMsg);
@@ -1299,7 +1299,7 @@ pub const ErrorMsg = struct {
         gpa.destroy(err_msg);
     }
 
-    pub fn init(gpa: Allocator, src_loc: LazySrcLoc, comptime format: []const u8, args: anytype) !ErrorMsg {
+    pub fn init(gpa: Allocator, src_loc: LazySrcLoc, comptime format: []const u8, args: |_|) !ErrorMsg {
         return .{
             .src_loc = src_loc,
             .msg = try gpa.print(format, args),
@@ -4135,7 +4135,7 @@ pub fn errNote(
     src_loc: LazySrcLoc,
     parent: *ErrorMsg,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) error{OutOfMemory}!void {
     const msg = try zcu.gpa.print(format, args);
     errdefer zcu.gpa.free(msg);
@@ -4969,7 +4969,7 @@ pub fn codegenFail(
     zcu: *Zcu,
     nav_index: InternPool.Nav.Index,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) CodegenFailError {
     const msg = try Zcu.ErrorMsg.create(zcu.gpa, zcu.navSrcLoc(nav_index), format, args);
     return zcu.codegenFailMsg(nav_index, msg);
@@ -4993,7 +4993,7 @@ pub fn codegenFailType(
     zcu: *Zcu,
     ty_index: InternPool.Index,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) CodegenFailError {
     const gpa = zcu.gpa;
     try zcu.failed_types.ensureUnusedCapacity(gpa, 1);

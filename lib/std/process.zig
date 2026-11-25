@@ -707,7 +707,7 @@ test raiseFileDescriptorLimit {
 }
 
 /// Logs an error and then terminates the process with exit code 1.
-pub fn fatal(comptime format: []const u8, format_arguments: anytype) noreturn {
+pub fn fatal(comptime format: []const u8, format_arguments: |_|) noreturn {
     std.log.err(format, format_arguments);
     exit(1);
 }

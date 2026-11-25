@@ -5,7 +5,7 @@ pub inline fn abs(val: c_int) c_int {
     return if (val == std.math.minInt(c_int)) val else @intCast(@abs(val));
 }
 
-pub fn add_overflow(a: anytype, b: anytype, result: *@TypeOf(a, b)) bool {
+pub fn add_overflow(a: |_|, b: |_|, result: *@TypeOf(a, b)) bool {
     const res = @addWithOverflow(a, b);
     result.* = res[0];
     return res[1] == 1;
@@ -42,7 +42,7 @@ pub inline fn clz(val: c_uint) c_int {
     return @as(c_int, @bitCast(@as(c_uint, @clz(val))));
 }
 
-pub inline fn constant_p(expr: anytype) c_int {
+pub inline fn constant_p(expr: |_|) c_int {
     _ = expr;
     return @intFromBool(false);
 }
@@ -102,7 +102,7 @@ pub inline fn floor(val: f64) f64 {
 }
 
 // Single argument variant is mapped to @clz
-pub inline fn elementwise_clzg(x: anytype, y: anytype) @TypeOf(x, y) {
+pub inline fn elementwise_clzg(x: |_|, y: |_|) @TypeOf(x, y) {
     switch (@typeInfo(@TypeOf(x, y))) {
         .int => |int| {
             const U = @Int(.unsigned, int.bits);
@@ -127,7 +127,7 @@ pub inline fn elementwise_clzg(x: anytype, y: anytype) @TypeOf(x, y) {
 }
 
 // Single argument variant is mapped to @ctz
-pub inline fn elementwise_ctzg(x: anytype, y: anytype) @TypeOf(x, y) {
+pub inline fn elementwise_ctzg(x: |_|, y: |_|) @TypeOf(x, y) {
     switch (@typeInfo(@TypeOf(x, y))) {
         .int => |int| {
             const U = @Int(.unsigned, int.bits);
@@ -151,7 +151,7 @@ pub inline fn elementwise_ctzg(x: anytype, y: anytype) @TypeOf(x, y) {
     }
 }
 
-pub inline fn elementwise_fshl(a: anytype, b: anytype, c: anytype) @TypeOf(a, b, c) {
+pub inline fn elementwise_fshl(a: |_|, b: |_|, c: |_|) @TypeOf(a, b, c) {
     switch (@typeInfo(@TypeOf(a, b, c))) {
         .int => |int| {
             const U = @Int(.unsigned, int.bits);
@@ -183,7 +183,7 @@ pub inline fn elementwise_fshl(a: anytype, b: anytype, c: anytype) @TypeOf(a, b,
     }
 }
 
-pub inline fn elementwise_fshr(a: anytype, b: anytype, c: anytype) @TypeOf(a, b, c) {
+pub inline fn elementwise_fshr(a: |_|, b: |_|, c: |_|) @TypeOf(a, b, c) {
     switch (@typeInfo(@TypeOf(a, b, c))) {
         .int => |int| {
             const U = @Int(.unsigned, int.bits);
@@ -215,7 +215,7 @@ pub inline fn elementwise_fshr(a: anytype, b: anytype, c: anytype) @TypeOf(a, b,
     }
 }
 
-pub inline fn has_builtin(func: anytype) c_int {
+pub inline fn has_builtin(func: |_|) c_int {
     _ = func;
     return @intFromBool(true);
 }
@@ -229,16 +229,16 @@ pub inline fn inff() f32 {
 }
 
 /// Similar to isinf, except the return value is -1 for an argument of -Inf and 1 for an argument of +Inf.
-pub inline fn isinf_sign(x: anytype) c_int {
+pub inline fn isinf_sign(x: |_|) c_int {
     if (!std.math.isInf(x)) return 0;
     return if (std.math.isPositiveInf(x)) 1 else -1;
 }
 
-pub inline fn isinf(x: anytype) c_int {
+pub inline fn isinf(x: |_|) c_int {
     return @intFromBool(std.math.isInf(x));
 }
 
-pub inline fn isnan(x: anytype) c_int {
+pub inline fn isnan(x: |_|) c_int {
     return @intFromBool(std.math.isNan(x));
 }
 
@@ -320,7 +320,7 @@ pub inline fn memset(dst: ?*anyopaque, val: c_int, len: usize) ?*anyopaque {
     return dst;
 }
 
-pub fn mul_overflow(a: anytype, b: anytype, result: *@TypeOf(a, b)) bool {
+pub fn mul_overflow(a: |_|, b: |_|, result: *@TypeOf(a, b)) bool {
     const res = @mulWithOverflow(a, b);
     result.* = res[0];
     return res[1] == 1;
@@ -408,7 +408,7 @@ pub inline fn strlen(s: [*c]const u8) usize {
     return std.mem.sliceTo(s, 0).len;
 }
 
-pub fn sub_overflow(a: anytype, b: anytype, result: *@TypeOf(a, b)) bool {
+pub fn sub_overflow(a: |_|, b: |_|, result: *@TypeOf(a, b)) bool {
     const res = @subWithOverflow(a, b);
     result.* = res[0];
     return res[1] == 1;

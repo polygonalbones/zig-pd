@@ -808,7 +808,7 @@ fn lowerNumberError(zg: *ZonGen, err: std.zig.number_literal.Error, token: Ast.T
     }
 }
 
-fn errNoteNode(zg: *ZonGen, node: Ast.Node.Index, comptime format: []const u8, args: anytype) Allocator.Error!Zoir.CompileError.Note {
+fn errNoteNode(zg: *ZonGen, node: Ast.Node.Index, comptime format: []const u8, args: |_|) Allocator.Error!Zoir.CompileError.Note {
     const message_idx: u32 = @intCast(zg.string_bytes.items.len);
     try zg.string_bytes.print(zg.gpa, format ++ "\x00", args);
     return .{
@@ -818,7 +818,7 @@ fn errNoteNode(zg: *ZonGen, node: Ast.Node.Index, comptime format: []const u8, a
     };
 }
 
-fn errNoteTok(zg: *ZonGen, tok: Ast.TokenIndex, comptime format: []const u8, args: anytype) Allocator.Error!Zoir.CompileError.Note {
+fn errNoteTok(zg: *ZonGen, tok: Ast.TokenIndex, comptime format: []const u8, args: |_|) Allocator.Error!Zoir.CompileError.Note {
     const message_idx: u32 = @intCast(zg.string_bytes.items.len);
     try zg.string_bytes.print(zg.gpa, format ++ "\x00", args);
     return .{
@@ -828,22 +828,22 @@ fn errNoteTok(zg: *ZonGen, tok: Ast.TokenIndex, comptime format: []const u8, arg
     };
 }
 
-fn addErrorNode(zg: *ZonGen, node: Ast.Node.Index, comptime format: []const u8, args: anytype) Allocator.Error!void {
+fn addErrorNode(zg: *ZonGen, node: Ast.Node.Index, comptime format: []const u8, args: |_|) Allocator.Error!void {
     return zg.addErrorInner(.none, @backingInt(node), format, args, &.{});
 }
-fn addErrorTok(zg: *ZonGen, tok: Ast.TokenIndex, comptime format: []const u8, args: anytype) Allocator.Error!void {
+fn addErrorTok(zg: *ZonGen, tok: Ast.TokenIndex, comptime format: []const u8, args: |_|) Allocator.Error!void {
     return zg.addErrorInner(.fromToken(tok), 0, format, args, &.{});
 }
-fn addErrorNodeNotes(zg: *ZonGen, node: Ast.Node.Index, comptime format: []const u8, args: anytype, notes: []const Zoir.CompileError.Note) Allocator.Error!void {
+fn addErrorNodeNotes(zg: *ZonGen, node: Ast.Node.Index, comptime format: []const u8, args: |_|, notes: []const Zoir.CompileError.Note) Allocator.Error!void {
     return zg.addErrorInner(.none, @backingInt(node), format, args, notes);
 }
-fn addErrorTokNotes(zg: *ZonGen, tok: Ast.TokenIndex, comptime format: []const u8, args: anytype, notes: []const Zoir.CompileError.Note) Allocator.Error!void {
+fn addErrorTokNotes(zg: *ZonGen, tok: Ast.TokenIndex, comptime format: []const u8, args: |_|, notes: []const Zoir.CompileError.Note) Allocator.Error!void {
     return zg.addErrorInner(.fromToken(tok), 0, format, args, notes);
 }
-fn addErrorTokOff(zg: *ZonGen, tok: Ast.TokenIndex, offset: u32, comptime format: []const u8, args: anytype) Allocator.Error!void {
+fn addErrorTokOff(zg: *ZonGen, tok: Ast.TokenIndex, offset: u32, comptime format: []const u8, args: |_|) Allocator.Error!void {
     return zg.addErrorInner(.fromToken(tok), offset, format, args, &.{});
 }
-fn addErrorTokNotesOff(zg: *ZonGen, tok: Ast.TokenIndex, offset: u32, comptime format: []const u8, args: anytype, notes: []const Zoir.CompileError.Note) Allocator.Error!void {
+fn addErrorTokNotesOff(zg: *ZonGen, tok: Ast.TokenIndex, offset: u32, comptime format: []const u8, args: |_|, notes: []const Zoir.CompileError.Note) Allocator.Error!void {
     return zg.addErrorInner(.fromToken(tok), offset, format, args, notes);
 }
 
@@ -852,7 +852,7 @@ fn addErrorInner(
     token: Ast.OptionalTokenIndex,
     node_or_offset: u32,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
     notes: []const Zoir.CompileError.Note,
 ) Allocator.Error!void {
     const gpa = zg.gpa;

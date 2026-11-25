@@ -7,7 +7,7 @@
 fn getSize() usize {
     return 2;
 }
-pub fn expectEqual(expected: anytype, _: @TypeOf(expected)) !void {}
+pub fn expectEqual(expected: |_|, _: @TypeOf(expected)) !void {}
 export fn entry() void {
     try expectEqual(2, getSize());
 }

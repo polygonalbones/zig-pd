@@ -4,7 +4,7 @@
 #}
 
 #write test.zig {
-fn F(val: anytype) type {
+fn F(val: |_|) type {
     _ = val;
     return struct {};
 }

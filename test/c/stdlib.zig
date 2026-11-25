@@ -104,7 +104,7 @@ test "atoll" {
 }
 
 fn testStrToLLikeFunction(
-    func: anytype,
+    func: |_|,
     str: [*:0]const c_char,
     base: c_int,
     expected: comptime_int,
@@ -118,7 +118,7 @@ fn testStrToLLikeFunction(
 }
 
 fn testStrToLLikeFunctionAnyErrno(
-    func: anytype,
+    func: |_|,
     str: [*:0]const c_char,
     base: c_int,
     expected: comptime_int,

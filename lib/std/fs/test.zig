@@ -165,7 +165,7 @@ const TestContext = struct {
 /// `test_func` will be called once for each PathType that the current target supports,
 /// and will be passed a TestContext that can transform a relative path into the path type under test.
 /// The TestContext will also create a tmp directory for you (and will clean it up for you too).
-fn testWithAllSupportedPathTypes(test_func: anytype) !void {
+fn testWithAllSupportedPathTypes(test_func: |_|) !void {
     try testWithPathTypeIfSupported(.relative, '/', test_func);
     try testWithPathTypeIfSupported(.absolute, '/', test_func);
     try testWithPathTypeIfSupported(.unc, '/', test_func);
@@ -174,7 +174,7 @@ fn testWithAllSupportedPathTypes(test_func: anytype) !void {
     try testWithPathTypeIfSupported(.unc, '\\', test_func);
 }
 
-fn testWithPathTypeIfSupported(comptime path_type: PathType, comptime path_sep: u8, test_func: anytype) !void {
+fn testWithPathTypeIfSupported(comptime path_type: PathType, comptime path_sep: u8, test_func: |_|) !void {
     if (!(comptime path_type.isSupported(builtin.os))) return;
     if (!(comptime Dir.path.isSep(path_sep))) return;
 

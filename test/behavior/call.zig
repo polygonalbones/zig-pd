@@ -385,10 +385,10 @@ test "Enum constructed by @Enum passed as generic argument" {
 
 test "generic function with generic function parameter" {
     const S = struct {
-        fn f(comptime a: fn (anytype) anyerror!void, b: anytype) anyerror!void {
+        fn f(comptime a: fn (|_|) anyerror!void, b: |_|) anyerror!void {
             try a(b);
         }
-        fn g(a: anytype) anyerror!void {
+        fn g(a: |_|) anyerror!void {
             try expect(a == 123);
         }
     };
@@ -430,7 +430,7 @@ test "method call as parameter type" {
     if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
 
     const S = struct {
-        fn foo(x: anytype, y: @TypeOf(x).Inner()) @TypeOf(y) {
+        fn foo(x: |_|, y: @TypeOf(x).Inner()) @TypeOf(y) {
             return y;
         }
         fn Inner() type {
@@ -441,7 +441,7 @@ test "method call as parameter type" {
     try expectEqual(@as(u64, 500), S.foo(S{}, 500));
 }
 
-test "non-anytype generic parameters provide result type" {
+test "non-type capture generic parameters provide result type" {
     if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
@@ -451,7 +451,7 @@ test "non-anytype generic parameters provide result type" {
             try expectEqual(@as(T, 123), y);
         }
 
-        fn g(x: anytype, y: @TypeOf(x)) !void {
+        fn g(x: |_|, y: @TypeOf(x)) !void {
             try expectEqual(@as(@TypeOf(x), 0x222), y);
         }
     };
@@ -476,7 +476,7 @@ test "argument to generic function has correct result type" {
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
     const S = struct {
-        fn foo(_: anytype, e: enum { a, b }) bool {
+        fn foo(_: |_|, e: enum { a, b }) bool {
             return e == .b;
         }
 
@@ -550,7 +550,7 @@ test "generic function pointer can be called" {
 
     const S = struct {
         var ok = false;
-        fn foo(x: anytype) void {
+        fn foo(x: |_|) void {
             ok = x;
         }
     };

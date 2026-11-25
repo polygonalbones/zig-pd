@@ -1481,7 +1481,7 @@ pub fn calcWtf16LeLen(wtf8: []const u8) CalcWtf16LeLenError!usize {
     return calcUtf16LeLenImpl(wtf8, .can_encode_surrogate_half);
 }
 
-fn testCalcUtf16LeLenImpl(calcUtf16LeLenImpl_: anytype) !void {
+fn testCalcUtf16LeLenImpl(calcUtf16LeLenImpl_: |_|) !void {
     try testing.expectEqual(@as(usize, 1), try calcUtf16LeLenImpl_("a"));
     try testing.expectEqual(@as(usize, 10), try calcUtf16LeLenImpl_("abcdefghij"));
     try testing.expectEqual(@as(usize, 10), try calcUtf16LeLenImpl_("äåéëþüúíóö"));
@@ -1538,7 +1538,7 @@ test fmtUtf16Le {
     try expectFmt("", "{f}", .{fmtUtf16Le(&[_]u16{mem.readInt(u16, "\x00\xe0", native_endian)})});
 }
 
-fn testUtf8ToUtf16LeStringLiteral(utf8ToUtf16LeStringLiteral_: anytype) !void {
+fn testUtf8ToUtf16LeStringLiteral(utf8ToUtf16LeStringLiteral_: |_|) !void {
     {
         const bytes = [_:0]u16{
             mem.nativeToLittle(u16, 0x41),

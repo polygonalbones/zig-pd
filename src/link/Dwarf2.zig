@@ -4148,7 +4148,7 @@ fn genCaptures(
     dwarf: *Dwarf,
     pt: Zcu.PerThread,
     di_nw: *link.MappedFile.Node.Writer,
-    captures: anytype,
+    captures: |_|,
 ) link.EmitError!void {
     const zcu = pt.zcu;
     const ip = &zcu.intern_pool;
@@ -6358,7 +6358,7 @@ pub const AbbrevCode = enum {
     });
 };
 
-pub fn uleb128Size(value: anytype) usize {
+pub fn uleb128Size(value: |_|) usize {
     var buf: [std.atomic.cache_line]u8 = undefined;
     var dw: std.Io.Writer.Discarding = .init(&buf);
     dw.writer.writeUleb128(value) catch unreachable;

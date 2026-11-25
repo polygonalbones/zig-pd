@@ -19,7 +19,7 @@ pub const HashStrategy = enum {
 };
 
 /// Helper function to hash a pointer and mutate the strategy if needed.
-pub fn hashPointer(hasher: anytype, key: anytype, comptime strat: HashStrategy) void {
+pub fn hashPointer(hasher: |_|, key: |_|, comptime strat: HashStrategy) void {
     const info = @typeInfo(@TypeOf(key));
 
     switch (info.pointer.size) {
@@ -53,7 +53,7 @@ pub fn hashPointer(hasher: anytype, key: anytype, comptime strat: HashStrategy) 
 }
 
 /// Helper function to hash a set of contiguous objects, from an array or slice.
-pub fn hashArray(hasher: anytype, key: anytype, comptime strat: HashStrategy) void {
+pub fn hashArray(hasher: |_|, key: |_|, comptime strat: HashStrategy) void {
     for (key) |element| {
         hash(hasher, element, strat);
     }
@@ -61,7 +61,7 @@ pub fn hashArray(hasher: anytype, key: anytype, comptime strat: HashStrategy) vo
 
 /// Provides generic hashing for any eligible type.
 /// Strategy is provided to determine if pointers should be followed or not.
-pub fn hash(hasher: anytype, key: anytype, comptime strat: HashStrategy) void {
+pub fn hash(hasher: |_|, key: |_|, comptime strat: HashStrategy) void {
     const Key = @TypeOf(key);
     const Hasher = switch (@typeInfo(@TypeOf(hasher))) {
         .pointer => |ptr| ptr.child,
@@ -182,7 +182,7 @@ inline fn typeContainsSlice(comptime K: type) bool {
 /// Only hashes `key` itself, pointers are not followed.
 /// Slices as well as unions and structs containing slices are rejected to avoid
 /// ambiguity on the user's intention.
-pub fn autoHash(hasher: anytype, key: anytype) void {
+pub fn autoHash(hasher: |_|, key: |_|) void {
     const Key = @TypeOf(key);
     if (comptime typeContainsSlice(Key)) {
         @compileError("std.hash.autoHash does not allow slices as well as unions and structs containing slices here (" ++ @typeName(Key) ++
@@ -195,28 +195,28 @@ pub fn autoHash(hasher: anytype, key: anytype) void {
 const testing = std.testing;
 const Wyhash = std.hash.Wyhash;
 
-fn testHash(key: anytype) u64 {
+fn testHash(key: |_|) u64 {
     // Any hash could be used here, for testing autoHash.
     var hasher = Wyhash.init(0);
     hash(&hasher, key, .Shallow);
     return hasher.final();
 }
 
-fn testHashShallow(key: anytype) u64 {
+fn testHashShallow(key: |_|) u64 {
     // Any hash could be used here, for testing autoHash.
     var hasher = Wyhash.init(0);
     hash(&hasher, key, .Shallow);
     return hasher.final();
 }
 
-fn testHashDeep(key: anytype) u64 {
+fn testHashDeep(key: |_|) u64 {
     // Any hash could be used here, for testing autoHash.
     var hasher = Wyhash.init(0);
     hash(&hasher, key, .Deep);
     return hasher.final();
 }
 
-fn testHashDeepRecursive(key: anytype) u64 {
+fn testHashDeepRecursive(key: |_|) u64 {
     // Any hash could be used here, for testing autoHash.
     var hasher = Wyhash.init(0);
     hash(&hasher, key, .DeepRecursive);

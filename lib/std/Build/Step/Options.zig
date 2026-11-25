@@ -385,7 +385,7 @@ fn printStructValue(
     options: *Options,
     out: *std.ArrayList(u8),
     comptime struct_val: std.builtin.Type.Struct,
-    val: anytype,
+    val: |_|,
     indent: u8,
 ) !void {
     const gpa = options.step.owner.allocator;

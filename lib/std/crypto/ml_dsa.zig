@@ -1476,7 +1476,7 @@ fn MLDSAImpl(comptime p: Params) type {
 
         /// Helper function to compute CRH (Collision Resistant Hash) using SHAKE-256.
         /// This consolidates the repeated pattern of init-update-squeeze for hash operations.
-        fn crh(comptime outsize: usize, inputs: anytype) [outsize]u8 {
+        fn crh(comptime outsize: usize, inputs: |_|) [outsize]u8 {
             var h = sha3.Shake256.init(.{});
             inline for (inputs) |input| {
                 h.update(input);

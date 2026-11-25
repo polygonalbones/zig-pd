@@ -302,7 +302,7 @@ const crypt_format = struct {
     }
 
     /// Serialize parameters into a string in modular crypt format.
-    pub fn serialize(params: anytype, str: []u8) EncodingError![]const u8 {
+    pub fn serialize(params: |_|, str: []u8) EncodingError![]const u8 {
         var w: std.Io.Writer = .fixed(str);
         serializeTo(params, &w) catch |err| switch (err) {
             error.WriteFailed => return error.NoSpaceLeft,
@@ -312,14 +312,14 @@ const crypt_format = struct {
     }
 
     /// Compute the number of bytes required to serialize `params`
-    pub fn calcSize(params: anytype) usize {
+    pub fn calcSize(params: |_|) usize {
         var trash: [128]u8 = undefined;
         var d: std.Io.Writer.Discarding = .init(&trash);
         serializeTo(params, &d.writer) catch unreachable;
         return @intCast(d.fullCount());
     }
 
-    fn serializeTo(params: anytype, w: *std.Io.Writer) !void {
+    fn serializeTo(params: |_|, w: *std.Io.Writer) !void {
         var header: [14]u8 = undefined;
         header[0..3].* = prefix.*;
         Codec.intEncode(header[3..4], params.ln);
@@ -347,7 +347,7 @@ const crypt_format = struct {
                 return len / 4 * 3 + (len % 4) * 3 / 4;
             }
 
-            fn intEncode(dst: []u8, src: anytype) void {
+            fn intEncode(dst: []u8, src: |_|) void {
                 var n = src;
                 for (dst) |*x| {
                     x.* = map64[@as(u6, @truncate(n))];

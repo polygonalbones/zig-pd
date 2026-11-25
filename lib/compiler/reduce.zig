@@ -417,7 +417,7 @@ fn parse(gpa: Allocator, io: Io, file_path: []const u8) !Ast {
     return tree;
 }
 
-fn fatal(comptime format: []const u8, args: anytype) noreturn {
+fn fatal(comptime format: []const u8, args: |_|) noreturn {
     std.log.err(format, args);
     std.process.exit(1);
 }

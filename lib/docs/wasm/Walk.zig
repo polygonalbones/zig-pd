@@ -1097,6 +1097,6 @@ pub fn isPrimitiveNonType(name: []const u8) bool {
 //    try w.root();
 //}
 
-fn shrinkToFit(m: anytype) void {
+fn shrinkToFit(m: |_|) void {
     m.shrinkAndFree(gpa, m.entries.len);
 }

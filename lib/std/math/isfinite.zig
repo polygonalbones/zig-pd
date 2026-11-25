@@ -3,7 +3,7 @@ const math = std.math;
 const expect = std.testing.expect;
 
 /// Returns whether x is a finite value.
-pub fn isFinite(x: anytype) bool {
+pub fn isFinite(x: |_|) bool {
     const T = @TypeOf(x);
     const TBits = @Int(.unsigned, @typeInfo(T).float.bits);
     const remove_sign = ~@as(TBits, 0) >> 1;

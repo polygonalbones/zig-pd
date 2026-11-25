@@ -52,7 +52,7 @@ pub const Options = struct {
 ///
 /// When printing full precision decimals, use `bufferSize` to get the required space. It is
 /// recommended to bound decimal output with a fixed precision to reduce the required buffer size.
-pub fn render(buf: []u8, value: anytype, options: Options) Error![]const u8 {
+pub fn render(buf: []u8, value: |_|, options: Options) Error![]const u8 {
     const v = switch (@TypeOf(value)) {
         // comptime_float internally is a f128; this preserves precision.
         comptime_float => @as(f128, value),
@@ -88,7 +88,7 @@ pub fn FloatDecimal(comptime T: type) type {
     };
 }
 
-fn copySpecialStr(buf: []u8, f: anytype) []const u8 {
+fn copySpecialStr(buf: []u8, f: |_|) []const u8 {
     if (f.sign) {
         buf[0] = '-';
     }
@@ -101,7 +101,7 @@ fn copySpecialStr(buf: []u8, f: anytype) []const u8 {
     return buf[0 .. 3 + offset];
 }
 
-fn writeDecimal(buf: []u8, value: anytype, count: usize) void {
+fn writeDecimal(buf: []u8, value: |_|, count: usize) void {
     var i: usize = 0;
 
     while (i + 2 < count) : (i += 2) {
@@ -353,12 +353,12 @@ pub fn formatDecimal(comptime T: type, buf: []u8, f_: FloatDecimal(T), precision
     return buf[0..index];
 }
 
-fn cast_i32(v: anytype) i32 {
+fn cast_i32(v: |_|) i32 {
     return @intCast(v);
 }
 
 /// Convert a binary float representation to decimal.
-pub fn binaryToDecimal(comptime T: type, bits: T, mantissa_bits: std.math.Log2Int(T), exponent_bits: u5, explicit_leading_bit: bool, comptime tables: anytype) FloatDecimal(T) {
+pub fn binaryToDecimal(comptime T: type, bits: T, mantissa_bits: std.math.Log2Int(T), exponent_bits: u5, explicit_leading_bit: bool, comptime tables: |_|) FloatDecimal(T) {
     if (T != tables.T) {
         @compileError("table type does not match backend type: " ++ @typeName(tables.T) ++ " != " ++ @typeName(T));
     }
@@ -495,7 +495,7 @@ pub fn binaryToDecimal(comptime T: type, bits: T, mantissa_bits: std.math.Log2In
     };
 }
 
-fn decimalLength(v: anytype) u32 {
+fn decimalLength(v: |_|) u32 {
     switch (@TypeOf(v)) {
         u32, u64 => {
             std.debug.assert(v < 100000000000000000);
@@ -549,7 +549,7 @@ fn pow5Bits(e: u32) u32 {
     return @intCast(((@as(u64, @intCast(e)) * 163391164108059) >> 46) + 1);
 }
 
-fn pow5Factor(value_: anytype) u32 {
+fn pow5Factor(value_: |_|) u32 {
     var count: u32 = 0;
     var value = value_;
     while (value > 0) : ({
@@ -561,13 +561,13 @@ fn pow5Factor(value_: anytype) u32 {
     return 0;
 }
 
-fn multipleOfPowerOf5(value: anytype, p: u32) bool {
+fn multipleOfPowerOf5(value: |_|, p: u32) bool {
     const T = @TypeOf(value);
     std.debug.assert(@typeInfo(T) == .int);
     return pow5Factor(value) >= p;
 }
 
-fn multipleOfPowerOf2(value: anytype, p: u32) bool {
+fn multipleOfPowerOf2(value: |_|, p: u32) bool {
     const T = @TypeOf(value);
     std.debug.assert(@typeInfo(T) == .int);
     return (value & ((@as(T, 1) << @as(std.math.Log2Int(T), @intCast(p))) - 1)) == 0;

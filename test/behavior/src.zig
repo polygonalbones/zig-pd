@@ -38,11 +38,11 @@ test "@src used as a comptime parameter" {
     try expect(T1 != T2);
 }
 
-test "@src in tuple passed to anytype function" {
+test "@src in tuple passed to type capture function" {
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest; // TODO
 
     const S = struct {
-        fn Foo(a: anytype) u32 {
+        fn Foo(a: |_|) u32 {
             return a[0].line;
         }
     };

@@ -1077,7 +1077,7 @@ fn testLexNormal(source: []const u8, expected_tokens: []const Token.Id) !void {
     try std.testing.expectEqual(Token.Id.eof, last_token.id);
 }
 
-fn expectLexError(expected: LexError, actual: anytype) !void {
+fn expectLexError(expected: LexError, actual: |_|) !void {
     try std.testing.expectError(expected, actual);
     if (dumpTokensDuringTests) std.debug.print("{!}\n", .{actual});
 }

@@ -55,7 +55,7 @@ break_label: Ir.Ref = undefined,
 return_label: Ir.Ref = undefined,
 compound_assign_dummy: ?Ir.Ref = null,
 
-fn fail(c: *CodeGen, comptime fmt: []const u8, args: anytype) error{ FatalError, OutOfMemory } {
+fn fail(c: *CodeGen, comptime fmt: []const u8, args: |_|) error{ FatalError, OutOfMemory } {
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, c.comp.gpa);
     const allocator = bfa.allocator();

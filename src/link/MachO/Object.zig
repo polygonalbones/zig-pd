@@ -319,7 +319,7 @@ pub fn isPtrLiteral(sect: macho.section_64) bool {
     return sect.type() == macho.S_LITERAL_POINTERS;
 }
 
-fn initSubsections(self: *Object, allocator: Allocator, nlists: anytype) !void {
+fn initSubsections(self: *Object, allocator: Allocator, nlists: |_|) !void {
     const tracy = trace(@src());
     defer tracy.end();
     const slice = self.sections.slice();
@@ -432,7 +432,7 @@ fn initSubsections(self: *Object, allocator: Allocator, nlists: anytype) !void {
     }
 }
 
-fn initSections(self: *Object, allocator: Allocator, nlists: anytype) !void {
+fn initSections(self: *Object, allocator: Allocator, nlists: |_|) !void {
     const tracy = trace(@src());
     defer tracy.end();
     const slice = self.sections.slice();
@@ -934,7 +934,7 @@ fn initSymbols(self: *Object, allocator: Allocator, macho_file: *MachO) !void {
     }
 }
 
-fn initSymbolStabs(self: *Object, allocator: Allocator, nlists: anytype, macho_file: *MachO) !void {
+fn initSymbolStabs(self: *Object, allocator: Allocator, nlists: |_|, macho_file: *MachO) !void {
     const tracy = trace(@src());
     defer tracy.end();
 
@@ -2102,7 +2102,7 @@ pub fn writeCompactUnwindRelocatable(self: *Object, macho_file: *MachO) !void {
     }
 }
 
-pub fn writeSymtab(self: Object, macho_file: *MachO, ctx: anytype) void {
+pub fn writeSymtab(self: Object, macho_file: *MachO, ctx: |_|) void {
     const tracy = trace(@src());
     defer tracy.end();
 
@@ -2126,7 +2126,7 @@ pub fn writeSymtab(self: Object, macho_file: *MachO, ctx: anytype) void {
         self.writeStabs(n_strx, macho_file, ctx);
 }
 
-fn writeStabs(self: Object, stroff: u32, macho_file: *MachO, ctx: anytype) void {
+fn writeStabs(self: Object, stroff: u32, macho_file: *MachO, ctx: |_|) void {
     const writeFuncStab = struct {
         inline fn writeFuncStab(
             n_strx: u32,
@@ -2134,7 +2134,7 @@ fn writeStabs(self: Object, stroff: u32, macho_file: *MachO, ctx: anytype) void 
             n_value: u64,
             size: u64,
             index: u32,
-            context: anytype,
+            context: |_|,
         ) void {
             context.symtab.items[index] = .{
                 .n_strx = 0,

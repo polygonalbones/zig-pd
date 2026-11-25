@@ -2617,7 +2617,7 @@ pub fn errNote(
     src: LazySrcLoc,
     parent: *Zcu.ErrorMsg,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) error{OutOfMemory}!void {
     return sema.pt.zcu.errNote(src, parent, format, args);
 }
@@ -2628,7 +2628,7 @@ fn addFieldErrNote(
     field_index: usize,
     parent: *Zcu.ErrorMsg,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) !void {
     @branchHint(.cold);
     const type_src = container_ty.srcLocOrNull(sema.pt.zcu) orelse return;
@@ -2643,7 +2643,7 @@ pub fn errMsg(
     sema: *Sema,
     src: LazySrcLoc,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) Allocator.Error!*Zcu.ErrorMsg {
     assert(src.offset != .unneeded);
     return Zcu.ErrorMsg.create(sema.gpa, src, format, args);
@@ -2674,7 +2674,7 @@ pub fn fail(
     block: *Block,
     src: LazySrcLoc,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) SemaError {
     const err_msg = try sema.errMsg(src, format, args);
     inline for (args) |arg| {
@@ -2743,7 +2743,7 @@ fn reparentOwnedErrorMsg(
     src: LazySrcLoc,
     msg: *Zcu.ErrorMsg,
     comptime format: []const u8,
-    args: anytype,
+    args: |_|,
 ) !void {
     const msg_str = try sema.gpa.print(format, args);
 
@@ -2852,7 +2852,7 @@ fn interpretStdLangType(
 
 fn uninterpretStdLangType(
     sema: *Sema,
-    val: anytype,
+    val: |_|,
     ty: Type,
 ) !Value {
     return Value.uninterpret(val, ty, sema.pt) catch |err| switch (err) {
@@ -34414,19 +34414,19 @@ pub fn getTmpAir(sema: Sema) Air {
     };
 }
 
-pub fn addExtra(sema: *Sema, extra: anytype) Allocator.Error!u32 {
+pub fn addExtra(sema: *Sema, extra: |_|) Allocator.Error!u32 {
     const field_count = @typeInfo(@TypeOf(extra)).@"struct".field_names.len;
     try sema.air_extra.ensureUnusedCapacity(sema.gpa, field_count);
     return sema.addExtraAssumeCapacity(extra);
 }
 
-pub fn addExtraAssumeCapacity(sema: *Sema, extra: anytype) u32 {
+pub fn addExtraAssumeCapacity(sema: *Sema, extra: |_|) u32 {
     const result: u32 = @intCast(sema.air_extra.items.len);
     sema.air_extra.appendSliceAssumeCapacity(&payloadToExtraItems(extra));
     return result;
 }
 
-fn payloadToExtraItems(data: anytype) [@typeInfo(@TypeOf(data)).@"struct".field_names.len]u32 {
+fn payloadToExtraItems(data: |_|) [@typeInfo(@TypeOf(data)).@"struct".field_names.len]u32 {
     const info = @typeInfo(@TypeOf(data)).@"struct";
     var result: [info.field_names.len]u32 = undefined;
     inline for (&result, info.field_names, info.field_types) |*val, field_name, field_type| {
@@ -35479,7 +35479,7 @@ fn getExpectedBuiltinFnType(sema: *Sema, decl: Zcu.StdLangDecl) CompileError!Typ
             .return_type = .noreturn_type,
         }),
 
-        // `fn (anytype, anytype) noreturn`
+        // `fn (|_|, |_|) noreturn`
         .@"panic.sentinelMismatch",
         .@"panic.inactiveUnionField",
         => try pt.funcType(.{

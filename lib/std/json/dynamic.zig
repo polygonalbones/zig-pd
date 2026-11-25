@@ -52,7 +52,7 @@ pub const Value = union(enum) {
         json.Stringify.value(v, .{}, &stderr.file_writer.interface) catch return;
     }
 
-    pub fn jsonStringify(value: @This(), jws: anytype) !void {
+    pub fn jsonStringify(value: @This(), jws: |_|) !void {
         switch (value) {
             .null => try jws.write(null),
             .bool => |inner| try jws.write(inner),
@@ -73,7 +73,7 @@ pub const Value = union(enum) {
         }
     }
 
-    pub fn jsonParse(allocator: Allocator, source: anytype, options: ParseOptions) ParseError(@TypeOf(source.*))!@This() {
+    pub fn jsonParse(allocator: Allocator, source: |_|, options: ParseOptions) ParseError(@TypeOf(source.*))!@This() {
         // The grammar of the stack is:
         //  (.array | .object .string)*
         var stack: Array = .empty;
@@ -130,7 +130,7 @@ pub const Value = union(enum) {
     }
 };
 
-fn handleCompleteValue(stack: *Array, allocator: Allocator, source: anytype, value_: Value, options: ParseOptions) !?Value {
+fn handleCompleteValue(stack: *Array, allocator: Allocator, source: |_|, value_: Value, options: ParseOptions) !?Value {
     if (stack.items.len == 0) return value_;
     var value = value_;
     while (true) {

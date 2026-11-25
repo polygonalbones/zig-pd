@@ -1088,13 +1088,13 @@ fn appendSlebRelocPlaceholder(code: *ArrayList(u8), is_wasm32: bool) void {
     }
 }
 
-fn writeUleb128(code: *ArrayList(u8), arg: anytype) void {
+fn writeUleb128(code: *ArrayList(u8), arg: |_|) void {
     var w: std.Io.Writer = .fixed(code.unusedCapacitySlice());
     w.writeUleb128(arg) catch unreachable;
     code.items.len += w.end;
 }
 
-fn writeSleb128(code: *ArrayList(u8), arg: anytype) void {
+fn writeSleb128(code: *ArrayList(u8), arg: |_|) void {
     var w: std.Io.Writer = .fixed(code.unusedCapacitySlice());
     w.writeSleb128(arg) catch unreachable;
     code.items.len += w.end;

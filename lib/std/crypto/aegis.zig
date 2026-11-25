@@ -821,7 +821,7 @@ fn AegisMac(comptime T: type) type {
 const htest = @import("test.zig");
 const testing = std.testing;
 
-fn hashStateOutputs(comptime State: type, key: anytype, nonce: anytype) [32]u8 {
+fn hashStateOutputs(comptime State: type, key: |_|, nonce: |_|) [32]u8 {
     var msg: [State.rate]u8 = undefined;
     for (&msg, 0..) |*x, i| x.* = @truncate(i *% 31 +% 5);
     var out: [State.rate]u8 = undefined;

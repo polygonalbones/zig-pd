@@ -355,7 +355,7 @@ test "reified union uses @alignOf" {
 
 test "reified struct uses @alignOf" {
     const S = struct {
-        fn NamespacedGlobals(comptime modules: anytype) type {
+        fn NamespacedGlobals(comptime modules: |_|) type {
             return @Struct(
                 .auto,
                 null,
@@ -374,11 +374,11 @@ test "reified struct uses @alignOf" {
 
 test "empty struct assigned to reified struct field" {
     const S = struct {
-        fn NamespacedComponents(comptime modules: anytype) type {
+        fn NamespacedComponents(comptime modules: |_|) type {
             return @Struct(.auto, null, &.{"components"}, &.{@TypeOf(modules.components)}, &.{.{}});
         }
 
-        fn namespacedComponents(comptime modules: anytype) NamespacedComponents(modules) {
+        fn namespacedComponents(comptime modules: |_|) NamespacedComponents(modules) {
             var x: NamespacedComponents(modules) = undefined;
             x.components = modules.components;
             return x;

@@ -4,7 +4,7 @@ const math = std.math;
 const expect = std.testing.expect;
 
 /// Returns whether x is negative or negative 0.
-pub fn signbit(x: anytype) bool {
+pub fn signbit(x: |_|) bool {
     return switch (@typeInfo(@TypeOf(x))) {
         .int, .comptime_int => x,
         .float => |float| @as(@Int(.signed, float.bits), @bitCast(x)),

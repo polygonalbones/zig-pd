@@ -873,7 +873,7 @@ test "method call on an enum" {
                 return self.* == .two;
             }
 
-            fn generic_method(self: *E, foo: anytype) bool {
+            fn generic_method(self: *E, foo: |_|) bool {
                 return self.* == .two and foo == bool;
             }
         };
@@ -991,7 +991,7 @@ test "@tagName" {
     comptime assert(mem.eql(u8, testEnumTagNameBare(BareNumber.Three), "Three"));
 }
 
-fn testEnumTagNameBare(n: anytype) []const u8 {
+fn testEnumTagNameBare(n: |_|) []const u8 {
     return @tagName(n);
 }
 

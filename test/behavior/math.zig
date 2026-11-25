@@ -135,7 +135,7 @@ fn testOneClzVector(
     try expectVectorsEqual(@clz(x), expected);
 }
 
-fn expectVectorsEqual(a: anytype, b: anytype) !void {
+fn expectVectorsEqual(a: |_|, b: |_|) !void {
     const len_a = @typeInfo(@TypeOf(a)).vector.len;
     const len_b = @typeInfo(@TypeOf(b)).vector.len;
     try expect(len_a == len_b);
@@ -1807,7 +1807,7 @@ test "@min > 128 bits" {
     try testMin(i200, maxInt(i200), 0, 0);
 }
 
-fn testAbs(comptime T: type, a: T, expected: anytype) !void {
+fn testAbs(comptime T: type, a: T, expected: |_|) !void {
     try expect(@abs(a) == expected);
 }
 

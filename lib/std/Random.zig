@@ -50,7 +50,7 @@ pub const IoSource = struct {
     }
 };
 
-pub fn init(pointer: anytype, comptime fillFn: fn (ptr: @TypeOf(pointer), buf: []u8) void) Random {
+pub fn init(pointer: |_|, comptime fillFn: fn (ptr: @TypeOf(pointer), buf: []u8) void) Random {
     const Ptr = @TypeOf(pointer);
     assert(@typeInfo(Ptr) == .pointer); // Must be a pointer
     assert(@typeInfo(Ptr).pointer.size == .one); // Must be a single-item pointer

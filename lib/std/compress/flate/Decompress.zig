@@ -234,7 +234,7 @@ fn dynamicCodeLength(self: *Decompress, code: u16, lens: []u4, pos: usize) !usiz
     }
 }
 
-fn decodeSymbol(self: *Decompress, decoder: anytype) !u16 {
+fn decodeSymbol(self: *Decompress, decoder: |_|) !u16 {
     // Maximum code len is 15 bits.
     const sym = try decoder.find(try self.peekIntBitsShort(u15));
     try self.tossBitsShort(sym.code_bits);

@@ -44,7 +44,7 @@ pub const stringify = @import("zon/stringify.zig");
 pub const Serializer = @import("zon/Serializer.zig");
 
 /// Returns a formatter that formats the given value using stringify.
-pub fn fmt(value: anytype, options: stringify.SerializeOptions) Formatter(@TypeOf(value)) {
+pub fn fmt(value: |_|, options: stringify.SerializeOptions) Formatter(@TypeOf(value)) {
     return Formatter(@TypeOf(value)){ .value = value, .options = options };
 }
 

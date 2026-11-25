@@ -2,7 +2,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const expect = std.testing.expect;
 
-fn add(args: anytype) i32 {
+fn add(args: |_|) i32 {
     var sum = @as(i32, 0);
     {
         comptime var i: usize = 0;
@@ -21,7 +21,7 @@ test "add arbitrary args" {
     try expect(add(.{}) == 0);
 }
 
-fn readFirstVarArg(args: anytype) void {
+fn readFirstVarArg(args: |_|) void {
     _ = args[0];
 }
 
@@ -38,7 +38,7 @@ test "pass args directly" {
     try expect(addSomeStuff(.{}) == 0);
 }
 
-fn addSomeStuff(args: anytype) i32 {
+fn addSomeStuff(args: |_|) i32 {
     return add(args);
 }
 
@@ -57,7 +57,7 @@ test "runtime parameter before var args" {
     }
 }
 
-fn extraFn(extra: u32, args: anytype) !usize {
+fn extraFn(extra: u32, args: |_|) !usize {
     _ = extra;
     if (args.len >= 1) {
         try expect(args[0] == false);
@@ -68,16 +68,16 @@ fn extraFn(extra: u32, args: anytype) !usize {
     return args.len;
 }
 
-const foos = [_]fn (anytype) bool{
+const foos = [_]fn (|_|) bool{
     foo1,
     foo2,
 };
 
-fn foo1(args: anytype) bool {
+fn foo1(args: |_|) bool {
     _ = args;
     return true;
 }
-fn foo2(args: anytype) bool {
+fn foo2(args: |_|) bool {
     _ = args;
     return false;
 }
@@ -91,7 +91,7 @@ test "pass zero length array to var args param" {
     doNothingWithFirstArg(.{""});
 }
 
-fn doNothingWithFirstArg(args: anytype) void {
+fn doNothingWithFirstArg(args: |_|) void {
     _ = args[0];
 }
 

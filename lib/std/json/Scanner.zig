@@ -1621,7 +1621,7 @@ pub const Diagnostics = struct {
         self.message = message;
     }
 
-    pub fn setMessageFmt(self: *@This(), comptime fmt: []const u8, args: anytype) void {
+    pub fn setMessageFmt(self: *@This(), comptime fmt: []const u8, args: |_|) void {
         const slice = std.fmt.bufPrint(&self.message_buf, fmt, args) catch {
             const buf = &self.message_buf;
             @memcpy(buf[buf.len - 3 ..], "...");

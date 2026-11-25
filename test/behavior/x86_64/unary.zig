@@ -22,7 +22,7 @@ inline fn runtime(comptime Type: type, comptime value: Type) Type {
     }.variable;
 }
 
-fn unary(comptime op: anytype, comptime opts: struct {
+fn unary(comptime op: |_|, comptime opts: struct {
     libc_name: ?[]const u8 = null,
     compare: Compare = .relaxed,
 }) type {

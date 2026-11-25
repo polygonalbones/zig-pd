@@ -220,7 +220,7 @@ const Subnamespaces = struct {
     explicit_enum: enum(u8) { a = 0, b = 1 },
 
     custom_struct: struct {
-        pub fn jsonParse(allocator: Allocator, source: anytype, options: ParseOptions) !@This() {
+        pub fn jsonParse(allocator: Allocator, source: |_|, options: ParseOptions) !@This() {
             _ = allocator;
             _ = options;
             try source.skipValue();
@@ -236,7 +236,7 @@ const Subnamespaces = struct {
     custom_union: union(enum) {
         i: i32,
         s: []const u8,
-        pub fn jsonParse(allocator: Allocator, source: anytype, options: ParseOptions) !@This() {
+        pub fn jsonParse(allocator: Allocator, source: |_|, options: ParseOptions) !@This() {
             _ = allocator;
             _ = options;
             try source.skipValue();
@@ -252,7 +252,7 @@ const Subnamespaces = struct {
     custom_enum: enum {
         a,
         b,
-        pub fn jsonParse(allocator: Allocator, source: anytype, options: ParseOptions) !@This() {
+        pub fn jsonParse(allocator: Allocator, source: |_|, options: ParseOptions) !@This() {
             _ = allocator;
             _ = options;
             try source.skipValue();
@@ -829,7 +829,7 @@ test "parse into vector" {
 fn assertKey(
     allocator: Allocator,
     test_string: []const u8,
-    scanner: anytype,
+    scanner: |_|,
 ) !void {
     const token_outer = try scanner.nextAlloc(allocator, .alloc_always);
     switch (token_outer) {

@@ -10,7 +10,7 @@ const expectEqual = std.testing.expectEqual;
 pub const long_double = struct {
     const U80 = @Int(.unsigned, 80);
 
-    inline fn bitWidth(x: anytype) u16 {
+    inline fn bitWidth(x: |_|) u16 {
         const T = @TypeOf(x);
         switch (@typeInfo(T)) {
             .float => |float| if (float.bits >= 80) return float.bits,
@@ -20,7 +20,7 @@ pub const long_double = struct {
     }
 
     /// Returns the sign + exponent bits of a `long double`.
-    pub fn signExponent(x: anytype) u16 {
+    pub fn signExponent(x: |_|) u16 {
         const bit_width = bitWidth(x);
         switch (bit_width) {
             80 => {
@@ -44,7 +44,7 @@ pub const long_double = struct {
     }
 
     /// Takes the top 16 bits of a `long double`'s mantissa.
-    pub fn mantissaTop(x: anytype) u16 {
+    pub fn mantissaTop(x: |_|) u16 {
         const bit_width = bitWidth(x);
         switch (bit_width) {
             80 => {
