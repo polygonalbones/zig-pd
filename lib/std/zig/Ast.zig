@@ -2612,7 +2612,7 @@ pub const full = struct {
             first_doc_comment: ?TokenIndex,
             name_token: ?TokenIndex,
             comptime_noalias: ?TokenIndex,
-            anytype_ellipsis3: ?TokenIndex,
+            anytype_typecapture_ellipsis3: ?TokenIndex,
             type_expr: ?Node.Index,
         };
 
@@ -2622,7 +2622,7 @@ pub const full = struct {
                 fn_proto.ast.fn_token;
         }
 
-        /// Abstracts over the fact that anytype and ... are not included
+        /// Abstracts over the fact that anytype/type capture and ... are not included
         /// in the params slice, since they are simple identifiers and
         /// not sub-expressions.
         pub const Iterator = struct {
@@ -2653,7 +2653,7 @@ pub const full = struct {
                         };
                         it.param_i += 1;
                         it.tok_i = tree.lastToken(param_type) + 1;
-                        // Look for anytype and ... params afterwards.
+                        // Look for anytype/type capture and ... params afterwards.
                         if (tree.tokenTag(it.tok_i) == .comma) {
                             it.tok_i += 1;
                         }
@@ -2662,7 +2662,7 @@ pub const full = struct {
                             .first_doc_comment = first_doc_comment,
                             .comptime_noalias = comptime_noalias,
                             .name_token = name_token,
-                            .anytype_ellipsis3 = null,
+                            .anytype_typecapture_ellipsis3 = null,
                             .type_expr = param_type,
                         };
                     }
@@ -2685,7 +2685,7 @@ pub const full = struct {
                                 .first_doc_comment = first_doc_comment,
                                 .comptime_noalias = null,
                                 .name_token = null,
-                                .anytype_ellipsis3 = it.tok_i,
+                                .anytype_typecapture_ellipsis3 = it.tok_i,
                                 .type_expr = null,
                             };
                         },
@@ -2707,7 +2707,17 @@ pub const full = struct {
                             .first_doc_comment = first_doc_comment,
                             .comptime_noalias = comptime_noalias,
                             .name_token = name_token,
-                            .anytype_ellipsis3 = it.tok_i - 1,
+                            .anytype_typecapture_ellipsis3 = it.tok_i - 1,
+                            .type_expr = null,
+                        };
+                    }
+                    if (tree.tokenTag(it.tok_i) == .pipe) {
+                        it.tok_i += 3;
+                        return Param{
+                            .first_doc_comment = first_doc_comment,
+                            .comptime_noalias = comptime_noalias,
+                            .name_token = name_token,
+                            .anytype_typecapture_ellipsis3 = it.tok_i - 2,
                             .type_expr = null,
                         };
                     }
@@ -3560,7 +3570,7 @@ pub const Node = struct {
         ///
         /// The `main_token` field is the `fn` token.
         ///
-        /// `anytype` and `...` parameters are omitted from the AST tree.
+        /// `anytype`/type capture and `...` parameters are omitted from the AST tree.
         /// Extern function declarations use this tag.
         fn_proto_simple,
         /// `fn (a: b, c: d) return_type`.
@@ -3573,7 +3583,7 @@ pub const Node = struct {
         ///
         /// The `main_token` field is the `fn` token.
         ///
-        /// `anytype` and `...` parameters are omitted from the AST tree.
+        /// `anytype`/type capture and `...` parameters are omitted from the AST tree.
         /// Extern function declarations use this tag.
         fn_proto_multi,
         /// `fn (a: b) addrspace(e) linksection(f) callconv(g) return_type`.
@@ -3586,7 +3596,7 @@ pub const Node = struct {
         ///
         /// The `main_token` field is the `fn` token.
         ///
-        /// `anytype` and `...` parameters are omitted from the AST tree.
+        /// `anytype`/type capture and `...` parameters are omitted from the AST tree.
         /// Extern function declarations use this tag.
         fn_proto_one,
         /// `fn (a: b, c: d) addrspace(e) linksection(f) callconv(g) return_type`.
@@ -3598,7 +3608,7 @@ pub const Node = struct {
         ///
         /// The `main_token` field is the `fn` token.
         ///
-        /// `anytype` and `...` parameters are omitted from the AST tree.
+        /// `anytype`/type capture and `...` parameters are omitted from the AST tree.
         /// Extern function declarations use this tag.
         fn_proto,
         /// Extern function declarations use the fn_proto tags rather than this one.

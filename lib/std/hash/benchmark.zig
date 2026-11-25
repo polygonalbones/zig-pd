@@ -18,7 +18,7 @@ const Hash = struct {
     name: []const u8,
     has_iterative_api: bool = true,
     has_crypto_api: bool = false,
-    has_anytype_api: ?[]const comptime_int = null,
+    has_type_capture_api: ?[]const comptime_int = null,
     /// `final` value should be read from this field.
     has_struct_api: ?[]const u8 = null,
     init_u8s: ?[]const u8 = null,
@@ -31,19 +31,19 @@ const hashes = [_]Hash{
         .ty = hash.XxHash3,
         .name = "xxh3",
         .init_u64 = 0,
-        .has_anytype_api = @as([]const comptime_int, &[_]comptime_int{ 8, 16, 32, 48, 64, 80, 96, 112, 128 }),
+        .has_type_capture_api = @as([]const comptime_int, &[_]comptime_int{ 8, 16, 32, 48, 64, 80, 96, 112, 128 }),
     },
     Hash{
         .ty = hash.XxHash64,
         .name = "xxhash64",
         .init_u64 = 0,
-        .has_anytype_api = @as([]const comptime_int, &[_]comptime_int{ 8, 16, 32, 48, 64, 80, 96, 112, 128 }),
+        .has_type_capture_api = @as([]const comptime_int, &[_]comptime_int{ 8, 16, 32, 48, 64, 80, 96, 112, 128 }),
     },
     Hash{
         .ty = hash.XxHash32,
         .name = "xxhash32",
         .init_u64 = 0,
-        .has_anytype_api = @as([]const comptime_int, &[_]comptime_int{ 8, 16, 32, 48, 64, 80, 96, 112, 128 }),
+        .has_type_capture_api = @as([]const comptime_int, &[_]comptime_int{ 8, 16, 32, 48, 64, 80, 96, 112, 128 }),
     },
     Hash{
         .ty = hash.Wyhash,
@@ -477,7 +477,7 @@ pub fn main(init: std.process.Init) !void {
                         try stdout.flush();
 
                         if (!test_arrays) break :hash;
-                        if (H.has_anytype_api) |sizes| {
+                        if (H.has_type_capture_api) |sizes| {
                             inline for (sizes) |exact_size| {
                                 if (size == exact_size) {
                                     prng.seed(seed);
@@ -508,7 +508,7 @@ pub fn main(init: std.process.Init) !void {
                         try stdout.flush();
 
                         if (!test_arrays) break :hash;
-                        if (H.has_anytype_api) |sizes| {
+                        if (H.has_type_capture_api) |sizes| {
                             try stdout.print("       array:\n", .{});
                             inline for (sizes) |exact_size| {
                                 prng.seed(seed);

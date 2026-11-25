@@ -2997,6 +2997,8 @@ fn expectParamDecl(p: *Parse) !?Node.Index {
     _ = p.eatTokens(&.{ .identifier, .colon });
     if (p.eatToken(.keyword_anytype)) |_| {
         return null;
+    } else if (try p.parsePayload() != .none) {
+        return null;
     } else {
         return try p.expectTypeExpr();
     }

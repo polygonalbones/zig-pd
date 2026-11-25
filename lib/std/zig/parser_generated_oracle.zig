@@ -2186,6 +2186,8 @@ const Parser = struct {
             const pos_0 = p.i;
             if (try p.parseKEYWORD_anytype()) break :blk_0 true;
             p.i = pos_0;
+            if (try p.parsePayload()) break :blk_0 true;
+            p.i = pos_0;
             if (try p.parseTypeExpr()) break :blk_0 true;
             p.i = pos_0;
             break :blk_0 false;

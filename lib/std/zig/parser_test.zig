@@ -3124,9 +3124,9 @@ test "zig fmt: call expression" {
     );
 }
 
-test "zig fmt: anytype type" {
+test "zig fmt: type capture type" {
     try testCanonical(
-        \\fn print(args: anytype) @This() {}
+        \\fn print(args: |T|) @This() {}
         \\
     );
 }
@@ -4548,10 +4548,10 @@ test "zig fmt: invalid else branch statement" {
     });
 }
 
-test "zig fmt: anytype struct field" {
+test "zig fmt: type capture struct field" {
     try testError(
         \\pub const Pointer = struct {
-        \\    sentinel: anytype,
+        \\    sentinel: |T|,
         \\};
         \\
     , &[_]Error{
@@ -5098,10 +5098,10 @@ test "zig fmt: function params should align nicely" {
     );
 }
 
-test "zig fmt: fn proto end with anytype and comma" {
+test "zig fmt: fn proto end with type capture and comma" {
     try testCanonical(
         \\pub fn format(
-        \\    out_stream: anytype,
+        \\    out_stream: |T|,
         \\) !void {}
         \\
     );
@@ -6789,7 +6789,7 @@ test "zig fmt: doc comments on fn parameters" {
         \\) void;
         \\extern fn baz(
         \\    /// Bitmap
-        \\    active: anytype
+        \\    active: |T|
         \\) void;
         \\
     ,
@@ -6804,7 +6804,7 @@ test "zig fmt: doc comments on fn parameters" {
         \\) void;
         \\extern fn baz(
         \\    /// Bitmap
-        \\    active: anytype,
+        \\    active: |T|,
         \\) void;
         \\
     );
@@ -7435,7 +7435,7 @@ test "recovery: missing while rbrace" {
 test "recovery: nonfinal varargs" {
     try testError(
         \\extern fn f(a: u32, ..., b: u32) void;
-        \\extern fn g(a: u32, ..., b: anytype) void;
+        \\extern fn g(a: u32, ..., b: |T|) void;
         \\extern fn h(a: u32, ..., ...) void;
     , &[_]Error{
         .varargs_nonfinal,
