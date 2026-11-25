@@ -74,9 +74,8 @@ pub fn Parsed(comptime T: type) type {
 }
 
 /// Parses the json document from `s` and returns the result packaged in a `std.json.Parsed`.
-/// You must call `deinit()` of the returned object to clean up allocated resources.
-/// If you are using a `std.heap.ArenaAllocator` or similar, consider calling `parseFromSliceLeaky` instead.
-/// Note that `error.BufferUnderrun` is not actually possible to return from this function.
+/// Created resources are not managed by this function.
+/// Function will not return `error.BufferUnderrun`.
 pub fn parseFromSlice(
     comptime T: type,
     gpa: Allocator,
@@ -105,7 +104,7 @@ pub fn parseFromSliceLeaky(
 }
 
 /// `scanner_or_reader` must be either a `*std.json.Scanner` with complete input or a `*std.json.Reader`.
-/// Note that `error.BufferUnderrun` is not actually possible to return from this function.
+/// Function will not return `error.BufferUnderrun`.
 pub fn parseFromTokenSource(
     comptime T: type,
     gpa: Allocator,
@@ -186,6 +185,9 @@ pub fn parseFromValue(
     return parsed;
 }
 
+/// Parses the json document from `source` and returns the result.
+/// Allocations made during this operation are not carefully tracked and may not be possible to individually clean up.
+/// It is recommended to use a `std.heap.ArenaAllocator` or similar.
 pub fn parseFromValueLeaky(
     comptime T: type,
     arena: Allocator,
@@ -220,10 +222,10 @@ pub const ParseFromValueError = std.fmt.ParseIntError || std.fmt.ParseFloatError
 /// This is an internal function called recursively
 /// during the implementation of `parseFromTokenSourceLeaky` and similar.
 /// It is exposed primarily to enable custom `jsonParse()` methods to call back into the `parseFrom*` system,
-/// such as if you're implementing a custom container of type `T`;
-/// you can call `innerParse(T, ...)` for each of the container's items.
-/// Note that `null` fields are not allowed on the `options` when calling this function.
-/// (The `options` you get in your `jsonParse` method has no `null` fields.)
+/// such as when implementing a custom container of type `T`;
+/// `innerParse(T, ...)` can be called for each of the container's items.
+/// `null` fields are not allowed on the `options` when calling this function.
+/// (The `options` in the `jsonParse` method have no `null` fields.)
 pub fn innerParse(
     comptime T: type,
     arena: Allocator,
@@ -691,8 +693,8 @@ pub fn typeError(
 /// This is an internal function called recursively
 /// during the implementation of `parseFromValueLeaky`.
 /// It is exposed primarily to enable custom `jsonParseFromValue()` methods to call back into the `parseFromValue*` system,
-/// such as if you're implementing a custom container of type `T`;
-/// you can call `innerParseFromValue(T, ...)` for each of the container's items.
+/// such as when implementing a custom container of type `T`;
+/// `innerParse(T, ...)` can be called for each of the container's items.
 pub fn innerParseFromValue(
     comptime T: type,
     arena: Allocator,
