@@ -79,6 +79,8 @@ fn isAllDigits(text: []const u8) bool {
 }
 
 pub fn parse(text: []const u8) error{ InvalidVersion, Overflow }!Version {
+    // Underscores aren't valid in the SemVer specs, if there's one—report said error.
+    if (mem.findScalar(u8, text, '_') != null) return error.InvalidVersion;
     // Parse the required major, minor, and patch numbers.
     const extra_index = mem.findAny(u8, text, "-+");
     const required = text[0..(extra_index orelse text.len)];
