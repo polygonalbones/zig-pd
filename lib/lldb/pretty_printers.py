@@ -87,7 +87,6 @@ zig_keywords = {
     'allowzero',
     'and',
     'anyframe',
-    'anytype',
     'asm',
     'bitpack',
     'break',

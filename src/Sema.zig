@@ -435,7 +435,7 @@ pub const Block = struct {
     }
 
     const Param = struct {
-        /// `none` means `anytype`.
+        /// `none` means type capture.
         ty: InternPool.Index,
         is_comptime: bool,
         name: Zir.NullTerminatedString,
@@ -2163,7 +2163,7 @@ fn genericPoisonReason(sema: *Sema, block: *Block, ref: Zir.Inst.Ref) GenericPoi
             },
             .call, .field_call => {
                 // A function call can never return generic poison, so we must be
-                // evaluating an `anytype` function parameter.
+                // evaluating a type capture function parameter.
                 // TODO: better source location - function decl rather than call
                 const pl_node = sema.code.instructions.items(.data)[@backingInt(inst)].pl_node;
                 return .{ .anytype_param = block.nodeOffset(pl_node.src_node) };
@@ -26980,7 +26980,7 @@ fn fieldCallBind(
                     first_param_type.childType(zcu).eql(concrete_ty)))
             {
                 // Note that if the param type is generic poison, we know that it must
-                // specifically be `anytype` since it's the first parameter, meaning we
+                // specifically be a type capture since it's the first parameter, meaning we
                 // can safely assume it can be a pointer.
                 // TODO: bound fn calls on rvalues should probably
                 // generate a by-value argument somehow.

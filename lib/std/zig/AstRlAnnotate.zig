@@ -725,7 +725,7 @@ fn expr(astrl: *AstRlAnnotate, node: Ast.Node.Index, block: ?*Block, ri: ResultI
             {
                 var it = full.iterate(tree);
                 while (it.next()) |param| {
-                    if (param.anytype_typecapture_ellipsis3 == null) {
+                    if (param.typecapture_ellipsis3 == null) {
                         const type_expr = param.type_expr.?;
                         _ = try astrl.expr(type_expr, block, ResultInfo.type_only);
                     }

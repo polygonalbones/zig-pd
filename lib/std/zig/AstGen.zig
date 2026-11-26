@@ -1354,9 +1354,9 @@ fn fnProtoExprInner(
                 else => false,
             } else false;
 
-            const is_anytype = if (param.anytype_typecapture_ellipsis3) |token| blk: {
+            const is_anytype = if (param.typecapture_ellipsis3) |token| blk: {
                 switch (tree.tokenTag(token)) {
-                    .keyword_anytype, .identifier => break :blk true,
+                    .identifier => break :blk true,
                     .ellipsis3 => break :is_var_args true,
                     else => unreachable,
                 }
@@ -1370,7 +1370,7 @@ fn fnProtoExprInner(
             } else .empty;
 
             if (is_anytype) {
-                const name_token = param.name_token orelse param.anytype_typecapture_ellipsis3.?;
+                const name_token = param.name_token orelse param.typecapture_ellipsis3.?;
 
                 const tag: Zir.Inst.Tag = if (is_comptime)
                     .param_anytype_comptime
@@ -4165,7 +4165,7 @@ fn fnDeclInner(
     const maybe_bang = tree.firstToken(return_type) - 1;
     const is_inferred_error = tree.tokenTag(maybe_bang) == .bang;
 
-    // Note that the capacity here may not be sufficient, as this does not include `anytype`/type capture parameters.
+    // Note that the capacity here may not be sufficient, as this does not include type capture parameters.
     var param_insts: std.ArrayList(Zir.Inst.Index) = try .initCapacity(astgen.arena, fn_proto.ast.params.len);
 
     // We use this as `is_used_or_discarded` to figure out if parameters / return types are generic.
@@ -4187,9 +4187,9 @@ fn fnDeclInner(
                 else => false,
             } else false;
 
-            const is_anytype = if (param.anytype_typecapture_ellipsis3) |token| blk: {
+            const is_anytype = if (param.typecapture_ellipsis3) |token| blk: {
                 switch (tree.tokenTag(token)) {
-                    .keyword_anytype, .identifier => break :blk true,
+                    .identifier => break :blk true,
                     .ellipsis3 => break :is_var_args true,
                     else => unreachable,
                 }
@@ -4204,7 +4204,7 @@ fn fnDeclInner(
                 try astgen.detectLocalShadowing(params_scope, param_name, name_token, name_bytes, .@"function parameter");
                 break :blk param_name;
             } else {
-                if (param.anytype_typecapture_ellipsis3) |tok| {
+                if (param.typecapture_ellipsis3) |tok| {
                     return astgen.failTok(tok, "missing parameter name", .{});
                 } else {
                     const type_expr = param.type_expr.?;
@@ -4236,7 +4236,7 @@ fn fnDeclInner(
             };
 
             const param_inst = if (is_anytype) param: {
-                const name_token = param.name_token orelse param.anytype_typecapture_ellipsis3.?;
+                const name_token = param.name_token orelse param.typecapture_ellipsis3.?;
                 const tag: Zir.Inst.Tag = if (is_comptime)
                     .param_anytype_comptime
                 else

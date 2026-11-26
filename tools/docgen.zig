@@ -776,7 +776,6 @@ fn tokenizeAndPrintRaw(
             .keyword_volatile,
             .keyword_allowzero,
             .keyword_while,
-            .keyword_anytype,
             => {
                 try out.writeAll("<span class=\"tok-kw\">");
                 try writeEscaped(out, src[token.loc.start..token.loc.end]);

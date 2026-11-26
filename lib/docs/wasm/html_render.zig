@@ -157,7 +157,6 @@ pub fn fileSourceHtml(
             .keyword_volatile,
             .keyword_allowzero,
             .keyword_while,
-            .keyword_anytype,
             .keyword_fn,
             => {
                 try out.appendSlice(gpa, "<span class=\"tok-kw\">");

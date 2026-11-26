@@ -2984,7 +2984,7 @@ fn parseAddrSpace(p: *Parse) !?Node.Index {
 }
 
 /// This function can return null nodes and then still return nodes afterwards,
-/// such as in the case of anytype and `...`. Caller must look for rparen to find
+/// such as in the case of type capture and `...`. Caller must look for rparen to find
 /// out when there are no more param decls left.
 fn expectParamDecl(p: *Parse) !?Node.Index {
     // Unlike ordinary parameters, the variadic marker cannot have doc comments.
@@ -2995,9 +2995,7 @@ fn expectParamDecl(p: *Parse) !?Node.Index {
         else => {},
     }
     _ = p.eatTokens(&.{ .identifier, .colon });
-    if (p.eatToken(.keyword_anytype)) |_| {
-        return null;
-    } else if (try p.parsePayload() != .none) {
+    if (try p.parsePayload() != .none) {
         return null;
     } else {
         return try p.expectTypeExpr();

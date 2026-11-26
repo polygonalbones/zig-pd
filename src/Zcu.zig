@@ -1728,12 +1728,12 @@ pub const SrcLoc = struct {
                     if (i != fn_proto_param.param_index) continue;
 
                     switch (src_loc.lazy) {
-                        .fn_proto_param_type => if (param.anytype_typecapture_ellipsis3) |tok| {
+                        .fn_proto_param_type => if (param.typecapture_ellipsis3) |tok| {
                             return tree.tokenToSpan(tok);
                         } else {
                             return tree.nodeToSpan(param.type_expr.?);
                         },
-                        .fn_proto_param => if (param.anytype_typecapture_ellipsis3) |tok| {
+                        .fn_proto_param => if (param.typecapture_ellipsis3) |tok| {
                             const first = param.comptime_noalias orelse param.name_token orelse tok;
                             return tree.tokensToSpan(first, tok, first);
                         } else {
@@ -2335,7 +2335,7 @@ pub const SrcLoc = struct {
                 var param_it = full.iterate(tree);
                 for (0..param_idx) |_| assert(param_it.next() != null);
                 const param = param_it.next().?;
-                if (param.anytype_typecapture_ellipsis3) |tok| {
+                if (param.typecapture_ellipsis3) |tok| {
                     return tree.tokenToSpan(tok);
                 } else {
                     return tree.nodeToSpan(param.type_expr.?);

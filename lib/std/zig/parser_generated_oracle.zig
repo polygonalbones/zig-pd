@@ -260,7 +260,6 @@ const Def = enum {
     defKEYWORD_allowzero,
     defKEYWORD_and,
     defKEYWORD_anyframe,
-    defKEYWORD_anytype,
     defKEYWORD_asm,
     defKEYWORD_bitpack,
     defKEYWORD_break,
@@ -306,7 +305,7 @@ const Def = enum {
 const Parser = struct {
     source: []const u8,
     i: usize,
-    depths: [288]u8,
+    depths: [287]u8,
     pub fn parseRoot(p: *Parser) Error!bool {
         const def_index = @backingInt(Def.defRoot);
         if (p.depths[def_index] > max_depth) return error.MaxDepth;
@@ -2184,8 +2183,6 @@ const Parser = struct {
         defer p.depths[def_index] -= 1;
         return blk_0: {
             const pos_0 = p.i;
-            if (try p.parseKEYWORD_anytype()) break :blk_0 true;
-            p.i = pos_0;
             if (try p.parsePayload()) break :blk_0 true;
             p.i = pos_0;
             if (try p.parseTypeExpr()) break :blk_0 true;
@@ -6121,24 +6118,6 @@ const Parser = struct {
             break :blk_0 false;
         };
     }
-    pub fn parseKEYWORD_anytype(p: *Parser) Error!bool {
-        const def_index = @backingInt(Def.defKEYWORD_anytype);
-        if (p.depths[def_index] > max_depth) return error.MaxDepth;
-        p.depths[def_index] += 1;
-        defer p.depths[def_index] -= 1;
-        return blk_0: {
-            const pos_0 = p.i;
-            if (try p.parseskip() and blk_1: {
-                if (std.mem.startsWith(u8, p.source[p.i..], "anytype")) {
-                    p.i += 7;
-                    break :blk_1 true;
-                }
-                break :blk_1 false;
-            } and try p.parseend_of_word()) break :blk_0 true;
-            p.i = pos_0;
-            break :blk_0 false;
-        };
-    }
     pub fn parseKEYWORD_asm(p: *Parser) Error!bool {
         const def_index = @backingInt(Def.defKEYWORD_asm);
         if (p.depths[def_index] > max_depth) return error.MaxDepth;
@@ -6875,8 +6854,6 @@ const Parser = struct {
             if (try p.parseKEYWORD_and()) break :blk_0 true;
             p.i = pos_0;
             if (try p.parseKEYWORD_anyframe()) break :blk_0 true;
-            p.i = pos_0;
-            if (try p.parseKEYWORD_anytype()) break :blk_0 true;
             p.i = pos_0;
             if (try p.parseKEYWORD_asm()) break :blk_0 true;
             p.i = pos_0;

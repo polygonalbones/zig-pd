@@ -266,8 +266,7 @@ CallConv <- KEYWORD_callconv LPAREN Expr RPAREN
 ParamDecl <- doc_comment? (KEYWORD_noalias / KEYWORD_comptime?) (IDENTIFIER COLON)? ParamType
 
 ParamType
-    <- KEYWORD_anytype
-     / Payload
+    <- Payload
      / TypeExpr
 
 # Control flow prefixes
@@ -672,7 +671,6 @@ KEYWORD_align       <- skip 'align'       end_of_word
 KEYWORD_allowzero   <- skip 'allowzero'   end_of_word
 KEYWORD_and         <- skip 'and'         end_of_word
 KEYWORD_anyframe    <- skip 'anyframe'    end_of_word
-KEYWORD_anytype     <- skip 'anytype'     end_of_word
 KEYWORD_asm         <- skip 'asm'         end_of_word
 KEYWORD_bitpack     <- skip 'bitpack'     end_of_word
 KEYWORD_break       <- skip 'break'       end_of_word
@@ -715,7 +713,7 @@ KEYWORD_volatile    <- skip 'volatile'    end_of_word
 KEYWORD_while       <- skip 'while'       end_of_word
 
 keyword <- KEYWORD_addrspace / KEYWORD_align / KEYWORD_allowzero / KEYWORD_and
-         / KEYWORD_anyframe / KEYWORD_anytype / KEYWORD_asm
+         / KEYWORD_anyframe / KEYWORD_asm
          / KEYWORD_bitpack / KEYWORD_break / KEYWORD_callconv / KEYWORD_catch
          / KEYWORD_comptime / KEYWORD_const / KEYWORD_continue / KEYWORD_defer
          / KEYWORD_else / KEYWORD_enum / KEYWORD_errdefer / KEYWORD_error / KEYWORD_export

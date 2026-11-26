@@ -3104,10 +3104,7 @@ fn renderParams(c: *Context, params: []Payload.Param, is_var_args: bool) !std.Ar
             _ = try c.addIdentifier(some);
             _ = try c.addToken(.colon, ":");
         }
-        if (param.type.tag() == .@"anytype") {
-            _ = try c.addToken(.keyword_anytype, "anytype");
-            continue;
-        }
+        // FIXME: type capture?
         rendered.appendAssumeCapacity(try renderNode(c, param.type));
     }
     if (is_var_args) {

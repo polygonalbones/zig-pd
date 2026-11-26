@@ -858,7 +858,7 @@ pub const Type = union(enum) {
         /// `null` means the return type is generic, i.e. it depends on a function argument.
         return_type: ?type,
 
-        /// A `null` element represents either an `anytype` parameter, or a parameter with a generic
+        /// A `null` element represents either a type capture parameter, or a parameter with a generic
         /// type, i.e. where the type depends on a previous function argument.
         param_types: []const ?type,
         /// Guaranteed to have the same length as `param_types`.

@@ -1798,7 +1798,7 @@ fn isOneLineFnProto(
     // Check that there are no doc comments
     var after_last_param = lparen + 1;
     for (fn_proto.ast.params) |expr| {
-        // Looking before each param is insufficient since anytype/type captures are not included in `params`
+        // Looking before each param is insufficient since type captures are not included in `params`
         if (hasDocComment(tree, after_last_param, tree.firstToken(expr)))
             return false;
         after_last_param = tree.lastToken(expr) + 1;
@@ -1826,7 +1826,7 @@ fn renderFnProto(r: *Render, fn_proto: Ast.full.FnProto, space: Space) Error!voi
     const maybe_bang = tree.firstToken(return_type) - 1;
     const rparen = fnProtoRparen(tree, fn_proto, maybe_bang);
 
-    // The params list is a sparse set that does *not* include anytype/type capture or ... parameters.
+    // The params list is a sparse set that does *not* include type capture or ... parameters.
 
     if (isOneLineFnProto(tree, fn_proto, lparen, rparen)) {
         // Render all on one line, no trailing comma.
@@ -1847,10 +1847,6 @@ fn renderFnProto(r: *Render, fn_proto: Ast.full.FnProto, space: Space) Error!voi
                     last_param_token += 1;
                 },
                 .identifier => {},
-                .keyword_anytype => {
-                    try renderToken(r, last_param_token, .none); // anytype
-                    continue;
-                },
                 .pipe => {
                     try renderToken(r, last_param_token, .none); // |
                     try renderIdentifier(r, last_param_token + 1, .none, .preserve_when_shadowing); // type capture
@@ -1872,10 +1868,6 @@ fn renderFnProto(r: *Render, fn_proto: Ast.full.FnProto, space: Space) Error!voi
                 last_param_token = last_param_token + 1;
                 try renderToken(r, last_param_token, .maybe_space); // :
                 last_param_token += 1;
-            }
-            if (tree.tokenTag(last_param_token) == .keyword_anytype) {
-                try renderToken(r, last_param_token, .none); // anytype
-                continue;
             }
             if (tree.tokenTag(last_param_token) == .pipe) {
                 try renderToken(r, last_param_token, .none); // |
@@ -1912,12 +1904,6 @@ fn renderFnProto(r: *Render, fn_proto: Ast.full.FnProto, space: Space) Error!voi
                     last_param_token += 1;
                 },
                 .identifier => {},
-                .keyword_anytype => {
-                    try renderToken(r, last_param_token, .comma); // anytype
-                    if (tree.tokenTag(last_param_token + 1) == .comma)
-                        last_param_token += 1;
-                    continue;
-                },
                 .pipe => {
                     try renderToken(r, last_param_token, .none); // |
                     try renderIdentifier(r, last_param_token + 1, .none, .preserve_when_shadowing); // type capture
@@ -1937,12 +1923,6 @@ fn renderFnProto(r: *Render, fn_proto: Ast.full.FnProto, space: Space) Error!voi
                 last_param_token += 1;
                 try renderToken(r, last_param_token, .maybe_space); // :
                 last_param_token += 1;
-            }
-            if (tree.tokenTag(last_param_token) == .keyword_anytype) {
-                try renderToken(r, last_param_token, .comma); // anytype
-                if (tree.tokenTag(last_param_token + 1) == .comma)
-                    last_param_token += 1;
-                continue;
             }
             if (tree.tokenTag(last_param_token) == .pipe) {
                 try renderToken(r, last_param_token, .none); // |
