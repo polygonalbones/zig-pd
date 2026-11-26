@@ -15,8 +15,7 @@ pub const empty: Preopens = switch (native_os) {
 };
 
 pub const Map = switch (native_os) {
-    // Indexed by file descriptor number.
-    .wasi => std.array_hash_map.String(void),
+    .wasi => std.array_hash_map.String(std.os.wasi.fd_t),
     else => void,
 };
 
@@ -28,12 +27,12 @@ pub const Resource = union(enum) {
 pub fn get(p: *const Preopens, name: []const u8) ?Resource {
     switch (native_os) {
         .wasi => {
-            const index = p.map.getIndex(name) orelse return null;
-            if (index <= 2) return .{ .file = .{
-                .handle = @intCast(index),
+            const fd = p.map.get(name) orelse return null;
+            if (fd <= 2) return .{ .file = .{
+                .handle = fd,
                 .flags = .{ .nonblocking = false },
             } };
-            return .{ .dir = .{ .handle = @intCast(index) } };
+            return .{ .dir = .{ .handle = fd } };
         },
         else => {
             if (std.mem.eql(u8, name, "stdin")) return .{ .file = .stdin() };
@@ -53,11 +52,11 @@ pub fn init(arena: Allocator) InitError!Preopens {
 
     try map.ensureUnusedCapacity(arena, 3);
 
-    map.putAssumeCapacityNoClobber("stdin", {}); // 0
-    map.putAssumeCapacityNoClobber("stdout", {}); // 1
-    map.putAssumeCapacityNoClobber("stderr", {}); // 2
-    while (true) {
-        const fd: wasi.fd_t = @intCast(map.entries.len);
+    map.putAssumeCapacityNoClobber("stdin", 0);
+    map.putAssumeCapacityNoClobber("stdout", 1);
+    map.putAssumeCapacityNoClobber("stderr", 2);
+    var fd: wasi.fd_t = 3;
+    while (true) : (fd += 1) {
         var prestat: wasi.prestat_t = undefined;
         switch (wasi.fd_prestat_get(fd, &prestat)) {
             .SUCCESS => {},
@@ -73,6 +72,7 @@ pub fn init(arena: Allocator) InitError!Preopens {
             .SUCCESS => {},
             else => return error.Unexpected,
         }
-        map.putAssumeCapacityNoClobber(name, {});
+        const entry = map.getOrPutAssumeCapacity(name); // Names can repeat. Like wasi-libc, the last one wins, but it can't replace stdin/out/err.
+        if (!entry.found_existing or entry.value_ptr.* > 2) entry.value_ptr.* = fd;
     }
 }

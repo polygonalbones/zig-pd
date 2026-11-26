@@ -55,7 +55,7 @@ var preopens: std.process.Preopens = .empty;
 pub fn wasi_cwd() Io.Dir {
     // Expect the first preopen to be current working directory.
     const cwd_fd: std.posix.fd_t = 3;
-    assert(mem.eql(u8, preopens.map.keys()[cwd_fd], "."));
+    assert(preopens.map.get(".") == cwd_fd);
     return .{ .handle = cwd_fd };
 }
 

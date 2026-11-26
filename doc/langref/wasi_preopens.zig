@@ -1,8 +1,8 @@
 const std = @import("std");
 
 pub fn main(init: std.process.Init) void {
-    for (init.preopens.map.keys(), 0..) |preopen, i| {
-        std.log.info("{d}: {s}", .{ i, preopen });
+    for (init.preopens.map.keys(), init.preopens.map.values()) |preopen, fd| {
+        std.log.info("{d}: {s}", .{ fd, preopen });
     }
 }
 
