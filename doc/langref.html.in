@@ -797,7 +797,7 @@
       {#code|var_must_be_initialized.zig#}
 
       {#header_open|undefined#}
-      <p>Use {#syntax#}undefined{#endsyntax#} to leave variables uninitialized:</p>
+      <p>Use {#syntax#}undefined{#endsyntax#} to initialize variables with an unspecified value:</p>
       {#code|assign_undefined.zig#}
 
       <p>
