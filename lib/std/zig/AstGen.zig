@@ -1281,6 +1281,57 @@ fn resumeExpr(
     return rvalue(gz, ri, result, node);
 }
 
+fn typeCaptureParam(
+    gz: *GenZir,
+    scope: *Scope,
+    arena: Allocator,
+    node: Ast.Node.Index,
+    type_tok: Ast.TokenIndex,
+    params: []Zir.Inst.Ref,
+) InnerError!*Scope {
+    assert(params.len > 0);
+    const astgen = gz.astgen;
+    const tree = astgen.tree;
+    const ri: ResultInfo = .{ .rl = .none };
+
+    if (std.mem.eql(u8, tree.tokenSlice(type_tok), "_")) {
+        return scope;
+    }
+
+    const typeof_inst = if (params.len == 1) blk: {
+        const inst = try gz.makeBlockInst(.typeof_builtin, node);
+
+        var typeof_scope = gz.makeSubBlock(scope);
+        typeof_scope.is_comptime = false;
+        typeof_scope.is_typeof = true;
+        defer typeof_scope.unstack();
+
+        const ty_expr = params[0];
+        if (!gz.refIsNoReturn(ty_expr)) {
+            _ = try typeof_scope.addBreak(.break_inline, inst, ty_expr);
+        }
+        try typeof_scope.setBlockBody(inst);
+
+        // typeof_scope unstacked now, can add new instructions to block_scope
+        try gz.instructions.append(arena, inst);
+        break :blk try rvalue(gz, ri, inst.toRef(), node);
+    } else {
+        @panic("TODO: typeof_peer");
+    };
+
+    const type_name = try astgen.identAsString(type_tok);
+    const sub_scope = try arena.create(Scope.LocalVal);
+    sub_scope.* = .{
+        .parent = &gz.base,
+        .gen_zir = gz,
+        .name = type_name,
+        .inst = typeof_inst,
+        .token_src = type_tok,
+        .id_cat = .capture,
+    };
+    return &sub_scope.base;
+}
+
 fn fnProtoExpr(
     gz: *GenZir,
     scope: *Scope,
@@ -1339,6 +1390,12 @@ fn fnProtoExprInner(
 
     const block_inst = try gz.makeBlockInst(.block_inline, node);
 
+    var captures_arena: std.heap.ArenaAllocator = .init(astgen.gpa);
+    const captures_arena_allocator: Allocator = captures_arena.allocator();
+    defer captures_arena.deinit();
+
+    var type_captures: std.array_hash_map.Auto(Ast.TokenIndex, std.ArrayList(Zir.Inst.Ref)) = .empty;
+
     var noalias_bits: u32 = 0;
     const is_var_args = is_var_args: {
         var param_type_i: usize = 0;
@@ -1354,13 +1411,19 @@ fn fnProtoExprInner(
                 else => false,
             } else false;
 
-            const is_anytype = if (param.typecapture_ellipsis3) |token| blk: {
+            const params_with_same_captured_type = if (param.typecapture_ellipsis3) |token| blk: {
                 switch (tree.tokenTag(token)) {
-                    .identifier => break :blk true,
+                    .identifier => {
+                        const gop = try type_captures.getOrPut(captures_arena_allocator, token);
+                        if (!gop.found_existing) {
+                            gop.value_ptr.* = .empty;
+                        }
+                        break :blk gop.value_ptr;
+                    },
                     .ellipsis3 => break :is_var_args true,
                     else => unreachable,
                 }
-            } else false;
+            } else null;
 
             const param_name = if (param.name_token) |name_token| blk: {
                 if (mem.eql(u8, "_", tree.tokenSlice(name_token)))
@@ -1369,14 +1432,16 @@ fn fnProtoExprInner(
                 break :blk try astgen.identAsString(name_token);
             } else .empty;
 
-            if (is_anytype) {
+            if (params_with_same_captured_type) |list| {
                 const name_token = param.name_token orelse param.typecapture_ellipsis3.?;
 
                 const tag: Zir.Inst.Tag = if (is_comptime)
                     .param_anytype_comptime
                 else
                     .param_anytype;
-                _ = try block_scope.addStrTok(tag, param_name, name_token);
+                const param_inst = try block_scope.addStrTok(tag, param_name, name_token);
+
+                try list.append(captures_arena_allocator, param_inst);
             } else {
                 const param_type_node = param.type_expr.?;
                 var param_gz = block_scope.makeSubBlock(scope);
@@ -1396,10 +1461,16 @@ fn fnProtoExprInner(
         break :is_var_args false;
     };
 
+    var scope_with_captures = scope;
+    var type_captures_iter = type_captures.iterator();
+    while (type_captures_iter.next()) |entry| {
+        scope_with_captures = try typeCaptureParam(&block_scope, scope_with_captures, captures_arena_allocator, node, entry.key_ptr.*, entry.value_ptr.items);
+    }
+
     const cc: Zir.Inst.Ref = if (fn_proto.ast.callconv_expr.unwrap()) |callconv_expr|
         try comptimeExpr(
             &block_scope,
-            scope,
+            scope_with_captures,
             .{ .rl = .{ .coerced_ty = try block_scope.addStdLangValue(callconv_expr, .calling_convention) } },
             callconv_expr,
             .@"callconv",
@@ -1410,7 +1481,7 @@ fn fnProtoExprInner(
         .none;
 
     const ret_ty_node = fn_proto.ast.return_type.unwrap().?;
-    const ret_ty = try comptimeExpr(&block_scope, scope, coerced_type_ri, ret_ty_node, .fn_ret_ty);
+    const ret_ty = try comptimeExpr(&block_scope, scope_with_captures, coerced_type_ri, ret_ty_node, .fn_ret_ty);
 
     const result = try block_scope.addFunc(.{
         .src_node = fn_proto.ast.proto_node,
