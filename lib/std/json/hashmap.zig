@@ -19,6 +19,10 @@ pub fn ArrayHashMap(comptime T: type) type {
             self.map.deinit(allocator);
         }
 
+        /// jsonParse is used by the standard lib internally
+        /// not intended to be used as the entry point for parsing
+        /// please use one of the std.json.parse* functions as the entry point
+        /// if this function is called intentionally options must not be an empty struct
         pub fn jsonParse(allocator: Allocator, source: anytype, options: ParseOptions) !@This() {
             var map: std.array_hash_map.String(T) = .empty;
             errdefer map.deinit(allocator);
