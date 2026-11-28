@@ -5706,6 +5706,7 @@ fn zirDisableIntrinsics(sema: *Sema) CompileError!void {
 
 fn zirSetCpuMode(sema: *Sema, block: *Block, extended: Zir.Inst.Extended.InstData) CompileError!void {
     const extra = sema.code.extraData(Zir.Inst.UnNode, extended.operand).data;
+    const src = block.nodeOffset(extra.node);
     const uncoerced_feature = sema.resolveInst(extra.operand);
     const operand_src = block.builtinCallArgSrc(extra.node, 0);
 
@@ -5727,6 +5728,14 @@ fn zirSetCpuMode(sema: *Sema, block: *Block, extended: Zir.Inst.Extended.InstDat
         .memoized_state,
         => return, // does nothing outside a function
     };
+
+    const func_ty_index = ip.typeOf(sema.func_index);
+    const func_type = ip.indexToFuncType(func_ty_index).?;
+    if (func_type.cc == .@"inline") {
+        return sema.fail(block, src, "@setCpuMode not allowed within inline function", .{});
+    } else if (block.inlining != null) {
+        return sema.fail(block, src, "inline call of function using @setCpuMode not allowed", .{});
+    }
 
     const target = zcu.getTarget();
     const mode_int: u2 = @intCast(feature_val.toUnsignedInt(zcu));

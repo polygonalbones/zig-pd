@@ -1,0 +1,29 @@
+#zig build-obj {
+--name test -fno-emit-bin
+-target thumb-freestanding
+-Mroot=test.zig
+#}
+
+#write test.zig {
+inline fn a() void {
+    @setCpuMode(.arm);
+}
+fn b() void {
+    @setCpuMode(.arm);
+}
+
+export fn c() void {
+    a();
+}
+
+export fn d() void {
+    @call(.always_inline, b, .{});
+}
+#}
+#update
+#check errors {
+test.zig:2:5: error: @setCpuMode not allowed within inline function
+test.zig:9:6: note: called inline here
+test.zig:5:5: error: inline call of function using @setCpuMode not allowed
+test.zig:13:5: note: called inline here
+#}
