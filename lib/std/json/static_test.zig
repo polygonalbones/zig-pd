@@ -984,7 +984,7 @@ const diagnostics_test_multi_line =
 
 const diagnostics_test_multi_line_error_on_last_line =
     \\ {    "testNum": 34,
-    \\      "testString": "test string", 
+    \\      "testString": "test string",
     \\      "testArr": [],
     \\      "testSecondNum": "bad value"}
 ;
@@ -1572,4 +1572,87 @@ test "tiny chunks diagnostics" {
     ,
         diagnostics_test_multi_line,
     );
+}
+
+fn testNoLeaks(allocator: Allocator, doc: []const u8, expected: ?anyerror) !void {
+    const Struct = struct {
+        f32: ?f32 = null,
+        u8: ?u8 = null,
+        @"enum": ?enum(u8) { @"enum" = 255 } = null,
+        @"union": ?union(enum) { void: void } = null,
+        array: ?[1]bool = null,
+    };
+
+    // Use a reader with a 1-byte buffer to force every number/string tokens
+    // to be heap allocated.
+    var buffer: [1]u8 = undefined;
+    var reader: testing.Reader = .init(&buffer, &.{.{ .buffer = doc }});
+    var json_reader: Scanner.Reader = .init(allocator, &reader.interface);
+    defer json_reader.deinit();
+
+    const actual: ?anyerror = if (parseFromTokenSourceLeaky(Struct, allocator, &json_reader, .{})) |_|
+        null
+    else |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        else => |e| e,
+    };
+    try testing.expectEqual(expected, actual);
+}
+
+test "no leaks for types without pointers" {
+    const cases = [_]struct { []const u8, ?anyerror }{
+        .{
+            \\{"f32": 1.0, "u8": 1, "enum": "enum", "union": {"void": {}}, "array": [true]}
+            ,
+            null,
+        },
+        .{
+            \\{"f32": null, "u8": null, "enum": null, "union": null, "array": null}
+            ,
+            null,
+        },
+        .{
+            \\{"f32": "invalid"}
+            ,
+            error.InvalidCharacter,
+        },
+        .{
+            \\{"u8": "invalid"}
+            ,
+            error.InvalidCharacter,
+        },
+        .{
+            \\{"enum": "invalid"}
+            ,
+            error.InvalidEnumTag,
+        },
+        .{
+            \\{"array": "invalid"}
+            ,
+            error.UnexpectedToken,
+        },
+        .{
+            \\{"union": {}}
+            ,
+            error.UnexpectedToken,
+        },
+        .{
+            \\{"union": {"void": "invalid"}}
+            ,
+            error.UnexpectedToken,
+        },
+        .{
+            \\{"unknown": {}}
+            ,
+            error.UnknownField,
+        },
+        .{
+            \\{"union": {"unknown": {}}}
+            ,
+            error.UnknownField,
+        },
+    };
+    for (cases) |case| {
+        try testing.checkAllAllocationFailures(testing.allocator, testNoLeaks, case);
+    }
 }

@@ -302,7 +302,10 @@ pub fn innerParse(
             var name_token: ?Token = try source.nextAllocMax(arena, .alloc_if_needed, options.max_value_len.?);
             const field_name = switch (name_token.?) {
                 inline .string, .allocated_string => |slice| slice,
-                else => {
+                else => |t| {
+                    // freeAllocated (for allocated_number) here is actually not needed because Scanner
+                    // already does syntax checking, but a custom source might not.
+                    freeAllocated(arena, t);
                     if (options.diagnostics) |diag| diag.setMessage("tagged union requires a field to identify the active tag");
                     return error.UnexpectedToken;
                 },
@@ -332,6 +335,7 @@ pub fn innerParse(
                     break;
                 }
             } else {
+                freeAllocated(arena, name_token.?);
                 // Didn't match anything.
                 if (options.diagnostics) |diag| diag.setMessage("unrecognized tag name");
                 return error.UnknownField;
@@ -394,7 +398,12 @@ pub fn innerParse(
                     .object_end => { // No more fields.
                         break;
                     },
-                    else => |t| return typeError(options.diagnostics, t, "struct ({...})"),
+                    else => |t| {
+                        // freeAllocated (for allocated_number) here is actually not needed because Scanner
+                        // already does syntax checking, but a custom source might not.
+                        defer freeAllocated(arena, t);
+                        return typeError(options.diagnostics, t, "struct ({...})");
+                    },
                 };
 
                 inline for (
@@ -431,7 +440,7 @@ pub fn innerParse(
                     }
                 } else {
                     // Didn't match anything.
-                    freeAllocated(arena, name_token.?);
+                    defer freeAllocated(arena, name_token.?); // defer because field_name is read below
                     if (options.ignore_unknown_fields) {
                         try source.skipValue();
                     } else {
