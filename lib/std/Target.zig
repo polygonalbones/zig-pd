@@ -3698,10 +3698,8 @@ pub fn cTypeBitSize(target: *const Target, c_type: CType) ?u16 {
                 .longdouble => switch (target.cpu.arch) {
                     else => 64,
 
-                    .x86,
-                    .x86c16,
-                    .x86_64,
-                    => if (target.cpu.has(.x86, .@"387")) 80 else null,
+                    .x86 => if (target.cpu.has(.x86, .@"387")) 80 else 64,
+                    .x86c16, .x86_64 => 80,
 
                     .alpha,
                     .riscv32,
