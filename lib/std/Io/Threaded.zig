@@ -15669,7 +15669,7 @@ fn getDevNullFd(t: *Threaded) !posix.fd_t {
     const mode: u32 = 0;
     const syscall: Syscall = try .start();
     while (true) {
-        const rc = open_sym("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, mode);
+        const rc = openat_sym(-1, "/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, mode);
         switch (posix.errno(rc)) {
             .SUCCESS => {
                 syscall.finish();
