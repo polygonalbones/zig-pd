@@ -4242,6 +4242,8 @@ fn fnDeclInner(
     // We use this as `is_used_or_discarded` to figure out if parameters / return types are generic.
     var any_param_used = false;
 
+    var type_captures: std.array_hash_map.Auto(Ast.TokenIndex, std.ArrayList(Zir.Inst.Ref)) = .empty;
+
     var noalias_bits: u32 = 0;
     var params_scope = scope;
     const is_var_args = is_var_args: {
@@ -4258,13 +4260,19 @@ fn fnDeclInner(
                 else => false,
             } else false;
 
-            const is_anytype = if (param.typecapture_ellipsis3) |token| blk: {
+            const params_with_same_captured_type = if (param.typecapture_ellipsis3) |token| blk: {
                 switch (tree.tokenTag(token)) {
-                    .identifier => break :blk true,
+                    .identifier => {
+                        const gop = try type_captures.getOrPut(astgen.arena, token);
+                        if (!gop.found_existing) {
+                            gop.value_ptr.* = .empty;
+                        }
+                        break :blk gop.value_ptr;
+                    },
                     .ellipsis3 => break :is_var_args true,
                     else => unreachable,
                 }
-            } else false;
+            } else null;
 
             const param_name: Zir.NullTerminatedString = if (param.name_token) |name_token| blk: {
                 const name_bytes = tree.tokenSlice(name_token);
@@ -4306,13 +4314,16 @@ fn fnDeclInner(
                 }
             };
 
-            const param_inst = if (is_anytype) param: {
+            const param_inst = if (params_with_same_captured_type) |list| param: {
                 const name_token = param.name_token orelse param.typecapture_ellipsis3.?;
                 const tag: Zir.Inst.Tag = if (is_comptime)
                     .param_anytype_comptime
                 else
                     .param_anytype;
-                break :param try decl_gz.addStrTok(tag, param_name, name_token);
+
+                const inst = try decl_gz.addStrTok(tag, param_name, name_token);
+                try list.append(astgen.arena, inst);
+                break :param inst;
             } else param: {
                 const param_type_node = param.type_expr.?;
                 any_param_used = false; // we will check this later
@@ -4347,6 +4358,11 @@ fn fnDeclInner(
         }
         break :is_var_args false;
     };
+
+    var type_captures_iter = type_captures.iterator();
+    while (type_captures_iter.next()) |entry| {
+        params_scope = try typeCaptureParam(decl_gz, params_scope, astgen.arena, decl_node, entry.key_ptr.*, entry.value_ptr.items);
+    }
 
     // After creating the function ZIR instruction, it will need to update the break
     // instructions inside the expression blocks for cc and ret_ty to use the function
