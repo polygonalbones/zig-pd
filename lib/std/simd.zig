@@ -304,9 +304,15 @@ pub fn firstTrue(vec: anytype) ?VectorIndex(@TypeOf(vec)) {
     if (!@reduce(.Or, vec)) {
         return null;
     }
-    const all_max: @Vector(vec.len, IndexInt) = @splat(~@as(IndexInt, 0));
-    const indices = @select(IndexInt, vec, iota(IndexInt, vec.len), all_max);
-    return @reduce(.Min, indices);
+    if (comptime builtin.cpu.arch == .x86_64) {
+            const bit_mask:@Int(.unsigned, vec.len) = @bitCast(vec);
+            const index = @ctz(bit_mask);
+            return @as(IndexInt, @intCast(index);
+    } else {
+            const all_max: @Vector(vec.len, IndexInt) = @splat(~@as(IndexInt, 0));
+            const indices = @select(IndexInt, vec, iota(IndexInt, vec.len), all_max);
+            return @reduce(.Min, indices);
+    }
 }
 
 pub fn lastTrue(vec: anytype) ?VectorIndex(@TypeOf(vec)) {
@@ -316,9 +322,15 @@ pub fn lastTrue(vec: anytype) ?VectorIndex(@TypeOf(vec)) {
         return null;
     }
 
-    const all_zeroes: @Vector(vec.len, IndexInt) = @splat(0);
-    const indices = @select(IndexInt, vec, iota(IndexInt, vec.len), all_zeroes);
-    return @reduce(.Max, indices);
+    if (comptime builtin.cpu.arch == .x86_64) {
+        const bit_mask:@Int(.unsigned, vec.len) = @bitCast(vec);
+        const index = @clz(bit_mask);
+        return @as(IndexInt, @intCast(vec.len - index - 1));
+    } else {
+        const all_zeroes: @Vector(vec.len, IndexInt) = @splat(0);
+        const indices = @select(IndexInt, vec, iota(IndexInt, vec.len), all_zeroes);
+        return @reduce(.Max, indices);
+    }
 }
 
 pub fn countTrues(vec: anytype) VectorCount(@TypeOf(vec)) {
