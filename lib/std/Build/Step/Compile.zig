@@ -195,6 +195,15 @@ entry: Entry = .default,
 /// Corresponds to `-u <symbol>` for ELF/MachO and `/include:<symbol>` for COFF/PE.
 force_undefined_symbols: std.array_hash_map.String(void),
 
+/// Unsupported. Each element is one option for LLVM's command line parser, such as
+/// `--unroll-runtime=false`, passed as `--unsupported-llvm-option <arg>`. LLVM holds
+/// them for the whole compiler process, which also builds the runtime libraries. They
+/// apply to Zig code only: not to C and C++ sources, nor to LTO in the linker. The
+/// compilation fails unless its Zig code uses the LLVM backend with the LLVM libraries.
+/// The cache key holds the option strings only, so options that read files or depend
+/// on what else the process compiled (such as `--opt-bisect-limit`) are not supported.
+unsupported_llvm_args: []const []const u8 = &.{},
+
 /// Overrides the default stack size
 stack_size: ?u64 = null,
 

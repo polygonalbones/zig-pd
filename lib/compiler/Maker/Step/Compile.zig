@@ -215,6 +215,10 @@ fn lowerZigArgs(
         try zig_args.appendSlice(gpa, &.{ "--force_undefined", symbol_name.slice(conf) });
     }
 
+    for (conf_comp.unsupported_llvm_args.slice) |arg| {
+        try zig_args.appendSlice(gpa, &.{ "--unsupported-llvm-option", arg.slice(conf) });
+    }
+
     if (conf_comp.stack_size.value) |stack_size| {
         try zig_args.appendSlice(gpa, &.{ "--stack", try arena.print("{d}", .{stack_size}) });
     }

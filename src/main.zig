@@ -577,6 +577,7 @@ const compile_usage =
     \\  -fno-llvm                        Prevent using LLVM as the codegen backend
     \\  -flibllvm                        Force using the LLVM API in the codegen backend
     \\  -fno-libllvm                     Prevent using the LLVM API in the codegen backend
+    \\  --unsupported-llvm-option [arg]  Forward an option to LLVM's command line parser
     \\  -fclang                          Force using Clang as the C/C++ compilation backend
     \\  -fno-clang                       Prevent using Clang as the C/C++ compilation backend
     \\  -fPIE                            Force-enable Position Independent Executable
@@ -922,6 +923,7 @@ fn buildOutputType(
     var version: std.SemanticVersion = .{ .major = 0, .minor = 0, .patch = 0 };
     var have_version = false;
     var compatibility_version: ?std.SemanticVersion = null;
+    var llvm_args: std.ArrayList([]const u8) = .empty;
     var listen: Listen = .none;
     var debug_compile_errors = false;
     var debug_incremental = false;
@@ -1575,6 +1577,11 @@ fn buildOutputType(
                         create_module.opts.use_lib_llvm = true;
                     } else if (mem.eql(u8, arg, "-fno-libllvm")) {
                         create_module.opts.use_lib_llvm = false;
+                    } else if (mem.eql(u8, arg, "--unsupported-llvm-option")) {
+                        const llvm_arg = args_iter.nextOrFatal();
+                        // LLVM would expand the file, and the cache cannot see its contents.
+                        if (mem.startsWith(u8, llvm_arg, "@")) fatal("--unsupported-llvm-option does not accept response files: {q}", .{llvm_arg});
+                        try llvm_args.append(arena, llvm_arg);
                     } else if (mem.eql(u8, arg, "-flld")) {
                         create_module.opts.use_lld = true;
                     } else if (mem.eql(u8, arg, "-fno-lld")) {
@@ -3612,6 +3619,22 @@ fn buildOutputType(
         @import("codegen/llvm/lib.zig").bindings.ParseCommandLineOptions(argv.len, &argv);
     }
 
+    if (llvm_args.items.len != 0) {
+        if (!create_module.resolved_options.use_llvm)
+            fatal("--unsupported-llvm-option requires Zig code compiled with the LLVM backend (-fllvm)", .{});
+        if (!create_module.resolved_options.use_lib_llvm)
+            fatal("--unsupported-llvm-option requires the LLVM libraries", .{});
+    }
+
+    if (build_options.have_llvm and llvm_args.items.len != 0) {
+        // LLVM has no way to set these non-globally. Parsed after the options Zig
+        // sets above, so they can override them.
+        const argv = try arena.alloc([*:0]const u8, llvm_args.items.len + 1);
+        argv[0] = "zig (LLVM option parsing)";
+        for (argv[1..], llvm_args.items) |*dest, arg| dest.* = try arena.dupeSentinel(u8, arg, 0);
+        @import("codegen/llvm/lib.zig").bindings.ParseCommandLineOptions(argv.len, argv.ptr);
+    }
+
     const clang_passthrough_mode = switch (arg_mode) {
         .cc, .cpp, .translate_c => true,
         else => false,
@@ -3723,6 +3746,7 @@ fn buildOutputType(
         .force_undefined_symbols = force_undefined_symbols,
         .stack_size = stack_size,
         .image_base = image_base,
+        .llvm_args = llvm_args.items,
         .clang_passthrough_mode = clang_passthrough_mode,
         .clang_preprocessor_mode = clang_preprocessor_mode,
         .version = optional_version,

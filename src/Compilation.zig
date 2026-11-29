@@ -98,6 +98,10 @@ native_system_include_paths: []const []const u8,
 /// thus forcing their resolution by the linker.
 /// Corresponds to `-u <symbol>` for ELF/MachO and `/include:<symbol>` for COFF/PE.
 force_undefined_symbols: std.array_hash_map.String(void),
+/// Options for LLVM's command line parser (`--unsupported-llvm-option`). LLVM holds them
+/// for the whole process, so the Zig sub-compilations made in this process carry them into
+/// their cache keys.
+llvm_args: []const []const u8,
 
 c_objects: std.ArrayList(*CObject) = .empty,
 win32_resources: if (dev.env.supports(.win32_resource)) std.ArrayList(*Win32Resource) else struct {
@@ -1468,6 +1472,9 @@ pub const CreateOptions = struct {
     /// executable this field is ignored.
     want_compiler_rt: ?bool = null,
     want_ubsan_rt: ?bool = null,
+    /// Options for LLVM's command line parser (`--unsupported-llvm-option`). They apply to
+    /// the whole process.
+    llvm_args: []const []const u8 = &.{},
     time_report: bool = false,
     stack_report: bool = false,
     link_eh_frame_hdr: bool = false,
@@ -2136,6 +2143,7 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
             .queued_jobs = .{},
             .native_system_include_paths = options.native_system_include_paths,
             .force_undefined_symbols = options.force_undefined_symbols,
+            .llvm_args = options.llvm_args,
             .link_eh_frame_hdr = link_eh_frame_hdr,
             .global_cc_argv = options.global_cc_argv,
             .file_system_inputs = options.file_system_inputs,
@@ -2257,6 +2265,7 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
                 // Synchronize with other matching comments: ZigOnlyHashStuff
                 hash.add(use_llvm);
                 hash.add(options.config.use_lib_llvm);
+                hash.addListOfBytes(options.llvm_args);
                 hash.add(options.config.use_lld);
                 hash.add(options.config.use_new_linker);
                 hash.add(options.config.dll_export_fns);
@@ -3386,7 +3395,7 @@ fn renameTmpIntoCache(
 /// to remind the programmer to update multiple related pieces of code that
 /// are in different locations. Bump this number when adding or deleting
 /// anything from the link cache manifest.
-pub const link_hash_implementation_version = 14;
+pub const link_hash_implementation_version = 15;
 
 fn addModuleTableToCacheHash(comp: *Compilation, hash: *Cache.HashHelper) Allocator.Error!void {
     const gpa = comp.gpa;
@@ -3415,12 +3424,13 @@ fn addModuleTableToCacheHash(comp: *Compilation, hash: *Cache.HashHelper) Alloca
 }
 
 fn addNonIncrementalStuffToCacheManifest(comp: *Compilation, man: *Cache.Manifest) !void {
-    comptime assert(link_hash_implementation_version == 14);
+    comptime assert(link_hash_implementation_version == 15);
 
     try comp.addModuleTableToCacheHash(&man.hash);
 
     if (comp.zcu) |zcu| {
         // Synchronize with other matching comments: ZigOnlyHashStuff
+        man.hash.addListOfBytes(comp.llvm_args);
         man.hash.addListOfBytes(zcu.test_filters);
         //man.hash.add(zcu.emit_h != .no);
         man.hash.add(zcu.error_limit);
@@ -4982,6 +4992,7 @@ fn workerDocsWasmFallible(comp: *Compilation, prog_node: std.Progress.Node) SubU
         .emit_bin = .yes_cache,
         .verbose_cc = comp.verbose_cc,
         .verbose_link = comp.verbose_link,
+        .llvm_args = comp.llvm_args,
         .environ_map = comp.environ_map,
     }) catch |err| switch (err) {
         error.CreateFail => {
@@ -7582,6 +7593,7 @@ fn buildOutputFromZig(
         .verbose_link = comp.verbose_link,
         .clang_passthrough_mode = comp.clang_passthrough_mode,
         .skip_linker_dependencies = true,
+        .llvm_args = comp.llvm_args,
         .environ_map = comp.environ_map,
     }) catch |err| switch (err) {
         error.CreateFail => {

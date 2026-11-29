@@ -51,6 +51,9 @@
         .emit_asm_no_bin = .{
             .path = "emit_asm_no_bin",
         },
+        .llvm_args = .{
+            .path = "llvm_args",
+        },
         .child_process = .{
             .path = "child_process",
         },

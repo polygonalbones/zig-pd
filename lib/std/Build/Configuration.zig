@@ -765,6 +765,7 @@ pub const Step = extern struct {
         filters: Storage.FlagLengthPrefixedList(.flags, .filters_len, String),
         installed_headers: Storage.FlagLengthPrefixedList(.flags, .installed_headers_len, Storage.Extended(InstalledHeader.Flags, InstalledHeader)),
         force_undefined_symbols: Storage.FlagLengthPrefixedList(.flags, .force_undefined_symbols_len, String),
+        unsupported_llvm_args: Storage.FlagLengthPrefixedList(.flags4, .unsupported_llvm_args_len, String),
         expect_errors: Storage.FlagUnion(.flags4, .expect_errors, ExpectErrors),
         linker_script: Storage.FlagOptional(.flags4, .linker_script, LazyPath.Index),
         version_script: Storage.FlagOptional(.flags4, .version_script, LazyPath.Index),
@@ -1085,7 +1086,8 @@ pub const Step = extern struct {
             incremental: DefaultingBool,
             function_sections: DefaultingBool,
             data_sections: DefaultingBool,
-            _: u3 = 0,
+            unsupported_llvm_args_len: bool,
+            _: u2 = 0,
         };
 
         pub fn isDynamicLibrary(compile: *const Compile) bool {

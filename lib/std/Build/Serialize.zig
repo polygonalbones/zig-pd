@@ -219,6 +219,7 @@ pub fn write(b: *std.Build, wc: *Configuration.Wip, writer: *std.Io.Writer) !voi
                             .incremental = .init(c.incremental),
                             .function_sections = .init(c.function_sections),
                             .data_sections = .init(c.data_sections),
+                            .unsupported_llvm_args_len = c.unsupported_llvm_args.len != 0,
                         },
                         .root_module = try s.addModule(c.root_module),
                         .root_name = try wc.addString(c.name),
@@ -252,6 +253,7 @@ pub fn write(b: *std.Build, wc: *Configuration.Wip, writer: *std.Io.Writer) !voi
                         .filters = .{ .slice = try s.initStringList(c.filters) },
                         .installed_headers = .initErased(installed_headers),
                         .force_undefined_symbols = .{ .slice = try s.initStringList(c.force_undefined_symbols.keys()) },
+                        .unsupported_llvm_args = .{ .slice = try s.initStringList(c.unsupported_llvm_args) },
                         .expect_errors = .{ .u = if (c.expect_errors) |x| switch (x) {
                             .contains => |slice| .{ .contains = try wc.addString(slice) },
                             .exact => |exact| .{ .exact = .{ .slice = try s.initStringList(exact) } },
