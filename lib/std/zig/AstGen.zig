@@ -1312,7 +1312,7 @@ fn typeCaptureParam(
         }
         try typeof_scope.setBlockBody(inst);
 
-        // typeof_scope unstacked now, can add new instructions to block_scope
+        // typeof_scope unstacked now, can add new instructions to gz
         try gz.instructions.append(arena, inst);
         break :blk try rvalue(gz, ri, inst.toRef(), node);
     } else {
@@ -1322,7 +1322,7 @@ fn typeCaptureParam(
     const type_name = try astgen.identAsString(type_tok);
     const sub_scope = try arena.create(Scope.LocalVal);
     sub_scope.* = .{
-        .parent = &gz.base,
+        .parent = scope,
         .gen_zir = gz,
         .name = type_name,
         .inst = typeof_inst,
@@ -1470,7 +1470,7 @@ fn fnProtoExprInner(
     const cc: Zir.Inst.Ref = if (fn_proto.ast.callconv_expr.unwrap()) |callconv_expr|
         try comptimeExpr(
             &block_scope,
-            scope_with_captures,
+            scope,
             .{ .rl = .{ .coerced_ty = try block_scope.addStdLangValue(callconv_expr, .calling_convention) } },
             callconv_expr,
             .@"callconv",
@@ -4424,6 +4424,9 @@ fn fnDeclInner(
 
     // The scope stack looks like this:
     //  body_gz (top)
+    //  type_capture2
+    //  type_capture1
+    //  type_capture0
     //  param2
     //  param1
     //  param0
