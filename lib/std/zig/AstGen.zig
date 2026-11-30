@@ -1288,6 +1288,7 @@ fn typeCaptureParam(
     node: Ast.Node.Index,
     type_tok: Ast.TokenIndex,
     params: []Zir.Inst.Ref,
+    is_used_or_discarded: ?*bool,
 ) InnerError!*Scope {
     assert(params.len > 0);
     const astgen = gz.astgen;
@@ -1328,6 +1329,7 @@ fn typeCaptureParam(
         .inst = typeof_inst,
         .token_src = type_tok,
         .id_cat = .capture,
+        .is_used_or_discarded = is_used_or_discarded,
     };
     return &sub_scope.base;
 }
@@ -1464,7 +1466,7 @@ fn fnProtoExprInner(
     var scope_with_captures = scope;
     var type_captures_iter = type_captures.iterator();
     while (type_captures_iter.next()) |entry| {
-        scope_with_captures = try typeCaptureParam(&block_scope, scope_with_captures, captures_arena_allocator, node, entry.key_ptr.*, entry.value_ptr.items);
+        scope_with_captures = try typeCaptureParam(&block_scope, scope_with_captures, captures_arena_allocator, node, entry.key_ptr.*, entry.value_ptr.items, null);
     }
 
     const cc: Zir.Inst.Ref = if (fn_proto.ast.callconv_expr.unwrap()) |callconv_expr|
@@ -4361,7 +4363,7 @@ fn fnDeclInner(
 
     var type_captures_iter = type_captures.iterator();
     while (type_captures_iter.next()) |entry| {
-        params_scope = try typeCaptureParam(decl_gz, params_scope, astgen.arena, decl_node, entry.key_ptr.*, entry.value_ptr.items);
+        params_scope = try typeCaptureParam(decl_gz, params_scope, astgen.arena, decl_node, entry.key_ptr.*, entry.value_ptr.items, &any_param_used);
     }
 
     // After creating the function ZIR instruction, it will need to update the break
