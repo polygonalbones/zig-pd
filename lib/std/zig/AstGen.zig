@@ -1281,62 +1281,6 @@ fn resumeExpr(
     return rvalue(gz, ri, result, node);
 }
 
-fn typeCaptureParam(
-    gz: *GenZir,
-    scope: *Scope,
-    arena: Allocator,
-    node: Ast.Node.Index,
-    type_tok: Ast.TokenIndex,
-    params: []Zir.Inst.Ref,
-    is_used_or_discarded: ?*bool,
-) InnerError!*Scope {
-    assert(params.len > 0);
-    const astgen = gz.astgen;
-    const tree = astgen.tree;
-    const ri: ResultInfo = .{ .rl = .none };
-
-    const type_name = try astgen.identAsString(type_tok);
-    const type_name_raw = tree.tokenSlice(type_tok);
-
-    if (std.mem.eql(u8, type_name_raw, "_")) {
-        return scope;
-    }
-
-    const typeof_inst = if (params.len == 1) blk: {
-        const inst = try gz.makeBlockInst(.typeof_builtin, node);
-
-        var typeof_scope = gz.makeSubBlock(scope);
-        typeof_scope.is_comptime = false;
-        typeof_scope.is_typeof = true;
-        defer typeof_scope.unstack();
-
-        const ty_expr = params[0];
-        if (!gz.refIsNoReturn(ty_expr)) {
-            _ = try typeof_scope.addBreak(.break_inline, inst, ty_expr);
-        }
-        try typeof_scope.setBlockBody(inst);
-
-        // typeof_scope unstacked now, can add new instructions to gz
-        try gz.instructions.append(arena, inst);
-        break :blk try rvalue(gz, ri, inst.toRef(), node);
-    } else {
-        @panic("TODO: typeof_peer");
-    };
-
-    try astgen.detectLocalShadowing(scope, type_name, type_tok, type_name_raw, .capture);
-    const sub_scope = try arena.create(Scope.LocalVal);
-    sub_scope.* = .{
-        .parent = scope,
-        .gen_zir = gz,
-        .name = type_name,
-        .inst = typeof_inst,
-        .token_src = type_tok,
-        .id_cat = .capture,
-        .is_used_or_discarded = is_used_or_discarded,
-    };
-    return &sub_scope.base;
-}
-
 fn fnProtoExpr(
     gz: *GenZir,
     scope: *Scope,
@@ -1395,12 +1339,6 @@ fn fnProtoExprInner(
 
     const block_inst = try gz.makeBlockInst(.block_inline, node);
 
-    var captures_arena: std.heap.ArenaAllocator = .init(astgen.gpa);
-    const captures_arena_allocator: Allocator = captures_arena.allocator();
-    defer captures_arena.deinit();
-
-    var type_captures: std.array_hash_map.Auto(Ast.TokenIndex, std.ArrayList(Zir.Inst.Ref)) = .empty;
-
     var noalias_bits: u32 = 0;
     const is_var_args = is_var_args: {
         var param_type_i: usize = 0;
@@ -1416,19 +1354,13 @@ fn fnProtoExprInner(
                 else => false,
             } else false;
 
-            const params_with_same_captured_type = if (param.typecapture_ellipsis3) |token| blk: {
+            const is_anytype = if (param.typecapture_ellipsis3) |token| blk: {
                 switch (tree.tokenTag(token)) {
-                    .identifier => {
-                        const gop = try type_captures.getOrPut(captures_arena_allocator, token);
-                        if (!gop.found_existing) {
-                            gop.value_ptr.* = .empty;
-                        }
-                        break :blk gop.value_ptr;
-                    },
+                    .identifier => break :blk true,
                     .ellipsis3 => break :is_var_args true,
                     else => unreachable,
                 }
-            } else null;
+            } else false;
 
             const param_name = if (param.name_token) |name_token| blk: {
                 if (mem.eql(u8, "_", tree.tokenSlice(name_token)))
@@ -1437,16 +1369,14 @@ fn fnProtoExprInner(
                 break :blk try astgen.identAsString(name_token);
             } else .empty;
 
-            if (params_with_same_captured_type) |list| {
+            if (is_anytype) {
                 const name_token = param.name_token orelse param.typecapture_ellipsis3.?;
 
                 const tag: Zir.Inst.Tag = if (is_comptime)
                     .param_anytype_comptime
                 else
                     .param_anytype;
-                const param_inst = try block_scope.addStrTok(tag, param_name, name_token);
-
-                try list.append(captures_arena_allocator, param_inst);
+                _ = try block_scope.addStrTok(tag, param_name, name_token);
             } else {
                 const param_type_node = param.type_expr.?;
                 var param_gz = block_scope.makeSubBlock(scope);
@@ -1466,12 +1396,6 @@ fn fnProtoExprInner(
         break :is_var_args false;
     };
 
-    var scope_with_captures = scope;
-    var type_captures_iter = type_captures.iterator();
-    while (type_captures_iter.next()) |entry| {
-        scope_with_captures = try typeCaptureParam(&block_scope, scope_with_captures, captures_arena_allocator, node, entry.key_ptr.*, entry.value_ptr.items, null);
-    }
-
     const cc: Zir.Inst.Ref = if (fn_proto.ast.callconv_expr.unwrap()) |callconv_expr|
         try comptimeExpr(
             &block_scope,
@@ -1486,7 +1410,7 @@ fn fnProtoExprInner(
         .none;
 
     const ret_ty_node = fn_proto.ast.return_type.unwrap().?;
-    const ret_ty = try comptimeExpr(&block_scope, scope_with_captures, coerced_type_ri, ret_ty_node, .fn_ret_ty);
+    const ret_ty = try comptimeExpr(&block_scope, scope, coerced_type_ri, ret_ty_node, .fn_ret_ty);
 
     const result = try block_scope.addFunc(.{
         .src_node = fn_proto.ast.proto_node,
@@ -4260,7 +4184,7 @@ fn fnDeclInner(
             }
     };
     const type_capture_context: TypeCaptureContext = .{ .astgen = astgen };
-    var type_captures: std.array_hash_map.Custom(Ast.TokenIndex, std.ArrayList(Zir.Inst.Ref), TypeCaptureContext, true) = .empty;
+    var type_captures: std.array_hash_map.Custom(Ast.TokenIndex, struct { typeof_inst: Zir.Inst.Ref, params: std.ArrayList(Zir.Inst.Ref) }, TypeCaptureContext, true) = .empty;
 
     var noalias_bits: u32 = 0;
     var params_scope = scope;
@@ -4278,12 +4202,12 @@ fn fnDeclInner(
                 else => false,
             } else false;
 
-            const params_with_same_captured_type = if (param.typecapture_ellipsis3) |token| blk: {
+            const type_capture = if (param.typecapture_ellipsis3) |token| blk: {
                 switch (tree.tokenTag(token)) {
                     .identifier => {
                         const gop = try type_captures.getOrPutContext(astgen.arena, token, type_capture_context);
                         if (!gop.found_existing) {
-                            gop.value_ptr.* = .empty;
+                            gop.value_ptr.* = .{ .typeof_inst = .none, .params = .empty };
                         }
                         break :blk gop.value_ptr;
                     },
@@ -4332,7 +4256,7 @@ fn fnDeclInner(
                 }
             };
 
-            const param_inst = if (params_with_same_captured_type) |list| param: {
+            const param_inst = if (type_capture) |tc| param: {
                 const name_token = param.name_token orelse param.typecapture_ellipsis3.?;
                 const tag: Zir.Inst.Tag = if (is_comptime)
                     .param_anytype_comptime
@@ -4340,7 +4264,7 @@ fn fnDeclInner(
                     .param_anytype;
 
                 const inst = try decl_gz.addStrTok(tag, param_name, name_token);
-                try list.append(astgen.arena, inst);
+                try tc.params.append(astgen.arena, inst);
                 break :param inst;
             } else param: {
                 const param_type_node = param.type_expr.?;
@@ -4359,28 +4283,81 @@ fn fnDeclInner(
                 break :param param_inst.toRef();
             };
 
-            if (param_name == .empty) continue;
+            if (param_name != .empty) {
+                const sub_scope = try astgen.arena.create(Scope.LocalVal);
+                sub_scope.* = .{
+                    .parent = params_scope,
+                    .gen_zir = decl_gz,
+                    .name = param_name,
+                    .inst = param_inst,
+                    .token_src = param.name_token.?,
+                    .id_cat = .@"function parameter",
+                    .is_used_or_discarded = &any_param_used,
+                };
+                params_scope = &sub_scope.base;
+                try param_insts.append(astgen.arena, param_inst.toIndex().?);
+            }
 
-            const sub_scope = try astgen.arena.create(Scope.LocalVal);
-            sub_scope.* = .{
-                .parent = params_scope,
-                .gen_zir = decl_gz,
-                .name = param_name,
-                .inst = param_inst,
-                .token_src = param.name_token.?,
-                .id_cat = .@"function parameter",
-                .is_used_or_discarded = &any_param_used,
-            };
-            params_scope = &sub_scope.base;
-            try param_insts.append(astgen.arena, param_inst.toIndex().?);
+            if (type_capture) |tc| {
+                // params_scope = try typeCaptureParam(decl_decl_gz, params_scope, astgen.astgen.arena, decl_decl_node, param.typecapture_ellipsis3.?, tc.params.items, &any_param_used);
+                assert(tc.params.items.len > 0);
+                assert((tc.params.items.len == 1) == (tc.typeof_inst == .none));
+                const ri: ResultInfo = .{ .rl = .none };
+                const type_tok = param.typecapture_ellipsis3.?;
+                const type_name = try astgen.identAsString(type_tok);
+                const type_name_raw = tree.tokenSlice(type_tok);
+
+                if (std.mem.eql(u8, type_name_raw, "_")) {
+                    continue;
+                }
+
+                const typeof_inst = if (tc.params.items.len == 1) blk: {
+                    const inst = try decl_gz.makeBlockInst(.typeof_builtin, decl_node);
+
+                    var typeof_scope = decl_gz.makeSubBlock(scope);
+                    typeof_scope.is_comptime = false;
+                    typeof_scope.is_typeof = true;
+                    defer typeof_scope.unstack();
+
+                    const ty_expr = tc.params.items[0];
+                    if (!decl_gz.refIsNoReturn(ty_expr)) {
+                        _ = try typeof_scope.addBreak(.break_inline, inst, ty_expr);
+                    }
+                    try typeof_scope.setBlockBody(inst);
+
+                    // typeof_scope unstacked now, can add new instructions to decl_gz
+                    try decl_gz.instructions.append(astgen.arena, inst);
+                    break :blk try rvalue(decl_gz, ri, inst.toRef(), decl_node);
+                } else {
+                    @panic("TODO: typeof_peer");
+                };
+
+                // If `typeof_inst != .none`, that means that we already checked for shadowing, so the type
+                // capture does not shadow any type from an outer scope. However, now we want to intentionally
+                // shadow the previous typeof_inst, because an extra param is added to the type capture.
+                if (tc.typeof_inst == .none) {
+                    try astgen.detectLocalShadowing(scope, type_name, type_tok, type_name_raw, .capture);
+                } else {
+                    // TODO: check if previous `tc.typeof_inst` was used and if so, fail
+                    // TODO: remove the previous `tc.typeof_inst` ~somehow~(?)
+                }
+                tc.typeof_inst = typeof_inst;
+
+                const sub_scope = try astgen.arena.create(Scope.LocalVal);
+                sub_scope.* = .{
+                    .parent = params_scope,
+                    .gen_zir = decl_gz,
+                    .name = type_name,
+                    .inst = tc.typeof_inst,
+                    .token_src = type_tok,
+                    .id_cat = .capture,
+                    .is_used_or_discarded = &any_param_used,
+                };
+                params_scope = &sub_scope.base;
+            }
         }
         break :is_var_args false;
     };
-
-    var type_captures_iter = type_captures.iterator();
-    while (type_captures_iter.next()) |entry| {
-        params_scope = try typeCaptureParam(decl_gz, params_scope, astgen.arena, decl_node, entry.key_ptr.*, entry.value_ptr.items, &any_param_used);
-    }
 
     // After creating the function ZIR instruction, it will need to update the break
     // instructions inside the expression blocks for cc and ret_ty to use the function
@@ -4440,11 +4417,8 @@ fn fnDeclInner(
     };
     defer body_gz.unstack();
 
-    // The scope stack looks like this:
+    // The scope stack looks like this (not including type captures):
     //  body_gz (top)
-    //  type_capture2
-    //  type_capture1
-    //  type_capture0
     //  param2
     //  param1
     //  param0
