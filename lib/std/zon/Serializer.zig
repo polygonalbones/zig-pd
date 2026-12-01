@@ -645,6 +645,15 @@ pub const Tuple = struct {
         try self.container.fieldArbitraryDepth(null, val, options);
     }
 
+    /// Equivalent to calling field prefix and then printing directly to the writer.
+    pub fn printField(
+        self: *Tuple,
+        comptime fmt: []const u8,
+        args: anytype,
+    ) Error!void {
+        try self.container.printField(null, fmt, args);
+    }
+
     /// Starts a field with a struct as a value. Returns the struct.
     pub fn beginStructField(
         self: *Tuple,
@@ -739,6 +748,16 @@ pub const Struct = struct {
     ) Error!Tuple {
         try self.fieldPrefix(name);
         return self.container.serializer.beginTuple(options);
+    }
+
+    /// Equivalent to calling field prefix and then printing directly to the writer.
+    pub fn printField(
+        self: *Struct,
+        name: []const u8,
+        comptime fmt: []const u8,
+        args: anytype,
+    ) Error!void {
+        try self.container.printField(name, fmt, args);
     }
 
     /// Print a field prefix. This prints any necessary commas, the field name (escaped if
@@ -838,6 +857,16 @@ const Container = struct {
     ) Error!void {
         try self.fieldPrefix(name);
         try self.serializer.valueArbitraryDepth(val, options);
+    }
+
+    fn printField(
+        self: *Container,
+        name: ?[]const u8,
+        comptime fmt: []const u8,
+        args: anytype,
+    ) Error!void {
+        try self.fieldPrefix(name);
+        try self.serializer.writer.print(fmt, args);
     }
 
     fn shouldElideSpaces(self: *const Container) bool {
@@ -1092,4 +1121,75 @@ test canSerializeType {
         add_to_visited: ?u8,
         retrieve_from_visited: ??u8,
     }));
+}
+
+test "printField" {
+    var allocating_writer: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer allocating_writer.deinit();
+
+    {
+        defer allocating_writer.clearRetainingCapacity();
+        var serializer: Serializer = .{ .writer = &allocating_writer.writer };
+        var s = try serializer.beginStruct(.{ .whitespace_style = .{ .fields = 2 } });
+        try s.printField("foo", "{q}", .{"b\"ar"});
+        try s.printField("bar", "{}", .{10});
+        try s.end();
+        try std.testing.expectEqualSlices(
+            u8,
+            \\.{ .foo = "b\"ar", .bar = 10 }
+        ,
+            allocating_writer.writer.buffered(),
+        );
+    }
+
+    {
+        defer allocating_writer.clearRetainingCapacity();
+        var serializer: Serializer = .{ .writer = &allocating_writer.writer };
+        var s = try serializer.beginStruct(.{ .whitespace_style = .{ .wrap = true } });
+        try s.printField("foo", "{q}", .{"b\"ar"});
+        try s.printField("bar", "{}", .{10});
+        try s.end();
+        try std.testing.expectEqualSlices(
+            u8,
+            \\.{
+            \\    .foo = "b\"ar",
+            \\    .bar = 10,
+            \\}
+        ,
+            allocating_writer.writer.buffered(),
+        );
+    }
+
+    {
+        defer allocating_writer.clearRetainingCapacity();
+        var serializer: Serializer = .{ .writer = &allocating_writer.writer };
+        var s = try serializer.beginTuple(.{ .whitespace_style = .{ .fields = 2 } });
+        try s.printField("{q}", .{"b\"ar"});
+        try s.printField("{}", .{10});
+        try s.end();
+        try std.testing.expectEqualSlices(
+            u8,
+            \\.{ "b\"ar", 10 }
+        ,
+            allocating_writer.writer.buffered(),
+        );
+    }
+
+    {
+        defer allocating_writer.clearRetainingCapacity();
+        var serializer: Serializer = .{ .writer = &allocating_writer.writer };
+        var s = try serializer.beginTuple(.{ .whitespace_style = .{ .wrap = true } });
+        try s.printField("{q}", .{"b\"ar"});
+        try s.printField("{}", .{10});
+        try s.end();
+        try std.testing.expectEqualSlices(
+            u8,
+            \\.{
+            \\    "b\"ar",
+            \\    10,
+            \\}
+        ,
+            allocating_writer.writer.buffered(),
+        );
+    }
 }
