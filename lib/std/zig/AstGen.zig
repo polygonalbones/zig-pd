@@ -4247,7 +4247,20 @@ fn fnDeclInner(
     // We use this as `is_used_or_discarded` to figure out if parameters / return types are generic.
     var any_param_used = false;
 
-    var type_captures: std.array_hash_map.Auto(Ast.TokenIndex, std.ArrayList(Zir.Inst.Ref)) = .empty;
+    const TypeCaptureContext = struct {
+            astgen: *AstGen,
+            pub fn hash(self: @This(), key: Ast.TokenIndex) u32 {
+                const s = self.astgen.identAsString(key) catch unreachable;
+                return @backingInt(s);
+            }
+            pub fn eql(self: @This(), key1: Ast.TokenIndex, key2: Ast.TokenIndex, _: usize) bool {
+                const s1 = self.astgen.identAsString(key1) catch unreachable;
+                const s2 = self.astgen.identAsString(key2) catch unreachable;
+                return s1 == s2;
+            }
+    };
+    const type_capture_context: TypeCaptureContext = .{ .astgen = astgen };
+    var type_captures: std.array_hash_map.Custom(Ast.TokenIndex, std.ArrayList(Zir.Inst.Ref), TypeCaptureContext, true) = .empty;
 
     var noalias_bits: u32 = 0;
     var params_scope = scope;
@@ -4268,7 +4281,7 @@ fn fnDeclInner(
             const params_with_same_captured_type = if (param.typecapture_ellipsis3) |token| blk: {
                 switch (tree.tokenTag(token)) {
                     .identifier => {
-                        const gop = try type_captures.getOrPut(astgen.arena, token);
+                        const gop = try type_captures.getOrPutContext(astgen.arena, token, type_capture_context);
                         if (!gop.found_existing) {
                             gop.value_ptr.* = .empty;
                         }
