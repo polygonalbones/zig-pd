@@ -1,0 +1,29 @@
+#zig build-obj {
+--name test -fno-emit-bin
+-Mroot=test.zig
+#}
+
+#write test.zig {
+export fn bar(chr: u8) c_int {
+    var buf = [_]u8{chr};
+    _ = Foo.init(&buf);
+    return 0;
+}
+
+const aType = []u8;
+const Foo = struct {
+    foo: @TypeOf(aType),
+    pub fn init(foo: []u8) Foo {
+        _ = foo;
+        return Foo{ .foo = &.{} };
+    }
+};
+#}
+#update
+#check errors {
+test.zig:3:18: error: unable to resolve comptime value
+test.zig:3:17: note: call to function with comptime-only return type 'test.Foo' is evaluated at comptime
+test.zig:10:28: note: return type declared here
+test.zig:9:10: note: struct requires comptime because of this field
+test.zig:9:10: note: types are not available at runtime
+#}
