@@ -1295,7 +1295,10 @@ fn typeCaptureParam(
     const tree = astgen.tree;
     const ri: ResultInfo = .{ .rl = .none };
 
-    if (std.mem.eql(u8, tree.tokenSlice(type_tok), "_")) {
+    const type_name = try astgen.identAsString(type_tok);
+    const type_name_raw = tree.tokenSlice(type_tok);
+
+    if (std.mem.eql(u8, type_name_raw, "_")) {
         return scope;
     }
 
@@ -1320,7 +1323,7 @@ fn typeCaptureParam(
         @panic("TODO: typeof_peer");
     };
 
-    const type_name = try astgen.identAsString(type_tok);
+    try astgen.detectLocalShadowing(scope, type_name, type_tok, type_name_raw, .capture);
     const sub_scope = try arena.create(Scope.LocalVal);
     sub_scope.* = .{
         .parent = scope,
