@@ -1,0 +1,27 @@
+#zig build-obj {
+--name test -fno-emit-bin
+-Mroot=test.zig
+#}
+
+#write test.zig {
+export fn foo() void {
+    var cond: bool = false;
+    _ = &cond;
+    const ab = if (cond) a else b;
+    _ = ab;
+}
+
+fn a() !void {
+    return error.ErrorA;
+}
+
+fn b() !void {
+    return error.ErrorB;
+}
+#}
+#update
+#check errors {
+test.zig:4:16: error: incompatible types: 'fn () @typeInfo(@typeInfo(@TypeOf(test.a)).@"fn".return_type.?).error_union.error_set!void' and 'fn () @typeInfo(@typeInfo(@TypeOf(test.b)).@"fn".return_type.?).error_union.error_set!void'
+test.zig:4:26: note: type 'fn () @typeInfo(@typeInfo(@TypeOf(test.a)).@"fn".return_type.?).error_union.error_set!void' here
+test.zig:4:33: note: type 'fn () @typeInfo(@typeInfo(@TypeOf(test.b)).@"fn".return_type.?).error_union.error_set!void' here
+#}
