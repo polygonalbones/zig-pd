@@ -92,6 +92,7 @@ pub const ResolvedTarget = struct {
     result: std.Target,
     is_native_os: bool,
     is_native_abi: bool,
+    is_explicit_musl_version: bool,
     is_explicit_dynamic_linker: bool,
 };
 
@@ -414,6 +415,7 @@ pub fn create(arena: Allocator, options: CreateOptions) !*Module {
             .result = target.*,
             .is_native_os = resolved_target.is_native_os,
             .is_native_abi = resolved_target.is_native_abi,
+            .is_explicit_musl_version = resolved_target.is_explicit_musl_version,
             .is_explicit_dynamic_linker = resolved_target.is_explicit_dynamic_linker,
         },
         .llvm_cpu_features = llvm_cpu_features,
@@ -477,7 +479,7 @@ pub fn createLimited(gpa: Allocator, options: LimitedOptions) Allocator.Error!*M
 }
 
 /// Does not ensure that the module's root directory exists on-disk; see `Builtin.updateFileOnDisk` for that task.
-pub fn createBuiltin(arena: Allocator, opts: Builtin, dirs: std.zig.Directories) Allocator.Error!*Module {
+pub fn createBuiltin(arena: Allocator, opts: Builtin, dirs: *const std.zig.Directories) Allocator.Error!*Module {
     const sub_path = "b" ++ std.fs.path.sep_str ++ Cache.binToHex(opts.hash());
     const new = try arena.create(Module);
     new.* = .{
@@ -489,6 +491,7 @@ pub fn createBuiltin(arena: Allocator, opts: Builtin, dirs: std.zig.Directories)
             // These values are not in `opts`, but do not matter because `builtin.zig` contains no runtime code.
             .is_native_os = false,
             .is_native_abi = false,
+            .is_explicit_musl_version = false,
             .is_explicit_dynamic_linker = false,
         },
         .llvm_cpu_features = null,

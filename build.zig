@@ -160,6 +160,10 @@ pub fn build(b: *std.Build) !void {
     const enable_symlinks_windows = b.option(bool, "enable-symlinks-windows", "Run tests requiring presence of symlinks on Windows") orelse false;
     const config_h_path_option = b.option([]const u8, "config_h", "Path to the generated config.h");
     const spirv_test_executor = b.option([]const u8, "spirv-test-executor", "Path to the SPIR-V test executor");
+    const spirv_test_drivers: []const tests.SpirvDriver = b.option([]const tests.SpirvDriver, "spirv-test-driver", "Driver(s) to run the SPIR-V tests on") orelse &.{};
+    const spirv_test_lock_dir = b.option([]const u8, "spirv-test-lock-dir", "Directory in which SPIR-V test executors store advisory device locks");
+
+    const test_runner_no_batch = b.option(bool, "test-runner-no-batch", "Disable batching of runner-based tests") orelse false;
 
     if (!skip_install_lib_files) {
         b.installDirectory(.{
@@ -286,6 +290,7 @@ pub fn build(b: *std.Build) !void {
                     b.dependOnFileMetadata(b.path(".git/logs/HEAD"));
                     break :git;
                 },
+                error.FileNotFound => @panic("version-string option not provided and .git directory not found"),
                 else => |e| return e,
             };
             defer git_file.close(io);
@@ -520,6 +525,8 @@ pub fn build(b: *std.Build) !void {
         .skip_cbe = skip_cbe,
         .skip_libc = skip_libc,
         .spirv_test_executor = if (spirv_test_executor) |path| .{ .cwd_relative = path } else null,
+        .spirv_test_drivers = spirv_test_drivers,
+        .spirv_test_lock_dir = spirv_test_lock_dir,
         .max_rss = 4_000_000_000,
     }));
 
@@ -749,6 +756,7 @@ pub fn build(b: *std.Build) !void {
             .optimize = optimize,
         }),
     });
+    b.step("runner", "Compile the compiler test runner").dependOn(&runner.step);
     const runner_opts: tests.RunnerOptions = .{
         .test_filters = test_filters,
         .test_target_filters = test_target_filters,
@@ -769,6 +777,8 @@ pub fn build(b: *std.Build) !void {
         .llvm_has_xtensa = llvm_has_xtensa,
         .gdb = b.option([]const u8, "gdb", "path to gdb binary"),
         .lldb = b.option([]const u8, "lldb", "path to lldb binary"),
+
+        .no_batch = test_runner_no_batch,
     };
 
     const test_compiler_step = b.step("test-compiler", "Run the compiler tests");

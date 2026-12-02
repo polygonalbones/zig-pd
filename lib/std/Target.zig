@@ -331,6 +331,8 @@ pub const Os = struct {
     pub const LinuxVersionRange = struct {
         range: std.SemanticVersion.Range,
         glibc: std.SemanticVersion,
+        // TODO: Remove this default field value on the next `zig1.wasm` update.
+        musl: std.SemanticVersion = .{ .major = 1, .minor = 2, .patch = 3 },
         /// Android API level.
         android: u32,
 
@@ -477,13 +479,26 @@ pub const Os = struct {
                                 else => .{ .major = 2, .minor = 31, .patch = 0 },
                             };
 
-                            for (std.zig.target.available_libcs) |libc| {
+                            if (abi.isGnu()) for (std.zig.target.available_libcs) |libc| {
                                 if (libc.os != tag or libc.arch != arch or libc.abi != abi) continue;
 
-                                if (libc.glibc_min) |min| {
+                                if (libc.libc_min) |min| {
                                     if (min.order(default_min) == .gt) break :blk min;
                                 }
-                            }
+                            };
+
+                            break :blk default_min;
+                        },
+                        .musl = blk: {
+                            const default_min: std.SemanticVersion = .{ .major = 1, .minor = 2, .patch = 3 };
+
+                            if (abi.isMusl()) for (std.zig.target.available_libcs) |libc| {
+                                if (libc.os != tag or libc.arch != arch or libc.abi != abi) continue;
+
+                                if (libc.libc_min) |min| {
+                                    if (min.order(default_min) == .gt) break :blk min;
+                                }
+                            };
 
                             break :blk default_min;
                         },
@@ -721,6 +736,13 @@ pub const Os = struct {
                 .none, .semver, .windows => null,
                 .hurd => |h| h.glibc,
                 .linux => |l| l.glibc,
+            };
+        }
+
+        pub fn muslLibCVersion(range: TaggedVersionRange) ?std.SemanticVersion {
+            return switch (range) {
+                .none, .semver, .hurd, .windows => null,
+                .linux => |l| l.musl,
             };
         }
     };
@@ -1007,7 +1029,7 @@ pub const Abi = enum {
             .muslsf,
             .muslx32,
             => true,
-            else => abi.isOpenHarmony(),
+            else => false,
         };
     }
 
@@ -2346,14 +2368,20 @@ pub const Cpu = struct {
         /// Returns the most bare-bones CPU model that is valid for `arch`. Note that this function
         /// can return CPU models that are understood by LLVM, but *not* understood by Clang. If
         /// Clang compatibility is important, consider using `baseline` instead.
-        pub fn generic(arch: Arch) *const Model {
+        ///
+        /// Returns `null` if `arch` has no meaningful notion of a generic model, e.g. AVR. For such
+        /// architectures, an explicit model is always required. Guaranteed to return `null` for the
+        /// same `arch` values that `baseline` does.
+        pub fn generic(arch: Arch) ?*const Model {
             return switch (arch) {
+                .amdgcn,
+                .avr,
+                => null,
+
                 .aarch64, .aarch64be => &aarch64.cpu.armv8a,
                 .alpha => &alpha.cpu.ev4,
-                .amdgcn => &amdgcn.cpu.gfx600,
                 .arc, .arceb => &arc.cpu.arcv2,
                 .arm, .armeb => &arm.cpu.armv4,
-                .avr => &avr.cpu.avr1,
                 .bpfel, .bpfeb => &bpf.cpu.v1,
                 .csky => &csky.cpu.e2,
                 .hexagon => &hexagon.cpu.hexagonv60,
@@ -2409,11 +2437,18 @@ pub const Cpu = struct {
         /// the baseline would be for `arch` in isolation; for example, for `aarch64-macos`, the
         /// baseline is considered to be `apple_m1`. To avoid this behavior entirely, pass
         /// `Os.Tag.freestanding`.
-        pub fn baseline(arch: Arch, os: Os, abi: Abi) *const Model {
+        ///
+        /// Returns `null` if `arch` has no meaningful notion of a baseline model, e.g. AVR. For
+        /// such architectures, an explicit model is always required. Guaranteed to return `null`
+        /// for the same `arch` values that `generic` does.
+        pub fn baseline(arch: Arch, os: Os, abi: Abi) ?*const Model {
             _ = abi;
             return switch (arch) {
+                .amdgcn,
+                .avr,
+                => null,
+
                 .alpha => &alpha.cpu.ev56,
-                .amdgcn => &amdgcn.cpu.gfx906,
                 .arm => switch (os.tag) {
                     .@"3ds" => &arm.cpu.mpcore,
                     .vita => &arm.cpu.kermit,
@@ -2437,7 +2472,6 @@ pub const Cpu = struct {
                     .@"switch" => &aarch64.cpu.cortex_a57,
                     else => generic(arch),
                 },
-                .avr => &avr.cpu.avr2,
                 .bpfel, .bpfeb => &bpf.cpu.v3,
                 .csky => &csky.cpu.ck810,
                 .hexagon => &hexagon.cpu.hexagonv68,
@@ -2511,8 +2545,11 @@ pub const Cpu = struct {
 
     /// The "default" set of CPU features for cross-compiling. A conservative set
     /// of features that is expected to be supported on most available hardware.
-    pub fn baseline(arch: Arch, os: Os, abi: Abi) Cpu {
-        return Model.baseline(arch, os, abi).toCpu(arch);
+    ///
+    /// Returns `null` if `arch` has no meaningful notion of a baseline model,
+    /// e.g. AVR. For such architectures, an explicit model is always required.
+    pub fn baseline(arch: Arch, os: Os, abi: Abi) ?Cpu {
+        return (Model.baseline(arch, os, abi) orelse return null).toCpu(arch);
     }
 
     /// Returns true if `feature` is enabled.
@@ -2565,6 +2602,8 @@ pub fn printZigTriple(target: *const Target, w: *std.Io.Writer) std.Io.Writer.Er
     }
     if (target.isGnuLibC())
         try w.print("-{t}.{f}", .{ target.abi, Query.PrintVersion{ .version = version_range.gnuLibCVersion().? } })
+    else if (target.isMuslLibC())
+        try w.print("-{t}.{f}", .{ target.abi, Query.PrintVersion{ .version = version_range.muslLibCVersion().? } })
     else if (target.isBionicLibC())
         try w.print("-{t}.{d}", .{ target.abi, target.os.version_range.linux.android })
     else
@@ -2755,15 +2794,17 @@ pub const DynamicLinker = struct {
     /// Contains the memory used to store the dynamic linker path. This field
     /// should not be used directly. See `get` and `set`. This field exists so
     /// that this API requires no allocator.
-    buffer: [255]u8,
+    buffer: [max_len]u8,
 
     /// Used to construct the dynamic linker path. This field should not be used
     /// directly. See `get` and `set`.
     len: u8,
 
+    pub const max_len = 255;
+
     pub const none: DynamicLinker = .{ .buffer = undefined, .len = 0 };
 
-    /// Asserts that the length is less than or equal to 255 bytes.
+    /// Asserts that the length is less than or equal to `max_len`.
     pub fn init(maybe_path: ?[]const u8) DynamicLinker {
         var dl: DynamicLinker = undefined;
         dl.set(maybe_path);
@@ -2781,14 +2822,14 @@ pub const DynamicLinker = struct {
         return if (dl.len > 0) dl.buffer[0..dl.len] else null;
     }
 
-    /// Asserts that the length is less than or equal to 255 bytes.
+    /// Asserts that the length is less than or equal to `max_len`.
     pub fn set(dl: *DynamicLinker, maybe_path: ?[]const u8) void {
         const path = maybe_path orelse "";
         @memcpy(dl.buffer[0..path.len], path);
         dl.len = @intCast(path.len);
     }
 
-    /// Asserts that the length is less than or equal to 255 bytes.
+    /// Asserts that the length is less than or equal to `max_len`.
     pub fn setFmt(dl: *DynamicLinker, comptime fmt_str: []const u8, args: anytype) !void {
         dl.len = @intCast((try std.mem.print(&dl.buffer, fmt_str, args)).len);
     }

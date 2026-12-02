@@ -1095,6 +1095,7 @@ fn buildOutputType(
         .rc_source_files = .empty,
 
         .llvm_m_args = .empty,
+        .cc_mmcu = null,
         .sysroot = null,
         .lib_dir_args = .empty, // populated from CLI arg parsing
         .lib_directories = .empty, // populated by createModule()
@@ -2499,6 +2500,11 @@ fn buildOutputType(
                     },
                     .lib_dir => try create_module.lib_dir_args.append(arena, it.only_arg),
                     .mcpu => target_mcpu = it.only_arg,
+                    // We need to pass this through to Clang, but for AVR, it should also select the CPU like `-mcpu`.
+                    .mmcu => {
+                        create_module.cc_mmcu = it.only_arg;
+                        try cc_argv.appendSlice(arena, it.other_args);
+                    },
                     .m => try create_module.llvm_m_args.append(arena, it.only_arg),
                     .dep_file => {
                         disable_c_depfile = true;
@@ -3343,7 +3349,7 @@ fn buildOutputType(
             const test_mod = if (test_runner_path) |test_runner| test_mod: {
                 const test_mod = try Module.create(arena, .{
                     .paths = .{
-                        .root = try .fromUnresolved(arena, dirs, &.{fs.path.dirname(test_runner) orelse "."}),
+                        .root = try .fromUnresolved(arena, &dirs, &.{fs.path.dirname(test_runner) orelse "."}),
                         .root_src_path = fs.path.basename(test_runner),
                     },
                     .fully_qualified_name = "root",
@@ -3356,7 +3362,7 @@ fn buildOutputType(
                 break :test_mod test_mod;
             } else try Module.create(arena, .{
                 .paths = .{
-                    .root = try .fromRoot(arena, dirs, .zig_lib, "compiler"),
+                    .root = try .fromRoot(arena, &dirs, .zig_lib, "compiler"),
                     .root_src_path = "test_runner.zig",
                 },
                 .fully_qualified_name = "root",
@@ -3775,10 +3781,10 @@ fn buildOutputType(
 
                 for (std.zig.target.available_libcs) |t| {
                     if (t.arch == target.cpu.arch and t.os == target.os.tag) {
-                        // If there's a `glibc_min`, there's also an `os_ver`.
-                        if (t.glibc_min) |glibc_min| {
+                        // If there's a `libc_min`, there's also an `os_ver`.
+                        if (t.libc_min) |libc_min| {
                             std.log.info("zig can provide libc for related target {t}-{t}.{f}-{t}.{d}.{d}", .{
-                                t.arch, t.os, t.os_ver.?, t.abi, glibc_min.major, glibc_min.minor,
+                                t.arch, t.os, t.os_ver.?, t.abi, libc_min.major, libc_min.minor,
                             });
                         } else if (t.os_ver) |os_ver| {
                             std.log.info("zig can provide libc for related target {t}-{t}.{f}-{t}", .{
@@ -4009,6 +4015,7 @@ const CreateModule = struct {
     /// This array is populated by zig cc frontend and then has to be converted to zig-style
     /// CPU features.
     llvm_m_args: std.ArrayList([]const u8),
+    cc_mmcu: ?[]const u8,
     sysroot: ?[]const u8,
     lib_dir_args: std.ArrayList([]const u8),
     lib_directories: std.ArrayList(Directory),
@@ -4052,6 +4059,11 @@ fn createModule(
             .object_format = create_module.object_format,
         };
 
+        if (create_module.cc_mmcu) |mmcu| {
+            // On AVR, `-mmcu` needs to have the same effect as `-mcpu`.
+            if (std.Target.Query.parseCpuArch(target_parse_options) == .avr) target_parse_options.cpu_features = mmcu;
+        }
+
         // Before passing the mcpu string in for parsing, we convert any -m flags that were
         // passed in via zig cc to zig-style.
         if (create_module.llvm_m_args.items.len != 0) {
@@ -4069,7 +4081,7 @@ fn createModule(
                 var mcpu_buffer: std.ArrayList(u8) = .empty;
                 defer mcpu_buffer.deinit(gpa);
 
-                try mcpu_buffer.appendSlice(gpa, cli_mod.target_mcpu orelse "baseline");
+                try mcpu_buffer.appendSlice(gpa, target_parse_options.cpu_features orelse "baseline");
 
                 for (create_module.llvm_m_args.items) |llvm_m_arg| {
                     if (mem.cutPrefix(u8, llvm_m_arg, "mno-")) |llvm_name| {
@@ -4105,6 +4117,7 @@ fn createModule(
             .result = target,
             .is_native_os = target_query.isNativeOs(),
             .is_native_abi = target_query.isNativeAbi(),
+            .is_explicit_musl_version = target_query.musl_version != null,
             .is_explicit_dynamic_linker = target_query.dynamic_linker != null,
         };
     };
@@ -4342,7 +4355,7 @@ fn createModule(
         };
     }
 
-    const root: Compilation.Path = try .fromUnresolved(arena, create_module.dirs, &.{cli_mod.root_path});
+    const root: Compilation.Path = try .fromUnresolved(arena, &create_module.dirs, &.{cli_mod.root_path});
 
     const mod = Module.create(arena, .{
         .paths = .{
@@ -5051,6 +5064,7 @@ fn jitCmdInner(
         .result = std.zig.resolveTargetQueryOrFatal(io, arena, target_query),
         .is_native_os = true,
         .is_native_abi = true,
+        .is_explicit_musl_version = false,
         .is_explicit_dynamic_linker = false,
     };
 
@@ -5096,7 +5110,7 @@ fn jitCmdInner(
     // big block here to ensure the cleanup gets run when we extract out our argv.
     {
         const main_mod_paths: Module.CreateOptions.Paths = .{
-            .root = try .fromRoot(arena, dirs, .zig_lib, "compiler"),
+            .root = try .fromRoot(arena, &dirs, .zig_lib, "compiler"),
             .root_src_path = options.root_src_path,
         };
 
@@ -5126,7 +5140,7 @@ fn jitCmdInner(
         if (options.depend_on_aro) {
             const aro_mod = try Module.create(arena, .{
                 .paths = .{
-                    .root = try .fromRoot(arena, dirs, .zig_lib, "compiler/aro"),
+                    .root = try .fromRoot(arena, &dirs, .zig_lib, "compiler/aro"),
                     .root_src_path = "aro.zig",
                 },
                 .fully_qualified_name = "aro",

@@ -49,6 +49,12 @@ os_version_max: ?OsVersion = null,
 /// Must be `null` when `abi` is `null` or `isGnu()` is `false`.
 glibc_version: ?SemanticVersion = null,
 
+/// `null` means native when `abi` is native; otherwise, the default minimum version for `cpu_arch`,
+/// `os_tag`, and `abi`.
+///
+/// Must be `null` when `abi` is `null` or `isMusl()` is `false`.
+musl_version: ?SemanticVersion = null,
+
 /// `null` means native when `abi` is native; otherwise, the default minimum version for `cpu_arch`
 /// and `abi`.
 ///
@@ -68,14 +74,15 @@ ofmt: ?Target.ObjectFormat = null,
 dynamic_linker: ?Target.DynamicLinker = null,
 
 pub const CpuModel = union(enum) {
-    /// Always native
+    /// Always native.
     native,
 
-    /// Always baseline
+    /// Always baseline. If `Target.Cpu.Model.baseline(arch) == null` then this results in an error.
     baseline,
 
-    /// If CPU Architecture is native, then the CPU model will be native. Otherwise,
-    /// it will be baseline.
+    /// If CPU Architecture is native, then the CPU model will be native. Otherwise, it will be
+    /// baseline. In the latter case, if `Target.Cpu.Model.baseline(arch) == null` then this results
+    /// in an error.
     determined_by_arch_os,
 
     explicit: *const Target.Cpu.Model,
@@ -129,6 +136,7 @@ pub fn fromTarget(target: *const Target) Query {
         .os_version_max = undefined,
         .abi = target.abi,
         .glibc_version = if (target.abi.isGnu()) target.os.versionRange().gnuLibCVersion() else null,
+        .musl_version = if (target.abi.isMusl()) target.os.versionRange().muslLibCVersion() else null,
         .android_api_level = if (target.abi.isAndroid()) target.os.version_range.linux.android else null,
     };
     result.updateOsVersionRange(target.os);
@@ -175,7 +183,7 @@ pub const ParseOptions = struct {
     /// The fields are, respectively:
     /// * CPU Architecture
     /// * Operating System (and optional version range)
-    /// * C ABI (optional, with optional glibc version or Android API level)
+    /// * C ABI (optional, with optional glibc/musl version or Android API level)
     /// The string "native" can be used for CPU architecture as well as Operating System.
     /// If the CPU Architecture is specified as "native", then the Operating System and C ABI may be omitted.
     arch_os_abi: []const u8 = "native",
@@ -186,6 +194,7 @@ pub const ParseOptions = struct {
     /// The following special strings are recognized for CPU Model name:
     /// * "baseline" - The "default" set of CPU features for cross-compiling. A conservative set
     ///                of features that is expected to be supported on most available hardware.
+    ///                Not available if `Target.Cpu.Model.baseline(arch) == null`.
     /// * "native"   - The native CPU model is to be detected when compiling.
     /// If this field is not provided (`null`), then the value will depend on the
     /// parsed CPU Architecture. If native, then this will be "native". Otherwise, it will be "baseline".
@@ -265,7 +274,8 @@ pub fn parse(args: ParseOptions) !Query {
             if (std.mem.eql(u8, abi_name, "eabihf")) break :compat Target.Abi.none;
             if (std.mem.eql(u8, abi_name, "gnuabi64")) break :compat Target.Abi.gnu;
             if (std.mem.eql(u8, abi_name, "gnuabin32")) break :compat Target.Abi.gnun32;
-            if (std.mem.eql(u8, abi_name, "gnueabihf")) break :compat Target.Abi.none;
+            if (std.mem.eql(u8, abi_name, "gnueabi")) break :compat Target.Abi.gnusf;
+            if (std.mem.eql(u8, abi_name, "gnueabihf")) break :compat Target.Abi.gnu;
             if (std.mem.eql(u8, abi_name, "muslabi64")) break :compat Target.Abi.musl;
             if (std.mem.eql(u8, abi_name, "muslabin32")) break :compat Target.Abi.musln32;
             if (std.mem.eql(u8, abi_name, "musleabi")) break :compat Target.Abi.muslsf;
@@ -279,6 +289,10 @@ pub fn parse(args: ParseOptions) !Query {
         if (abi_it.next() != null) {
             if (abi.isGnu()) {
                 result.glibc_version = parseVersion(abi_ver_text) catch |err| switch (err) {
+                    error.Overflow, error.InvalidVersion => return error.InvalidAbiVersion,
+                };
+            } else if (abi.isMusl()) {
+                result.musl_version = parseVersion(abi_ver_text) catch |err| switch (err) {
                     error.Overflow, error.InvalidVersion => return error.InvalidAbiVersion,
                 };
             } else if (abi.isAndroid()) {
@@ -420,6 +434,7 @@ pub fn isNativeAbi(self: Query) bool {
     return self.os_tag == null and
         self.abi == null and
         self.glibc_version == null and
+        self.musl_version == null and
         self.android_api_level == null;
 }
 
@@ -485,6 +500,8 @@ pub fn printZigTriple(query: *const Query, w: *std.Io.Writer) std.Io.Writer.Erro
     }
 
     if (query.glibc_version) |v| {
+        try w.print("-{t}.{f}", .{ query.abi.?, PrintVersion{ .version = v } });
+    } else if (query.musl_version) |v| {
         try w.print("-{t}.{f}", .{ query.abi.?, PrintVersion{ .version = v } });
     } else if (query.android_api_level) |lvl| {
         try w.print("-{t}.{d}", .{ query.abi.?, lvl });
@@ -600,6 +617,7 @@ pub fn eql(a: Query, b: Query) bool {
     if (!OsVersion.eqlOpt(a.os_version_min, b.os_version_min)) return false;
     if (!OsVersion.eqlOpt(a.os_version_max, b.os_version_max)) return false;
     if (!versionEqualOpt(a.glibc_version, b.glibc_version)) return false;
+    if (!versionEqualOpt(a.musl_version, b.musl_version)) return false;
     if (a.android_api_level != b.android_api_level) return false;
     if (a.abi != b.abi) return false;
     if (a.ofmt != b.ofmt) return false;
@@ -713,6 +731,31 @@ test parse {
         const text = try query.zigTriple(std.testing.allocator);
         defer std.testing.allocator.free(text);
         try std.testing.expectEqualSlices(u8, "aarch64-linux.3.10...4.4.1-gnu.2.27", text);
+    }
+    {
+        const query = try Query.parse(.{
+            .arch_os_abi = "riscv64-linux.5.10...6.12-musl.1.2.4",
+        });
+        var diags: std.zig.system.ResolveTargetDiagnostics = .none;
+        const target = try std.zig.system.resolveTargetQuery(io, std.testing.allocator, query, &diags);
+        try std.testing.expect(diags.isEmpty());
+
+        try std.testing.expect(target.cpu.arch == .riscv64);
+        try std.testing.expect(target.os.tag == .linux);
+        try std.testing.expect(target.os.version_range.linux.range.min.major == 5);
+        try std.testing.expect(target.os.version_range.linux.range.min.minor == 10);
+        try std.testing.expect(target.os.version_range.linux.range.min.patch == 0);
+        try std.testing.expect(target.os.version_range.linux.range.max.major == 6);
+        try std.testing.expect(target.os.version_range.linux.range.max.minor == 12);
+        try std.testing.expect(target.os.version_range.linux.range.max.patch == 0);
+        try std.testing.expect(target.os.version_range.linux.musl.major == 1);
+        try std.testing.expect(target.os.version_range.linux.musl.minor == 2);
+        try std.testing.expect(target.os.version_range.linux.musl.patch == 4);
+        try std.testing.expect(target.abi == .musl);
+
+        const text = try query.zigTriple(std.testing.allocator);
+        defer std.testing.allocator.free(text);
+        try std.testing.expectEqualSlices(u8, "riscv64-linux.5.10...6.12-musl.1.2.4", text);
     }
     {
         const query = try Query.parse(.{

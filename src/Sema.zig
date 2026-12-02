@@ -17233,7 +17233,7 @@ fn zirTypeInfo(sema: *Sema, block: *Block, inst: Zir.Inst.Index) CompileError!Ai
             const spirv_tag_ty = spirv_union_ty.unionTagType(zcu).?;
             const spirv_tag_val = try pt.enumValueFieldIndex(spirv_tag_ty, @backingInt(spirv_info.flags.tag));
             const spirv_payload_val: Value = switch (spirv_info.flags.tag) {
-                .sampler => .void,
+                .sampler, .acceleration_structure, .ray_query => .void,
                 .sampled_image, .runtime_array => .fromInterned(spirv_info.ty),
                 .image => image: {
                     const image_ty = try sema.getStdLangType(src, .@"Type.Spirv.Image");
@@ -20423,6 +20423,7 @@ fn zirReifyStruct(
         const field_default: InternPool.Index = d: {
             const ptr_val = field_attr_default_value_ptr.optionalValue(zcu) orelse break :d .none;
             const field_ty = (try field_types_arr.elemValue(pt, field_idx)).toType();
+            try sema.ensureLayoutResolved(field_ty, field_attrs_src, .ptr_access);
             const coerced_ptr = try pt.getCoerced(ptr_val, try pt.singleConstPtrType(field_ty));
             const deref_val = try sema.derefPtr(block, field_attrs_src, coerced_ptr, .{ .simple = .struct_field_default_value });
             if (deref_val.canMutateComptimeVarState(zcu)) {
@@ -20962,10 +20963,10 @@ fn zirReifySpirvType(
 
     const tag = try sema.interpretStdLangType(block, src, .fromInterned(union_val.tag), @typeInfo(std.lang.Type.Spirv).@"union".tag_type.?);
     const ip_data: InternPool.Key.SpirvType = switch (tag) {
-        .sampler => .{
+        .sampler, .acceleration_structure, .ray_query => .{
             .ty = .none,
             .flags = .{
-                .tag = .sampler,
+                .tag = tag,
                 .usage = .unknown,
                 .format = .unknown,
                 .dim = .@"1d",

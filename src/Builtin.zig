@@ -148,6 +148,11 @@ pub fn append(opts: @This(), gpa: Allocator, buffer: *std.ArrayList(u8)) Allocat
             \\            .minor = {},
             \\            .patch = {},
             \\        }},
+            \\        .musl = .{{
+            \\            .major = {},
+            \\            .minor = {},
+            \\            .patch = {},
+            \\        }},
             \\        .android = {},
             \\    }}}},
             \\
@@ -163,6 +168,10 @@ pub fn append(opts: @This(), gpa: Allocator, buffer: *std.ArrayList(u8)) Allocat
             linux.glibc.major,
             linux.glibc.minor,
             linux.glibc.patch,
+
+            linux.musl.major,
+            linux.musl.minor,
+            linux.musl.patch,
 
             linux.android,
         }),
@@ -317,7 +326,7 @@ pub fn updateFileOnDisk(file: *File, comp: *Compilation) !void {
     assert(file.status == .success);
     assert(file.source != null);
 
-    const root_dir, const sub_path = file.path.openInfo(comp.dirs);
+    const root_dir, const sub_path = file.path.openInfo(&comp.dirs);
     const io = comp.io;
 
     if (root_dir.statFile(io, sub_path, .{})) |stat| {

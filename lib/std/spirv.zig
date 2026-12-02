@@ -1,6 +1,8 @@
 const builtin = @import("builtin");
 const std = @import("std.zig");
 
+pub const glsl = @import("spirv/glsl.zig");
+
 pub const position_in = @extern(*addrspace(.input) @Vector(4, f32), .{ .name = "position" });
 pub const position_out = @extern(*addrspace(.output) @Vector(4, f32), .{ .name = "position" });
 pub const point_size_in = @extern(*addrspace(.input) f32, .{ .name = "point_size" });
@@ -52,6 +54,48 @@ pub const MemorySemantics = bitpack struct(u32) {
 
     pub const none: MemorySemantics = .{};
 };
+
+pub inline fn dot(x: anytype, y: anytype) @typeInfo(@TypeOf(x, y)).vector.child {
+    const V = @TypeOf(x, y);
+    const E = @typeInfo(V).vector.child;
+    return asm (
+        \\%ret = OpDot %E %x %y
+        : [ret] "" (-> E),
+        : [E] "t" (E),
+          [x] "" (@as(V, x)),
+          [y] "" (@as(V, y)),
+    );
+}
+
+pub inline fn dPdx(p: anytype) @TypeOf(p) {
+    const V = @TypeOf(p);
+    return asm (
+        \\%ret = OpDPdx %V %p
+        : [ret] "" (-> V),
+        : [V] "t" (V),
+          [p] "" (p),
+    );
+}
+
+pub inline fn dPdy(p: anytype) @TypeOf(p) {
+    const V = @TypeOf(p);
+    return asm (
+        \\%ret = OpDPdy %V %p
+        : [ret] "" (-> V),
+        : [V] "t" (V),
+          [p] "" (p),
+    );
+}
+
+pub inline fn fwidth(p: anytype) @TypeOf(p) {
+    const V = @TypeOf(p);
+    return asm (
+        \\%ret = OpFwidth %V %p
+        : [ret] "" (-> V),
+        : [V] "t" (V),
+          [p] "" (p),
+    );
+}
 
 pub fn controlBarrier(
     comptime execution: Scope,
@@ -260,6 +304,16 @@ pub fn imageWrite(
           [coordinate] "" (coordinate),
           [texel] "" (texel),
     );
+}
+
+/// Demotes the fragment invocation to a helper invocation.
+/// It keeps executing but produces no outputs. Only valid in the fragment execution model.
+pub fn demote() void {
+    if (!comptime builtin.target.cpu.has(.spirv, .demote_to_helper_invocation)) {
+        @compileError("OpDemoteToHelperInvocation requires the `demote_to_helper_invocation` SPIR-V feature");
+    }
+
+    asm volatile ("OpDemoteToHelperInvocation");
 }
 
 pub fn setMeshOutputs(vertex_count: u32, primitive_count: u32) void {

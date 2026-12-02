@@ -48,16 +48,17 @@ comptime {
         symbol(&memrchr, "memrchr");
         symbol(&mempcpy, "mempcpy");
 
-        symbol(&__strcoll_l, "__strcoll_l");
-        symbol(&__strxfrm_l, "__strxfrm_l");
-        symbol(&__strcoll_l, "strcoll_l");
-        symbol(&__strxfrm_l, "strxfrm_l");
+        symbol(&strcoll_l, "strcoll_l");
+        symbol(&strxfrm_l, "strxfrm_l");
 
-        // These symbols are not in the public ABI of musl. However it depends on these exports internally.
+        // These symbols are not in the public ABI of musl, however, it depends on these exports
+        // internally. Once the internal dependencies are eliminated, these exports can be removed.
         symbol(&stpcpy, "__stpcpy");
         symbol(&stpncpy, "__stpncpy");
         symbol(&strchrnul, "__strchrnul");
         symbol(&memrchr, "__memrchr");
+        symbol(&strcoll_l, "__strcoll_l");
+        symbol(&strxfrm_l, "__strxfrm_l");
     }
 
     if (builtin.target.isMinGW()) {
@@ -91,12 +92,18 @@ fn strcat(noalias dst: [*:0]c_char, noalias src: [*:0]const c_char) callconv(.c)
 }
 
 fn strncat(noalias dst: [*:0]c_char, noalias src: [*:0]const c_char, max: usize) callconv(.c) [*:0]c_char {
-    const dst_len = std.mem.len(@as([*:0]u8, @ptrCast(dst)));
-    const src_len = strnlen(src, max);
-
-    @memcpy(dst[dst_len..][0..src_len], src[0..src_len]);
-    dst[dst_len + src_len] = 0;
-    return dst[0..(dst_len + src_len) :0].ptr;
+    var s: [*:0]const u8 = @ptrCast(src);
+    var d: [*:0]u8 = @ptrCast(dst);
+    var n = max;
+    d += std.mem.findSentinel(u8, 0, d);
+    while (n != 0 and s[0] != 0) {
+        n -= 1;
+        d[0] = s[0];
+        d += 1;
+        s += 1;
+    }
+    d[0] = 0;
+    return dst;
 }
 
 fn strcmp(a: [*:0]const c_char, b: [*:0]const c_char) callconv(.c) c_int {
@@ -115,29 +122,27 @@ fn strcoll(a: [*:0]const c_char, b: [*:0]const c_char) callconv(.c) c_int {
     return strcmp(a, b);
 }
 
-fn __strcoll_l(a: [*:0]const c_char, b: [*:0]const c_char, locale: *anyopaque) callconv(.c) c_int {
+fn strcoll_l(a: [*:0]const c_char, b: [*:0]const c_char, locale: *anyopaque) callconv(.c) c_int {
     _ = locale;
     return strcoll(a, b);
 }
 
-// NOTE: If 'max' is 0, 'dst' is allowed to be a null pointer
-fn strxfrm(noalias dst: ?[*]c_char, noalias src: [*:0]const c_char, max: usize) callconv(.c) usize {
-    const src_len = std.mem.len(@as([*:0]const u8, @ptrCast(src)));
-    if (src_len < max) @memcpy(dst.?[0 .. src_len + 1], src[0 .. src_len + 1]);
-    return src_len;
+fn strxfrm(noalias dest: ?[*]c_char, noalias src: [*:0]const c_char, n: usize) callconv(.c) usize {
+    const l = std.c.strlen(src);
+    if (n > l) _ = std.c.strcpy(dest.?, src);
+    return l;
 }
 
-fn __strxfrm_l(noalias dst: ?[*]c_char, noalias src: [*:0]const c_char, max: usize, locale: *anyopaque) callconv(.c) usize {
+fn strxfrm_l(noalias dest: ?[*]c_char, noalias src: [*:0]const c_char, n: usize, locale: *anyopaque) callconv(.c) usize {
     _ = locale;
-    return strxfrm(dst, src, max);
+    return strxfrm(dest, src, n);
 }
 
-fn strchr(str: [*:0]const c_char, value: c_int) callconv(.c) ?[*:0]c_char {
-    const str_u8: [*:0]const u8 = @ptrCast(str);
-    const len = std.mem.len(str_u8);
-
-    if (value == 0) return @constCast(str + len);
-    return @constCast(str[std.mem.findScalar(u8, str_u8[0..len], @truncate(@as(c_uint, @bitCast(value)))) orelse return null ..]);
+fn strchr(char_string: [*:0]const c_char, signed_large_char: c_int) callconv(.c) ?[*:0]c_char {
+    const str: [*:0]const u8 = @ptrCast(char_string);
+    const char: u8 = @truncate(@as(c_uint, @bitCast(signed_large_char)));
+    const n = std.mem.findScalarSentinel(u8, 0, str, char);
+    return if (str[n] == char) @ptrCast(@constCast(str + n)) else null;
 }
 
 fn strrchr(str: [*:0]const c_char, value: c_int) callconv(.c) ?[*:0]c_char {
@@ -188,8 +193,6 @@ fn strndup(str: [*:0]const c_char, n: usize) callconv(.c) ?[*:0]c_char {
     d[len] = 0;
     return @ptrCast(d);
 }
-
-// strlen is in compiler_rt
 
 fn strtok_r(noalias maybe_str: ?[*:0]c_char, noalias values: [*:0]const c_char, noalias state: *?[*:0]c_char) callconv(.c) ?[*:0]c_char {
     const str = if (maybe_str) |str|
@@ -295,12 +298,10 @@ fn explicit_bzero(ptr: *anyopaque, len: usize) callconv(.c) void {
     std.crypto.secureZero(u8, bytes[0..len]);
 }
 
-fn strchrnul(str: [*:0]const c_char, value: c_int) callconv(.c) [*:0]c_char {
-    const str_u8: [*:0]const u8 = @ptrCast(str);
-    const len = std.mem.len(str_u8);
-
-    if (value == 0) return @constCast(str + len);
-    return @constCast(str[std.mem.findScalar(u8, str_u8[0..len], @truncate(@as(c_uint, @bitCast(value)))) orelse len ..]);
+fn strchrnul(char_string: [*:0]const c_char, signed_large_char: c_int) callconv(.c) [*:0]c_char {
+    const str: [*:0]const u8 = @ptrCast(char_string);
+    const char: u8 = @truncate(@as(c_uint, @bitCast(signed_large_char)));
+    return @ptrCast(@constCast(str + std.mem.findScalarSentinel(u8, 0, str, char)));
 }
 
 fn strcasestr(haystack: [*:0]const c_char, needle: [*:0]const c_char) callconv(.c) ?[*:0]c_char {

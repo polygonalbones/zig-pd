@@ -152,25 +152,41 @@ pub const Alignment = enum(u6) {
     }
 };
 
-pub fn init(file: Io.File, gpa: Allocator, io: Io) (Allocator.Error || Io.Cancelable || IoError)!MappedFile {
-    var mf: MappedFile = .{
-        .io = io,
-        .flags = undefined,
-        .memory_map = .{
-            .file = file,
-            .memory = &.{},
-            .offset = 0,
-            .section = null,
-        },
-        .nodes = .empty,
-        .free_ni = .none,
-        .large = .empty,
-        .updates = .empty,
-        .update_prog_node = .none,
-        .writers = .{},
-        .io_err = null,
-    };
-    errdefer mf.deinit(gpa);
+pub const init: MappedFile = .{
+    .io = undefined,
+    .flags = undefined,
+    .memory_map = .{
+        .file = undefined,
+        .memory = &.{},
+        .offset = 0,
+        .section = null,
+    },
+    .nodes = .empty,
+    .free_ni = .none,
+    .large = .empty,
+    .updates = .empty,
+    .update_prog_node = .none,
+    .writers = .{},
+    .io_err = null,
+};
+pub fn deinit(mf: *MappedFile, gpa: Allocator) void {
+    mf.unmap();
+    mf.nodes.deinit(gpa);
+    mf.large.deinit(gpa);
+    mf.updates.deinit(gpa);
+    mf.update_prog_node.end();
+    assert(mf.writers.first == null);
+    mf.* = undefined;
+}
+
+pub fn map(
+    mf: *MappedFile,
+    gpa: Allocator,
+    io: Io,
+    file: Io.File,
+) (Allocator.Error || Io.Cancelable || IoError)!void {
+    mf.io = io;
+    mf.memory_map.file = file;
     const size: u64, const block_size = stat: {
         const stat = file.stat(io) catch |err| switch (err) {
             error.Streaming => return error.PathAlreadyExists,
@@ -221,18 +237,36 @@ pub fn init(file: Io.File, gpa: Allocator, io: Io) (Allocator.Error || Io.Cancel
         error.MappedFileIo => return mf.io_err.?,
         else => |e| return e,
     };
-
-    return mf;
+}
+pub fn unmap(mf: *MappedFile) void {
+    if (mf.memory_map.memory.len == 0) return;
+    const file = mf.memory_map.file;
+    mf.memory_map.destroy(mf.io);
+    mf.memory_map.memory = &.{};
+    mf.memory_map.file = file;
 }
 
-pub fn deinit(mf: *MappedFile, gpa: Allocator) void {
-    mf.unmap();
-    mf.nodes.deinit(gpa);
-    mf.large.deinit(gpa);
-    mf.updates.deinit(gpa);
-    mf.update_prog_node.end();
-    assert(mf.writers.first == null);
-    mf.* = undefined;
+pub fn flush(mf: *MappedFile) (Io.Cancelable || error{MappedFileIo})!void {
+    mf.flushInner() catch |err| switch (err) {
+        error.Canceled => |e| return e,
+
+        error.WouldBlock, // file was not opened as non-blocking
+        error.NotOpenForWriting, // we definitely opened the file for writing
+        error.ReadOnlyFileSystem, // again, we opened the file for writing
+        => {
+            mf.io_err = error.Unexpected;
+            return error.MappedFileIo;
+        },
+
+        else => |e| {
+            mf.io_err = e;
+            return error.MappedFileIo;
+        },
+    };
+}
+fn flushInner(mf: *MappedFile) (Io.File.WritePositionalError || Io.File.SetTimestampsError)!void {
+    try mf.memory_map.write(mf.io);
+    if (is_windows) try mf.memory_map.file.setTimestampsNow(mf.io);
 }
 
 pub const Node = extern struct {
@@ -372,7 +406,12 @@ pub const Node = extern struct {
         }
 
         /// Adds a floating child node to `parent_ni`. Returns the index of the new child.
-        pub fn addFloatingChild(parent_ni: Node.Index, gpa: Allocator, mf: *MappedFile, opts: AddOptions) Error!Node.Index {
+        pub fn addFloatingChild(
+            parent_ni: Node.Index,
+            gpa: Allocator,
+            mf: *MappedFile,
+            opts: AddOptions,
+        ) Error!Node.Index {
             return mf.addNode(gpa, .{
                 .add_options = opts,
                 .position = .floating,
@@ -383,7 +422,12 @@ pub const Node = extern struct {
         /// Adds a header child node to `parent_ni`. Returns the index of the new child.
         ///
         /// Asserts that `parent_ni` has no existing header children.
-        pub fn addOnlyHeaderChild(parent_ni: Node.Index, gpa: Allocator, mf: *MappedFile, opts: AddOptions) Error!Node.Index {
+        pub fn addOnlyHeaderChild(
+            parent_ni: Node.Index,
+            gpa: Allocator,
+            mf: *MappedFile,
+            opts: AddOptions,
+        ) Error!Node.Index {
             if (parent_ni.first(mf).unwrap()) |first_ni| {
                 assert(first_ni.position(mf) != .header); // `parent_ni` already has a header child
             }
@@ -396,7 +440,13 @@ pub const Node = extern struct {
         ///
         /// Otherwise, asserts that `prev_oni` is a header node and a child of `parent_ni`, and
         /// places the new child node immediately after `prev_oni`.
-        pub fn addHeaderChildAfter(parent_ni: Node.Index, gpa: Allocator, mf: *MappedFile, prev_oni: Node.Index.Optional, opts: AddOptions) Error!Node.Index {
+        pub fn addHeaderChildAfter(
+            parent_ni: Node.Index,
+            gpa: Allocator,
+            mf: *MappedFile,
+            prev_oni: Node.Index.Optional,
+            opts: AddOptions,
+        ) Error!Node.Index {
             return mf.addNode(gpa, .{
                 .add_options = opts,
                 .position = .header,
@@ -407,7 +457,12 @@ pub const Node = extern struct {
         /// Adds a footer child node to `parent_ni`. Returns the index of the new child.
         ///
         /// Asserts that `parent_ni` has no existing footer children.
-        pub fn addOnlyFooterChild(parent_ni: Node.Index, gpa: Allocator, mf: *MappedFile, opts: AddOptions) Error!Node.Index {
+        pub fn addOnlyFooterChild(
+            parent_ni: Node.Index,
+            gpa: Allocator,
+            mf: *MappedFile,
+            opts: AddOptions,
+        ) Error!Node.Index {
             if (parent_ni.last(mf).unwrap()) |last_ni| {
                 assert(last_ni.position(mf) != .footer); // `parent_ni` already has a footer child
             }
@@ -420,7 +475,13 @@ pub const Node = extern struct {
         ///
         /// Otherwise, asserts that `next_oni` is a footer node and a child of `parent_ni`, and
         /// places the new child node immediately before `next_oni`.
-        pub fn addFooterChildBefore(parent_ni: Node.Index, gpa: Allocator, mf: *MappedFile, next_oni: Node.Index.Optional, opts: AddOptions) Error!Node.Index {
+        pub fn addFooterChildBefore(
+            parent_ni: Node.Index,
+            gpa: Allocator,
+            mf: *MappedFile,
+            next_oni: Node.Index.Optional,
+            opts: AddOptions,
+        ) Error!Node.Index {
             const prev_oni: Node.Index.Optional = prev: {
                 const next_ni = next_oni.unwrap() orelse {
                     break :prev parent_ni.last(mf);
@@ -547,7 +608,7 @@ pub const Node = extern struct {
             try mf.updates.ensureUnusedCapacity(gpa, 1);
             ni.resizedAssumeCapacity(mf);
         }
-        pub fn cleanResized(ni: Node.Index, mf: *MappedFile) bool {
+        pub fn cleanResized(ni: Node.Index, mf: *const MappedFile) bool {
             const node_resized = &ni.get(mf).flags.resized;
             defer node_resized.* = false;
             return node_resized.*;
@@ -570,7 +631,7 @@ pub const Node = extern struct {
             try mf.updates.ensureUnusedCapacity(gpa, 1);
             ni.nextMovedAssumeCapacity(mf);
         }
-        pub fn cleanNextMoved(ni: Node.Index, mf: *MappedFile) bool {
+        pub fn cleanNextMoved(ni: Node.Index, mf: *const MappedFile) bool {
             const node_next_moved = &ni.get(mf).flags.next_moved;
             defer node_next_moved.* = false;
             return node_next_moved.*;
@@ -590,7 +651,13 @@ pub const Node = extern struct {
             return ni.get(mf).flags.alignment;
         }
 
-        fn setLocation(ni: Node.Index, gpa: Allocator, mf: *MappedFile, offset: u64, size: u64) Allocator.Error!void {
+        fn setLocation(
+            ni: Node.Index,
+            gpa: Allocator,
+            mf: *MappedFile,
+            offset: u64,
+            size: u64,
+        ) Allocator.Error!void {
             try mf.large.ensureUnusedCapacity(gpa, 2);
             try mf.updates.ensureUnusedCapacity(gpa, 2);
             const node = ni.get(mf);
@@ -655,11 +722,6 @@ pub const Node = extern struct {
             return mf.memory_map.memory[@intCast(file_loc.offset)..][0..@intCast(file_loc.size)];
         }
 
-        pub fn slicePadding(ni: Node.Index, mf: *const MappedFile) []u8 {
-            const file_loc = ni.fileLocation(mf, false);
-            return mf.memory_map.memory[@intCast(file_loc.offset)..][0..@intCast(file_loc.size)];
-        }
-
         pub fn sliceConst(ni: Node.Index, mf: *const MappedFile) []const u8 {
             const file_loc = ni.fileLocation(mf, false);
             return mf.memory_map.memory[@intCast(file_loc.offset)..][0..@intCast(file_loc.size)];
@@ -697,7 +759,12 @@ pub const Node = extern struct {
         /// Ensures that the size of `ni` is at least `min_size`. Valid for any node.
         ///
         /// Applies `growth_factor` if necessary (so the caller should *not* apply `growth_factor`).
-        pub fn ensureMinimumSize(ni: Node.Index, gpa: Allocator, mf: *MappedFile, min_size: u64) Error!void {
+        pub fn ensureMinimumSize(
+            ni: Node.Index,
+            gpa: Allocator,
+            mf: *MappedFile,
+            min_size: u64,
+        ) Error!void {
             _, const current_size = ni.location(mf).resolve(mf);
             if (current_size >= min_size) return;
             const new_size = ni.alignment(mf).forward(min_size +| min_size / growth_factor);
@@ -733,7 +800,12 @@ pub const Node = extern struct {
         /// If the node's current offset or size is not sufficiently aligned, it will be moved
         /// and/or resized to match the new alignment. The node's size may be increased by any
         /// amount, as if `ensureMinimumSize` were used.
-        pub fn realign(ni: Node.Index, gpa: Allocator, mf: *MappedFile, new_alignment: Alignment) Error!void {
+        pub fn realign(
+            ni: Node.Index,
+            gpa: Allocator,
+            mf: *MappedFile,
+            new_alignment: Alignment,
+        ) Error!void {
             try mf.realignNode(gpa, ni, new_alignment);
             mf.updateWriters();
         }
@@ -742,15 +814,15 @@ pub const Node = extern struct {
             w.* = .{
                 .gpa = gpa,
                 .mf = mf,
-                .writer_node = .{},
-                .ni = ni,
+                .writers_node = .{},
+                .node = ni,
                 .interface = .{
                     .buffer = ni.slice(mf),
                     .vtable = &Writer.vtable,
                 },
                 .err = null,
             };
-            mf.writers.prepend(&w.writer_node);
+            mf.writers.prepend(&w.writers_node);
         }
     };
 
@@ -767,13 +839,13 @@ pub const Node = extern struct {
     pub const Writer = struct {
         gpa: Allocator,
         mf: *MappedFile,
-        writer_node: std.SinglyLinkedList.Node,
-        ni: Node.Index,
+        writers_node: std.SinglyLinkedList.Node,
+        node: Node.Index,
         interface: Io.Writer,
         err: ?Error,
 
         pub fn deinit(w: *Writer) void {
-            assert(w.mf.writers.popFirst() == &w.writer_node);
+            assert(w.mf.writers.popFirst() == &w.writers_node);
             w.* = undefined;
         }
 
@@ -836,7 +908,7 @@ pub const Node = extern struct {
                     const n: usize = @intCast(w.mf.copyFileRange(
                         file_reader.file,
                         file_reader.pos,
-                        w.ni.fileLocation(w.mf, true).offset + interface.end,
+                        w.node.fileLocation(w.mf, true).offset + interface.end,
                         limit.minInt(interface.unusedCapacityLen()),
                     ) catch |err| {
                         w.err = err;
@@ -868,7 +940,7 @@ pub const Node = extern struct {
         ) Io.Writer.Error!void {
             _ = preserve;
             const w: *Writer = @fieldParentPtr("interface", interface);
-            w.ni.ensureMinimumSize(w.gpa, w.mf, interface.end + unused_capacity) catch |err| {
+            w.node.ensureMinimumSize(w.gpa, w.mf, interface.end + unused_capacity) catch |err| {
                 w.err = err;
                 return error.WriteFailed;
             };
@@ -1598,7 +1670,8 @@ fn growFloatingNodeWithAlignment(
             break :grow_in_place;
         }
         const limit: u64 = limit: {
-            const next_ni = ni.next(mf).unwrap() orelse break :limit parent_ni.location(mf).resolve(mf)[1];
+            const next_ni = ni.next(mf).unwrap() orelse
+                break :limit parent_ni.location(mf).resolve(mf)[1];
             const next_offset, _ = next_ni.location(mf).resolve(mf);
             break :limit next_offset;
         };
@@ -1616,7 +1689,12 @@ fn growFloatingNodeWithAlignment(
                 while (true) {
                     footers_have_content = footers_have_content or cur_ni.get(mf).flags.has_content;
                     const old_footer_offset, const footer_size = cur_ni.location(mf).resolve(mf);
-                    try cur_ni.setLocation(gpa, mf, old_footer_offset + (new_size - old_size), footer_size);
+                    try cur_ni.setLocation(
+                        gpa,
+                        mf,
+                        old_footer_offset + (new_size - old_size),
+                        footer_size,
+                    );
                     cur_ni = cur_ni.next(mf).unwrap() orelse break;
                 }
                 if (footers_have_content) {
@@ -2323,11 +2401,11 @@ fn realignNode(
     ni.get(mf).flags.alignment = new_align;
 }
 
-fn updateWriters(mf: *MappedFile) void {
+fn updateWriters(mf: *const MappedFile) void {
     var writers_it = mf.writers.first;
-    while (writers_it) |writer_node| : (writers_it = writer_node.next) {
-        const w: *Node.Writer = @fieldParentPtr("writer_node", writer_node);
-        w.interface.buffer = w.ni.slice(mf);
+    while (writers_it) |writers_node| : (writers_it = writers_node.next) {
+        const w: *Node.Writer = @fieldParentPtr("writers_node", writers_node);
+        w.interface.buffer = w.node.slice(mf);
     }
 }
 
@@ -2375,7 +2453,7 @@ fn moveRange(mf: *MappedFile, old_file_offset: u64, new_file_offset: u64, size: 
         try mf.zeroRange(new_file_offset + size, clear_size);
     }
 }
-fn zeroRange(mf: *MappedFile, file_offset: u64, size: u64) Error!void {
+pub fn zeroRange(mf: *MappedFile, file_offset: u64, size: u64) Error!void {
     const trace = tracy.trace(@src());
     defer trace.end();
     trace.addTextFmt("{Bi} (at 0x{X})", .{ size, file_offset });
@@ -2536,39 +2614,6 @@ pub fn ensureTotalCapacityPrecise(mf: *MappedFile, new_capacity: usize) Error!vo
     };
 }
 
-pub fn unmap(mf: *MappedFile) void {
-    if (mf.memory_map.memory.len == 0) return;
-    const io = mf.io;
-    const file = mf.memory_map.file;
-    mf.memory_map.destroy(io);
-    mf.memory_map.memory = &.{};
-    mf.memory_map.file = file;
-}
-
-pub fn flush(mf: *MappedFile) (Io.Cancelable || error{MappedFileIo})!void {
-    mf.flushInner() catch |err| switch (err) {
-        error.Canceled => |e| return e,
-
-        error.WouldBlock, // file was not opened as non-blocking
-        error.NotOpenForWriting, // we definitely opened the file for writing
-        error.ReadOnlyFileSystem, // again, we opened the file for writing
-        => {
-            mf.io_err = error.Unexpected;
-            return error.MappedFileIo;
-        },
-
-        else => |e| {
-            mf.io_err = e;
-            return error.MappedFileIo;
-        },
-    };
-}
-
-fn flushInner(mf: *MappedFile) (Io.File.WritePositionalError || Io.File.SetTimestampsError)!void {
-    try mf.memory_map.write(mf.io);
-    if (is_windows) try mf.memory_map.file.setTimestampsNow(mf.io);
-}
-
 fn verify(mf: *MappedFile) void {
     const root = Node.Index.root.get(mf);
     assert(root.parent == .none);
@@ -2637,8 +2682,9 @@ fn fuzzOneNodeOperations(_: void, smith: *std.testing.Smith) anyerror!void {
     var tmp_file = try tmp_dir.dir.createFile(io, "test.mf", .{ .read = true });
     defer tmp_file.close(io);
 
-    var mf: MappedFile = try .init(tmp_file, gpa, io);
+    var mf: MappedFile = .init;
     defer mf.deinit(gpa);
+    try mf.map(gpa, io, tmp_file);
 
     var nodes: std.array_hash_map.Auto(MappedFile.Node.Index, struct {
         parent: MappedFile.Node.Index.Optional,

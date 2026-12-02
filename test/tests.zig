@@ -36,6 +36,34 @@ const ModuleTestTarget = struct {
     // invocation. This could be because of a slow backend, requiring a newer LLVM version, being
     // too niche, etc.
     extra_target: bool = false,
+
+    /// Required for SPIR-V targets.
+    spirv_driver: ?SpirvDriver = null,
+};
+
+pub const SpirvDriver = enum {
+    anv,
+    lavapipe,
+    nvidia,
+    radv,
+
+    fn platform(driver: SpirvDriver) []const u8 {
+        return switch (driver) {
+            .anv => "Intel",
+            .lavapipe => "llvmpipe",
+            .nvidia => "NVIDIA",
+            .radv => "radv",
+        };
+    }
+
+    fn icd(driver: SpirvDriver) []const u8 {
+        return switch (driver) {
+            .anv => "*intel_icd*",
+            .lavapipe => "*lvp_icd*",
+            .nvidia => "*nvidia_icd*",
+            .radv => "*radeon_icd*",
+        };
+    }
 };
 
 const module_test_targets = blk: {
@@ -2159,8 +2187,6 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
-            // https://github.com/ziglang/zig/issues/2256
-            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -3062,6 +3088,37 @@ const module_test_targets = blk: {
                 .arch_os_abi = "spirv64-vulkan",
                 .cpu_features = "vulkan_v1_2+variable_pointers+float16+float64+int8+int16+int64",
             }) catch unreachable,
+            .spirv_driver = .anv,
+            .use_llvm = false,
+            .use_lld = false,
+            .skip_modules = &.{ "compiler-rt", "libc", "std" },
+        },
+        .{
+            .target = std.Target.Query.parse(.{
+                .arch_os_abi = "spirv64-vulkan",
+                .cpu_features = "vulkan_v1_2+variable_pointers+float16+float64+int8+int16+int64",
+            }) catch unreachable,
+            .spirv_driver = .lavapipe,
+            .use_llvm = false,
+            .use_lld = false,
+            .skip_modules = &.{ "compiler-rt", "libc", "std" },
+        },
+        .{
+            .target = std.Target.Query.parse(.{
+                .arch_os_abi = "spirv64-vulkan",
+                .cpu_features = "vulkan_v1_2+variable_pointers+float16+float64+int8+int16+int64",
+            }) catch unreachable,
+            .spirv_driver = .nvidia,
+            .use_llvm = false,
+            .use_lld = false,
+            .skip_modules = &.{ "compiler-rt", "libc", "std" },
+        },
+        .{
+            .target = std.Target.Query.parse(.{
+                .arch_os_abi = "spirv64-vulkan",
+                .cpu_features = "vulkan_v1_2+variable_pointers+float16+float64+int8+int16+int64",
+            }) catch unreachable,
+            .spirv_driver = .radv,
             .use_llvm = false,
             .use_lld = false,
             .skip_modules = &.{ "compiler-rt", "libc", "std" },
@@ -3611,6 +3668,15 @@ const c_abi_targets = blk: {
 
         .{
             .target = .{
+                .cpu_arch = .aarch64,
+                .os_tag = .windows,
+                .abi = .gnu,
+            },
+            .use_llvm = true,
+        },
+
+        .{
+            .target = .{
                 .cpu_arch = .x86,
                 .os_tag = .windows,
                 .abi = .gnu,
@@ -4083,6 +4149,8 @@ pub const ModuleTestOptions = struct {
     sanitize_thread: ?bool = null,
     build_options: ?*Step.Options = null,
     spirv_test_executor: ?std.Build.LazyPath = null,
+    spirv_test_drivers: []const SpirvDriver = &.{},
+    spirv_test_lock_dir: ?[]const u8 = null,
 
     pub const TestOnly = union(enum) {
         default,
@@ -4123,10 +4191,19 @@ pub fn addModuleTests(b: *std.Build, options: ModuleTestOptions) *Step {
 
         if (!options.test_extra_targets and test_target.extra_target) continue;
 
-        if (options.skip_non_native and !std.zig.target.isNative(&resolved_target.query, &resolved_target.result, &b.graph.host.result))
-            continue;
+        if (test_target.spirv_driver) |driver| {
+            for (options.spirv_test_drivers) |enabled| {
+                if (enabled == driver) break;
+            } else continue;
+        }
 
         const target = &resolved_target.result;
+
+        // SPIR-V tests are native if there's an executor available.
+        if (options.skip_non_native and
+            !(target.cpu.arch.isSpirv() and options.spirv_test_executor != null) and
+            !std.zig.target.isNative(&resolved_target.query, target, &b.graph.host.result))
+            continue;
 
         if (target.cpu.arch.isAarch64() and target.os.tag == .openbsd and target.ofmt == .c) {
             continue; // https://codeberg.org/ziglang/zig/issues/36766
@@ -4250,10 +4327,11 @@ fn addOneModuleTest(
         inline else => |t| "-" ++ @tagName(t),
     } else "";
     const use_pic = if (test_target.pic == true) "-pic" else "";
+    const spirv_driver_suffix = if (test_target.spirv_driver) |driver| b.fmt("-{t}", .{driver}) else "";
 
     for (options.include_paths) |include_path| these_tests.root_module.addIncludePath(b.path(include_path));
 
-    const qualified_name = b.fmt("{s}-{s}-{s}-{t}{s}{s}{s}{s}{s}{s}", .{
+    const qualified_name = b.fmt("{s}-{s}-{s}-{t}{s}{s}{s}{s}{s}{s}{s}", .{
         options.name,
         triple_txt,
         model_txt,
@@ -4264,6 +4342,7 @@ fn addOneModuleTest(
         linker_suffix,
         linkage_name,
         use_pic,
+        spirv_driver_suffix,
     });
 
     if (target.ofmt == .c) {
@@ -4377,10 +4456,18 @@ fn addOneModuleTest(
         step.dependOn(&run.step);
     } else if (target.cpu.arch.isSpirv()) {
         if (options.spirv_test_executor) |executor| {
+            const driver = test_target.spirv_driver.?;
             const run = b.addRunFile(executor);
-            run.addArgs(&.{ "--platform", "llvmpipe" });
+            run.addArgs(&.{ "--platform", driver.platform() });
+            if (options.spirv_test_lock_dir) |lock_dir| run.addArgs(&.{ "--lock-dir", lock_dir });
             run.addFileArg(these_tests.getEmittedBin());
-            run.enableProtocolMode(.{});
+            run.setEnvironmentVariable("VK_LOADER_DRIVERS_SELECT", driver.icd());
+            run.setEnvironmentVariable("MESA_VK_IGNORE_CONFORMANCE_WARNING", "1");
+            run.enableProtocolMode(.{
+                // We may be competing with other CI jobs for a particular
+                // device, so add some slack.
+                .test_timeout_scale = 5,
+            });
             run.setName(b.fmt("run test {s}", .{qualified_name}));
             step.dependOn(&run.step);
         } else {
@@ -4650,6 +4737,8 @@ pub const RunnerOptions = struct {
     llvm_has_xtensa: bool,
     gdb: ?[]const u8,
     lldb: ?[]const u8,
+
+    no_batch: bool,
 };
 pub fn addRunnerTests(
     b: *std.Build,
@@ -4679,88 +4768,95 @@ pub fn addRunnerTests(
             if (std.mem.find(u8, @"test".name, filter) != null) break;
         } else if (options.test_filters.len > 0) continue;
 
-        const run = b.addRunArtifact(runner);
-        run.setName(@"test".name);
-        run.enableProtocolMode(.{
-            // We need more time to compile an entire program than an individual unit test needs.
-            .test_timeout_scale = 5,
-        });
-        run.addArg("--log=err"); // don't fill stderr telling us about skipped tests etc
+        // Manually batch the matrix until unit test concurrency is implemented.
+        const batch_len = if (options.no_batch) 1 else @divCeil(matrix.len, 100);
+        for (0..batch_len, 1..) |batch_index, batch_number| {
+            const run = b.addRunArtifact(runner);
+            run.setName(if (batch_len > 1) b.fmt("[{d}/{d}] {s}", .{
+                batch_number, batch_len, @"test".name,
+            }) else @"test".name);
+            run.enableProtocolMode(.{
+                // We need more time to compile an entire program than an individual unit test needs.
+                .test_timeout_scale = 5,
+            });
+            run.addArg("--log=err"); // don't fill stderr telling us about skipped tests etc
 
-        const test_path = tests_path.path(b, @"test".name);
-        switch (@"test".kind) {
-            else => continue,
-            .file => run.addFileArg(test_path),
-            .directory => run.addDirectoryArg(test_path),
-        }
-        run.addPrefixedFileArg("--zig=", .zig_exe);
-        run.addPrefixedDirectoryArg("--lib=", .zig_lib);
-        run.addPrefixedDirectoryArg("--src=", b.tmpPath());
+            const test_path = tests_path.path(b, @"test".name);
+            switch (@"test".kind) {
+                else => unreachable,
+                .file => run.addFileArg(test_path),
+                .directory => run.addDirectoryArg(test_path),
+            }
+            run.addPrefixedFileArg("--zig=", .zig_exe);
+            run.addPrefixedDirectoryArg("--lib=", .zig_lib);
+            run.addPrefixedDirectoryArg("--src=", b.tmpPath());
 
-        for (matrix) |test_target| {
-            const target_str = b.fmt("{f}", .{test_target});
+            run.addArg(b.fmt("--batch={d}/{d}", .{ batch_index, batch_len }));
+            for (matrix) |test_target| {
+                const target_str = b.fmt("{f}", .{test_target});
 
-            const skip = skip: {
-                const resolved_target = b.resolveTargetQuery(test_target.toQuery());
+                const skip = skip: {
+                    const resolved_target = b.resolveTargetQuery(test_target.toQuery());
 
-                if (!options.test_extra_targets and test_target.extra) break :skip true;
+                    if (!options.test_extra_targets and test_target.extra) break :skip true;
 
-                if (options.skip_non_native and !std.zig.target.isNative(
-                    &resolved_target.query,
-                    &resolved_target.result,
-                    &b.graph.host.result,
-                )) break :skip true;
+                    if (options.skip_non_native and !std.zig.target.isNative(
+                        &resolved_target.query,
+                        &resolved_target.result,
+                        &b.graph.host.result,
+                    )) break :skip true;
 
-                const target = &resolved_target.result;
+                    const target = &resolved_target.result;
 
-                if (options.skip_wasm and target.cpu.arch.isWasm()) break :skip true;
+                    if (options.skip_wasm and target.cpu.arch.isWasm()) break :skip true;
 
-                if (options.skip_freebsd and target.os.tag == .freebsd) break :skip true;
-                if (options.skip_netbsd and target.os.tag == .netbsd) break :skip true;
-                if (options.skip_openbsd and target.os.tag == .openbsd) break :skip true;
-                if (options.skip_windows and target.os.tag == .windows) break :skip true;
-                if (options.skip_darwin and target.os.tag.isDarwin()) break :skip true;
-                if (options.skip_linux and target.os.tag == .linux) break :skip true;
+                    if (options.skip_freebsd and target.os.tag == .freebsd) break :skip true;
+                    if (options.skip_netbsd and target.os.tag == .netbsd) break :skip true;
+                    if (options.skip_openbsd and target.os.tag == .openbsd) break :skip true;
+                    if (options.skip_windows and target.os.tag == .windows) break :skip true;
+                    if (options.skip_darwin and target.os.tag.isDarwin()) break :skip true;
+                    if (options.skip_linux and target.os.tag == .linux) break :skip true;
 
-                if (test_target.backend == .llvm) {
-                    if (options.skip_llvm) break :skip true;
-                    switch (target.cpu.arch) {
-                        else => {},
-                        .m68k => if (!options.llvm_has_m68k) break :skip true,
-                        .csky => if (!options.llvm_has_csky) break :skip true,
-                        .arc => if (!options.llvm_has_arc) break :skip true,
-                        .xtensa => if (!options.llvm_has_xtensa) break :skip true,
+                    if (test_target.backend == .llvm) {
+                        if (options.skip_llvm) break :skip true;
+                        switch (target.cpu.arch) {
+                            else => {},
+                            .m68k => if (!options.llvm_has_m68k) break :skip true,
+                            .csky => if (!options.llvm_has_csky) break :skip true,
+                            .arc => if (!options.llvm_has_arc) break :skip true,
+                            .xtensa => if (!options.llvm_has_xtensa) break :skip true,
+                        }
                     }
-                }
-                if (test_target.backend == .cbe) {
-                    if (options.skip_cbe) break :skip true;
-                }
+                    if (test_target.backend == .cbe) {
+                        if (options.skip_cbe) break :skip true;
+                    }
 
-                // We can't provide MSVC libc when cross-compiling.
-                if (target.abi == .msvc and test_target.link_libc == .lc and builtin.os.tag != .windows)
-                    break :skip true;
+                    // We can't provide MSVC libc when cross-compiling.
+                    if (target.abi == .msvc and test_target.link_libc == .lc and
+                        builtin.os.tag != .windows) break :skip true;
 
-                for (options.test_target_filters) |filter| {
-                    if (std.mem.find(u8, target_str, filter) != null) break;
-                } else if (options.test_target_filters.len > 0) break :skip true;
+                    for (options.test_target_filters) |filter| {
+                        if (std.mem.find(u8, target_str, filter) != null) break;
+                    } else if (options.test_target_filters.len > 0) break :skip true;
 
-                break :skip false;
-            };
+                    break :skip false;
+                };
 
-            run.addArgs(&.{ if (skip) "--skipped-target" else "--target", target_str });
+                run.addArgs(&.{ if (skip) "--skipped-target" else "--target", target_str });
+            }
+
+            run.addPrefixedDirectoryArg("--libc-runtimes=", .{ .relative = .{ .base = .libc_runtimes } });
+            run.addThirdPartyEnabledArgDarling(.{ .enabled = "-fdarling" });
+            run.addThirdPartyEnabledArgQemu(.{ .enabled = "-fqemu" });
+            run.addThirdPartyEnabledArgRosetta(.{ .enabled = "-frosetta" });
+            run.addThirdPartyEnabledArgWasmtime(.{ .enabled = "-fwasmtime" });
+            run.addThirdPartyEnabledArgWine(.{ .enabled = "-fwine" });
+
+            if (options.gdb) |gdb| run.addPrefixedFileArg("--gdb=", b.graph.cwdRelativePath(gdb));
+            if (options.lldb) |lldb| run.addPrefixedFileArg("--lldb=", b.graph.cwdRelativePath(lldb));
+
+            tests_step.dependOn(&run.step);
         }
-
-        run.addPrefixedDirectoryArg("--libc-runtimes=", .{ .relative = .{ .base = .libc_runtimes } });
-        run.addThirdPartyEnabledArgDarling(.{ .enabled = "-fdarling" });
-        run.addThirdPartyEnabledArgQemu(.{ .enabled = "-fqemu" });
-        run.addThirdPartyEnabledArgRosetta(.{ .enabled = "-frosetta" });
-        run.addThirdPartyEnabledArgWasmtime(.{ .enabled = "-fwasmtime" });
-        run.addThirdPartyEnabledArgWine(.{ .enabled = "-fwine" });
-
-        if (options.gdb) |gdb| run.addPrefixedFileArg("--gdb=", b.graph.cwdRelativePath(gdb));
-        if (options.lldb) |lldb| run.addPrefixedFileArg("--lldb=", b.graph.cwdRelativePath(lldb));
-
-        tests_step.dependOn(&run.step);
     }
 }
 

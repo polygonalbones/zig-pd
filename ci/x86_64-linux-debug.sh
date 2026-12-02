@@ -10,7 +10,7 @@ MCPU="baseline"
 CACHE_BASENAME="zig+llvm+lld+clang-$TARGET-0.18.0-dev.92+1e1964473"
 PREFIX="$HOME/deps/$CACHE_BASENAME"
 ZIG="$PREFIX/bin/zig"
-SPIRV_TEST_EXECUTOR="$HOME/deps/zig-spirv-test-executor-3dc4873"
+SPIRV_TEST_EXECUTOR="$HOME/deps/zig-spirv-test-executor-7af934d"
 
 export PATH="$HOME/deps/wasmtime-v50.0.0-x86_64-linux:$HOME/deps/qemu-linux-x86_64-11.1.1.1/bin:$HOME/local/bin:$PATH"
 
@@ -60,6 +60,7 @@ stage3-debug/bin/zig build install test docs \
   --search-prefix "$PREFIX" \
   --libc-runtimes "$HOME/deps/glibc-2.44-musl-1.2.6" \
   --test-timeout 10m \
+  -Dtest-runner-no-batch \
   -fqemu \
   -fwasmtime \
   -Dversion-string="$(stage3-debug/bin/zig version)" \
@@ -70,7 +71,8 @@ stage3-debug/bin/zig build install test docs \
   -Dno-lib \
   -Denable-superhtml \
   -Dspirv-test-executor="$SPIRV_TEST_EXECUTOR_OUT/bin/zig-spirv-test-executor" \
-  -Dlldb="$HOME/deps/lldb-zig/Debug-c003e86788/bin/lldb" \
+  -Dspirv-test-driver=lavapipe \
+  -Dlldb="$HOME/deps/lldb-zig/Debug-ebe4dd859f/bin/lldb" \
   -Dskip-freebsd \
   -Dskip-netbsd \
   -Dskip-openbsd \
