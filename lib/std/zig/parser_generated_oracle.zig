@@ -314,7 +314,12 @@ const Parser = struct {
         defer p.depths[def_index] -= 1;
         return blk_0: {
             const pos_0 = p.i;
-            if (try p.parseContainerMembers() and try p.parseskip() and try p.parseeof()) break :blk_0 true;
+            if ((blk_3: {
+                const pos_3 = p.i;
+                if ((try p.parsedoc_comment() or true) and try p.parseContainerTypeKindWithLayout() and try p.parseSEMICOLON()) break :blk_3 true;
+                p.i = pos_3;
+                break :blk_3 false;
+            } or true) and try p.parseContainerMembers() and try p.parseskip() and try p.parseeof()) break :blk_0 true;
             p.i = pos_0;
             break :blk_0 false;
         };

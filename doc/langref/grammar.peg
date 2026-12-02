@@ -36,7 +36,7 @@
 # See this paper for analysis of how LL(k) grammars relate to PEGs:
 # https://arxiv.org/abs/1304.3177
 
-Root <- ContainerMembers skip eof
+Root <- (doc_comment? ContainerTypeKindWithLayout SEMICOLON)? ContainerMembers skip eof
 
 # *** Top level ***
 ContainerMembers <- container_doc_comment? ContainerDecl* ContainerMembersRest

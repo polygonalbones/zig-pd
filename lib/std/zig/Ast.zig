@@ -327,11 +327,7 @@ fn loadOptionalNodesIntoBuffer(comptime size: usize, buffer: *[size]Node.Index, 
 }
 
 pub fn rootDecls(tree: Ast) []const Node.Index {
-    switch (tree.mode) {
-        .zig => return tree.extraDataSlice(tree.nodeData(.root).extra_range, Node.Index),
-        // Ensure that the returned slice points into the existing memory of the Ast
-        .zon => return (&tree.nodes.items(.data)[@backingInt(Node.Index.root)].node)[0..1],
-    }
+    return tree.containerDeclRoot().ast.members;
 }
 
 pub fn renderError(tree: Ast, parse_error: Error, w: *Writer) Writer.Error!void {
@@ -425,6 +421,9 @@ pub fn renderError(tree: Ast, parse_error: Error, w: *Writer) Writer.Error!void 
         },
         .expected_semi_or_lbrace => {
             return w.writeAll("expected ';' or block after function prototype");
+        },
+        .expected_semi_after_root_container_kind => {
+            return w.writeAll("expected ';' after explicit root container kind");
         },
         .expected_statement => {
             return w.print("expected statement, found '{s}'", .{
@@ -1806,15 +1805,35 @@ pub fn containerDeclArg(tree: Ast, node: Node.Index) full.ContainerDecl {
 }
 
 pub fn containerDeclRoot(tree: Ast) full.ContainerDecl {
-    return .{
-        .layout_token = null,
-        .ast = .{
-            .main_token = 0,
-            .enum_token = null,
-            .members = tree.rootDecls(),
-            .arg = .none,
+    switch (tree.mode) {
+        .zig => {
+            const extra, const explicit_container_kind = tree.nodeData(.root).extra_and_opt_node;
+            if (explicit_container_kind.unwrap()) |node| {
+                var buf: [2]Node.Index = undefined;
+                return tree.fullContainerDecl(&buf, node).?;
+            } else {
+                return .{
+                    .layout_token = null,
+                    .ast = .{
+                        .main_token = 0,
+                        .enum_token = null,
+                        .members = tree.extraDataSlice(tree.extraData(extra, Node.SubRange), Node.Index),
+                        .arg = .none,
+                    },
+                };
+            }
         },
-    };
+        .zon => return .{
+            .layout_token = null,
+            .ast = .{
+                .main_token = 0,
+                .enum_token = null,
+                // Ensure that the returned slice points into the existing memory of the Ast
+                .members = (&tree.nodes.items(.data)[@backingInt(Node.Index.root)].node)[0..1],
+                .arg = .none,
+            },
+        },
+    }
 }
 
 pub fn taggedUnionTwo(tree: Ast, buffer: *[2]Node.Index, node: Node.Index) full.ContainerDecl {
@@ -2906,6 +2925,7 @@ pub const Error = struct {
         varargs_nonfinal,
         expected_semi_after_decl,
         expected_semi_after_stmt,
+        expected_semi_after_root_container_kind,
         expected_comma_after_field,
         expected_comma_after_arg,
         expected_comma_after_param,

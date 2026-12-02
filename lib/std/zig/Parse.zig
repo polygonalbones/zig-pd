@@ -56,7 +56,7 @@ const Members = struct {
     data: Node.Data,
     trailing: bool,
 
-    fn toSpan(self: Members, p: *Parse) !Node.SubRange {
+    fn toSpan(self: Members, p: *Parse) Allocator.Error!Node.SubRange {
         return switch (self.len) {
             0 => p.listToSpan(&.{}),
             1 => p.listToSpan(&.{self.data.opt_node_and_opt_node[0].unwrap().?}),
@@ -204,7 +204,17 @@ fn failMsg(p: *Parse, msg: Ast.Error) error{ ParseError, OutOfMemory } {
     return error.ParseError;
 }
 
-/// Root <- skip ContainerMembers eof
+fn rootError(p: *const Parse, err: Error) Allocator.Error!void {
+    return switch (err) {
+        error.OutOfMemory => |e| return e,
+        error.ParseError => {
+            assert(p.errors.items.len > 0);
+            return;
+        },
+    };
+}
+
+/// Root <- (doc_comment? ContainerTypeProto SEMICOLON)? ContainerMembers skip eof
 pub fn parseRoot(p: *Parse) Allocator.Error!void {
     // Root node must be index 0.
     p.nodes.appendAssumeCapacity(.{
@@ -212,24 +222,47 @@ pub fn parseRoot(p: *Parse) Allocator.Error!void {
         .main_token = 0,
         .data = undefined,
     });
-    const root_members = p.parseContainerMembers() catch |err| switch (err) {
-        error.OutOfMemory => |e| return e,
-        error.ParseError => {
-            assert(p.errors.items.len > 0);
-            return;
+
+    _ = p.eatDocComments() catch |err| return p.rootError(err);
+    const explicit_container_kind = switch (p.tokenTag(p.tok_i)) {
+        .keyword_extern, .keyword_bitpack => blk: {
+            p.tok_i += 1;
+            break :blk expectContainerTypeKind(p) catch |err| return p.rootError(err);
         },
+        .keyword_opaque,
+        .keyword_struct,
+        .keyword_enum,
+        .keyword_union,
+        => expectContainerTypeKind(p) catch |err| return p.rootError(err),
+        .keyword_packed => blk: {
+            p.warnExpected(.keyword_bitpack) catch |err| return p.rootError(err);
+            p.tok_i += 1;
+            break :blk expectContainerTypeKind(p) catch |err| return p.rootError(err);
+        },
+        else => null,
     };
-    const root_decls = try root_members.toSpan(p);
-    if (p.tokenTag(p.tok_i) != .eof) {
-        p.warnExpected(.eof) catch |err| switch (err) {
-            error.OutOfMemory => |e| return e,
-            error.ParseError => {
-                assert(p.errors.items.len > 0);
-                return;
-            },
-        };
+    if (explicit_container_kind) |_| {
+        p.expectSemicolon(.expected_semi_after_root_container_kind, true) catch |err| return p.rootError(err);
     }
-    p.nodes.items(.data)[0] = .{ .extra_range = root_decls };
+
+    const members = p.parseContainerMembers() catch |err| return p.rootError(err);
+
+    if (p.tokenTag(p.tok_i) != .eof) {
+        p.warnExpected(.eof) catch |err| return p.rootError(err);
+    }
+
+    p.nodes.items(.data)[0] = .{
+        .extra_and_opt_node = if (explicit_container_kind) |kind|
+            .{
+                undefined,
+                (try p.addContainerDeclWithMembers(kind.@"0", kind.@"1", kind.@"2", members)).toOptional(),
+            }
+        else
+            .{
+                try p.addExtra(try members.toSpan(p)),
+                .none,
+            },
+    };
 }
 
 /// Parse in ZON mode. Subset of the language.
@@ -3275,13 +3308,18 @@ fn parseSuffixOp(p: *Parse, lhs: Node.Index) !?Node.Index {
 }
 
 /// Caller must have already verified the first token.
-fn expectContainerDeclAuto(p: *Parse) !Node.Index {
+fn expectContainerDeclAuto(p: *Parse) Error!Node.Index {
     const main_token, const enum_token, const arg_expr = try p.expectContainerTypeKind();
 
     _ = try p.expectToken(.l_brace);
     const members = try p.parseContainerMembers();
     _ = try p.expectToken(.r_brace);
 
+    return p.addContainerDeclWithMembers(main_token, enum_token, arg_expr, members);
+}
+
+/// Used by both `expectContainerDeclAuto` and `parseRoot`.
+fn addContainerDeclWithMembers(p: *Parse, main_token: TokenIndex, enum_token: ?TokenIndex, arg_expr: ?Node.Index, members: Members) Allocator.Error!Node.Index {
     // tagged union
     if (p.tokenTag(main_token) == .keyword_union and enum_token != null) {
         if (arg_expr) |enum_tag_expr| {
