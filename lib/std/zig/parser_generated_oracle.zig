@@ -140,7 +140,7 @@ const Def = enum {
     defSinglePtrTypeStart,
     defManyPtrTypeStart,
     defArrayTypeStart,
-    defContainerTypeAuto,
+    defContainerTypeKindWithLayout,
     defContainerTypeKind,
     defByteAlign,
     defBitAlign,
@@ -1835,14 +1835,7 @@ const Parser = struct {
         defer p.depths[def_index] -= 1;
         return blk_0: {
             const pos_0 = p.i;
-            if ((blk_3: {
-                const pos_3 = p.i;
-                if (try p.parseKEYWORD_extern()) break :blk_3 true;
-                p.i = pos_3;
-                if (try p.parseKEYWORD_bitpack()) break :blk_3 true;
-                p.i = pos_3;
-                break :blk_3 false;
-            } or true) and try p.parseContainerTypeAuto()) break :blk_0 true;
+            if (try p.parseContainerTypeKindWithLayout() and try p.parseLBRACE() and try p.parseContainerMembers() and try p.parseRBRACE()) break :blk_0 true;
             p.i = pos_0;
             break :blk_0 false;
         };
@@ -3230,14 +3223,21 @@ const Parser = struct {
             break :blk_0 false;
         };
     }
-    pub fn parseContainerTypeAuto(p: *Parser) Error!bool {
-        const def_index = @backingInt(Def.defContainerTypeAuto);
+    pub fn parseContainerTypeKindWithLayout(p: *Parser) Error!bool {
+        const def_index = @backingInt(Def.defContainerTypeKindWithLayout);
         if (p.depths[def_index] > max_depth) return error.MaxDepth;
         p.depths[def_index] += 1;
         defer p.depths[def_index] -= 1;
         return blk_0: {
             const pos_0 = p.i;
-            if (try p.parseContainerTypeKind() and try p.parseLBRACE() and try p.parseContainerMembers() and try p.parseRBRACE()) break :blk_0 true;
+            if ((blk_3: {
+                const pos_3 = p.i;
+                if (try p.parseKEYWORD_extern()) break :blk_3 true;
+                p.i = pos_3;
+                if (try p.parseKEYWORD_bitpack()) break :blk_3 true;
+                p.i = pos_3;
+                break :blk_3 false;
+            } or true) and try p.parseContainerTypeKind()) break :blk_0 true;
             p.i = pos_0;
             break :blk_0 false;
         };

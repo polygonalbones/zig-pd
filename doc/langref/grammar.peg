@@ -213,7 +213,7 @@ PrimaryTypeExpr
      / NUMBERLITERAL
      / STRINGLITERAL
 
-ContainerType <- (KEYWORD_extern / KEYWORD_bitpack)? ContainerTypeAuto
+ContainerType <- ContainerTypeKindWithLayout LBRACE ContainerMembers RBRACE
 
 ErrorSetDecl <- KEYWORD_error LBRACE IdentifierList RBRACE
 
@@ -453,7 +453,7 @@ ManyPtrTypeStart <- LBRACKET ASTERISK (LETTERC / COLON Expr)? RBRACKET
 ArrayTypeStart <- LBRACKET !ASTERISK Expr (COLON Expr)? RBRACKET
 
 # ContainerType specific
-ContainerTypeAuto <- ContainerTypeKind LBRACE ContainerMembers RBRACE
+ContainerTypeKindWithLayout <- (KEYWORD_extern / KEYWORD_bitpack)? ContainerTypeKind
 
 ContainerTypeKind
     <- KEYWORD_struct (LPAREN Expr RPAREN)?
