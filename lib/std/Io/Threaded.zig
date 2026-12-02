@@ -15705,9 +15705,22 @@ fn processSpawnPosix(userdata: ?*anyopaque, options: process.SpawnOptions) proce
     const spawned = try spawnPosix(t, options);
     defer closeFd(spawned.err_fd);
 
+    var child: process.Child = .{
+        .id = spawned.pid,
+        .thread_handle = {},
+        .stdin = spawned.stdin,
+        .stdout = spawned.stdout,
+        .stderr = spawned.stderr,
+        .request_resource_usage_statistics = options.request_resource_usage_statistics,
+    };
+
     // Wait for the child to report any errors in or before `execvpe`.
     if (readIntFd(spawned.err_fd)) |child_err_int| {
         const child_err: process.SpawnError = @errorCast(@errorFromInt(child_err_int));
+        const protection = swapCancelProtection(userdata, .blocked);
+        defer _ = swapCancelProtection(userdata, protection);
+        defer childCleanupPosix(&child);
+        _ = childWaitPosix(&child) catch {};
         return child_err;
     } else |read_err| switch (read_err) {
         error.EndOfStream => {
@@ -15721,14 +15734,7 @@ fn processSpawnPosix(userdata: ?*anyopaque, options: process.SpawnOptions) proce
         },
     }
 
-    return .{
-        .id = spawned.pid,
-        .thread_handle = {},
-        .stdin = spawned.stdin,
-        .stdout = spawned.stdout,
-        .stderr = spawned.stderr,
-        .request_resource_usage_statistics = options.request_resource_usage_statistics,
-    };
+    return child;
 }
 
 fn childWait(userdata: ?*anyopaque, child: *process.Child) process.Child.WaitError!process.Child.Term {

@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const Io = std.Io;
 
 pub fn main(init: std.process.Init.Minimal) !void {
@@ -69,6 +70,32 @@ pub fn main(init: std.process.Init.Minimal) !void {
     const missing_child_path = try std.mem.concat(gpa, u8, &.{ child_path, "_intentionally_missing" });
     defer gpa.free(missing_child_path);
     try std.testing.expectError(error.FileNotFound, std.process.run(gpa, io, .{ .argv = &.{missing_child_path} }));
+
+    if (builtin.target.os.tag == .linux) {
+        const before = try openFdCount(io);
+        for (0..3) |_| {
+            try std.testing.expectError(error.FileNotFound, std.process.spawn(io, .{
+                .argv = &.{missing_child_path},
+                .stdin = .pipe,
+                .stdout = .pipe,
+                .stderr = .pipe,
+            }));
+        }
+        try std.testing.expectEqual(before, try openFdCount(io));
+
+        const linux = std.os.linux;
+        var status: i32 = undefined;
+        try std.testing.expectEqual(linux.E.CHILD, linux.errno(linux.waitpid(-1, &status, linux.W.NOHANG)));
+    }
+}
+
+fn openFdCount(io: Io) !usize {
+    const dir = try Io.Dir.openDirAbsolute(io, "/proc/self/fd", .{ .iterate = true });
+    defer dir.close(io);
+    var entries = dir.iterate();
+    var count: usize = 0;
+    while (try entries.next(io)) |_| count += 1;
+    return count;
 }
 
 var parent_test_error = false;
