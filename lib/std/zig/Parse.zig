@@ -235,8 +235,8 @@ pub fn parseRoot(p: *Parse) Allocator.Error!void {
         .keyword_union,
         => expectContainerTypeKind(p) catch |err| return p.rootError(err),
         .keyword_packed => blk: {
-            p.warnExpected(.keyword_bitpack) catch |err| return p.rootError(err);
             p.tok_i += 1;
+            p.warnExpected(.keyword_bitpack) catch |err| return p.rootError(err);
             break :blk expectContainerTypeKind(p) catch |err| return p.rootError(err);
         },
         else => null,
