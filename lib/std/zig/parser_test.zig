@@ -210,11 +210,46 @@ test "zig fmt: if statement" {
     );
 }
 
-test "zig fmt: top-level fields" {
+test "zig fmt: top-level struct fields (implicit)" {
     try testCanonical(
         \\a: did_you_know,
         \\b: all_files_are,
-        \\structs: ?x,
+        \\structs: ?by_default,
+        \\
+    );
+}
+
+test "zig fmt: top-level struct fields (explicit)" {
+    try testCanonical(
+        \\struct;
+        \\c: can_be_specified,
+        \\explicitly: too!x,
+        \\
+    );
+}
+
+test "zig fmt: top-level union fields" {
+    try testCanonical(
+        \\union;
+        \\a: is_also,
+        \\b: an_option,
+        \\
+    );
+}
+
+test "zig fmt: top-level enum fields" {
+    try testCanonical(
+        \\enum;
+        \\as,
+        \\well,
+        \\and_finally,
+        \\
+    );
+}
+
+test "zig fmt: top-level opaque" {
+    try testCanonical(
+        \\opaque;
         \\
     );
 }
@@ -226,8 +261,23 @@ test "zig fmt: top-level tuple function call type" {
     );
 }
 
+test "zig fmt: top-level enum with backing integer" {
+    try testCanonical(
+        \\enum(u32);
+        \\
+    );
+}
+
+test "zig fmt: top-level enum missing semicolon" {
+    try testError(
+        \\enum(u32)
+        \\
+    , &[_]Error{.expected_semi_after_root_container_kind});
+}
+
 test "zig fmt: top-level enum missing 'const name ='" {
     try testError(
+        \\opaque;
         \\enum(u32)
         \\
     , &[_]Error{.expected_token});
@@ -260,6 +310,7 @@ test "zig fmt: top-level bare asterisk+asterisk+identifier" {
 
 test "zig fmt: C style containers" {
     try testError(
+        \\opaque;
         \\struct Foo {
         \\    a: u32,
         \\};
