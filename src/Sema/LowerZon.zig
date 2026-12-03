@@ -48,7 +48,7 @@ pub fn run(
         .block = block,
         .tracked_inst = try zcu.intern_pool.trackZir(gpa, io, pt.tid, .{
             .file = file_index,
-            .inst = .main_struct_inst, // this is the only trackable instruction in a ZON file
+            .inst = .root_container_inst, // this is the only trackable instruction in a ZON file
         }),
         .zoir = &file.zoir.?,
         .file_index = file_index,
@@ -148,7 +148,7 @@ fn lowerExprAnonResTy(self: *LowerZon, node: Zoir.Node.Index) CompileError!Inter
                     errdefer wip.cancel(ip, pt.tid);
                     const block = self.block;
                     const zcu = pt.zcu;
-                    try self.sema.setTypeName(block, &wip, .anon, "struct", .main_struct_inst);
+                    try self.sema.setTypeName(block, &wip, .anon, "struct", .root_container_inst);
 
                     // Reified structs have field information populated immediately.
                     @memcpy(wip.field_values.get(ip), elems);

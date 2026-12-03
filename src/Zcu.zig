@@ -2383,7 +2383,7 @@ pub const LazySrcLoc = struct {
                 .zon => {
                     // ZON files don't have ZIR. Instead they will always set their baseline to a
                     // specific dummy value which must resolve to the file's root node.
-                    assert(resolved_ti.inst == .main_struct_inst);
+                    assert(resolved_ti.inst == .root_container_inst);
                     assert(b.node == .main);
                     return .{ resolved_ti.file, .root };
                 },
@@ -3590,8 +3590,8 @@ pub fn mapOldZirToNew(
 
     // Map the main struct inst to start off with.
     try pending_matched_type_decls.append(gpa, .{
-        .old_inst = .main_struct_inst,
-        .new_inst = .main_struct_inst,
+        .old_inst = .root_container_inst,
+        .new_inst = .root_container_inst,
     });
 
     while (pending_matched_type_decls.pop()) |match_item| {

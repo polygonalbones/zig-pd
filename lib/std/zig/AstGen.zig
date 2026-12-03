@@ -208,7 +208,7 @@ pub fn generate(gpa: Allocator, tree: Ast) Allocator.Error!Zir {
                 .parent,
             );
         if (decl_ref) |container_decl_ref| {
-            assert(container_decl_ref.toIndex().? == .main_struct_inst);
+            assert(container_decl_ref.toIndex().? == .root_container_inst);
             break :fatal false;
         } else |err| switch (err) {
             error.OutOfMemory => |e| return e,

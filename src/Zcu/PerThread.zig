@@ -1053,16 +1053,16 @@ pub fn ensureFilePopulated(pt: Zcu.PerThread, file_index: Zcu.File.Index) (Alloc
     const file = zcu.fileByIndex(file_index);
     assert(file.getMode() == .zig);
     const zir = file.zir.?;
-    const root_inst = .instructions.get(@backingInt(.main_struct_inst));
+    const root_inst = zir.instructions.get(@backingInt(Zir.Inst.Index.root_container_inst));
     assert(root_inst.tag == .extended);
 
     const tracked_inst = try ip.trackZir(gpa, io, pt.tid, .{
         .file = file_index,
-        .inst = .main_struct_inst,
+        .inst = .root_container_inst,
     });
     const wip: InternPool.WipContainerType = switch (root_inst.data.extended.opcode) {
         .struct_decl => blk: {
-            const root_struct = zir.getStructDecl(.main_struct_inst);
+            const root_struct = zir.getStructDecl(.root_container_inst);
             break :blk switch (try ip.getDeclaredStructType(gpa, io, pt.tid, .{
                 .zir_index = tracked_inst,
                 .captures = &.{},
@@ -1078,14 +1078,14 @@ pub fn ensureFilePopulated(pt: Zcu.PerThread, file_index: Zcu.File.Index) (Alloc
             };
         },
         .union_decl => blk: {
-            const root_union = zir.getUnionDecl(.main_struct_inst);
+            const root_union = zir.getUnionDecl(.root_container_inst);
             break :blk switch (try ip.getDeclaredUnionType(gpa, io, pt.tid, .{
                 .zir_index = tracked_inst,
                 .captures = &.{},
                 .fields_len = @intCast(root_union.field_names.len),
                 .layout = switch (root_union.kind) {
                     .@"extern" => .@"extern",
-                    .@"packed", .packed_explicit => .@"packed",
+                    .@"bitpack", .bitpack_explicit => .@"bitpack",
                     else => .auto,
                 },
                 .any_field_aligns = root_union.field_align_body_lens != null,
@@ -1109,7 +1109,7 @@ pub fn ensureFilePopulated(pt: Zcu.PerThread, file_index: Zcu.File.Index) (Alloc
                     .tagged_explicit => .explicit,
                     else => .auto,
                 },
-                .bitpack_backing_mode = switch (root_union) {
+                .bitpack_backing_mode = switch (root_union.kind) {
                     .bitpack_explicit => .explicit,
                     else => .auto,
                 },
@@ -1119,13 +1119,13 @@ pub fn ensureFilePopulated(pt: Zcu.PerThread, file_index: Zcu.File.Index) (Alloc
             };
         },
         .enum_decl => blk: {
-            const root_enum = zir.getEnumDecl(.main_struct_inst);
+            const root_enum = zir.getEnumDecl(.root_container_inst);
             break :blk switch (try ip.getDeclaredEnumType(gpa, io, pt.tid, .{
                 .zir_index = tracked_inst,
                 .captures = &.{},
                 .fields_len = @intCast(root_enum.field_names.len),
                 .nonexhaustive = root_enum.nonexhaustive,
-                .int_tag_mode = if (root_enum.tag_type_body) |_| .explicit else .none,
+                .int_tag_mode = if (root_enum.tag_type_body) |_| .explicit else .auto,
             })) {
                 .existing => unreachable, // it would have been set as `zcu.fileRootType` already
                 .wip => |wip| wip,
@@ -1157,7 +1157,7 @@ pub fn ensureFilePopulated(pt: Zcu.PerThread, file_index: Zcu.File.Index) (Alloc
         .generation = zcu.generation,
     });
     errdefer pt.destroyNamespace(new_namespace_index);
-    try pt.scanNamespace(new_namespace_index, zir.typeDecls(.main_struct_inst));
+    try pt.scanNamespace(new_namespace_index, zir.typeDecls(.root_container_inst));
     if (zcu.comp.debugIncremental()) try zcu.incremental_debug_state.newType(zcu, wip.index);
     zcu.setFileRootType(file_index, wip.finish(ip, new_namespace_index));
     try comp.link_queue.enqueueZcu(comp, pt.tid, .{ .file_root_type_ready = file_index });
@@ -2431,6 +2431,17 @@ fn updateFileRootStructType(pt: Zcu.PerThread, file_index: Zcu.File.Index) Alloc
         return;
     }
 
+    const file_root_is_struct = switch (file_root_type.unwrap(ip).getTag(ip)) {
+        .type_struct_bitpack_auto,
+        .type_struct_bitpack_explicit,
+        .type_struct_bitpack_auto_defaults,
+        .type_struct_bitpack_explicit_defaults,
+        .type_struct,
+        => true,
+        else => false,
+    };
+    assert(file_root_is_struct); // TODO: handle all root container type kinds
+
     const loaded_struct = ip.loadStructType(file_root_type);
 
     log.debug("updateFileRootStructType mod={s} sub_file_path={s}", .{
@@ -2450,7 +2461,7 @@ fn updateFileRootStructType(pt: Zcu.PerThread, file_index: Zcu.File.Index) Alloc
         // causes `Sema.zirStructType` (or whatever) to call `ensureNamespaceUpToDate`. However,
         // there is no "surrounding declaration" for the root struct type of a Zig source file, so
         // update this namespace now.
-        const decls = file.zir.?.getStructDecl(.main_struct_inst).decls;
+        const decls = file.zir.?.typeDecls(.root_container_inst);
         try pt.scanNamespace(loaded_struct.namespace, decls);
         zcu.namespacePtr(loaded_struct.namespace).generation = zcu.generation;
     }

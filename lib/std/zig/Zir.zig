@@ -2203,7 +2203,7 @@ pub const Inst = struct {
     pub const Index = enum(u32) {
         /// ZIR is structured so that the outermost "main" struct of any file
         /// is always at index 0.
-        main_struct_inst = 0,
+        root_container_inst = 0,
         _,
 
         pub fn toRef(i: Index) Inst.Ref {
@@ -2218,7 +2218,7 @@ pub const Inst = struct {
     pub const OptionalIndex = enum(u32) {
         /// ZIR is structured so that the outermost "main" struct of any file
         /// is always at index 0.
-        main_struct_inst = 0,
+        root_container_inst = 0,
         none = std.math.maxInt(u32),
         _,
 

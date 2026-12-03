@@ -25,9 +25,9 @@ pub fn renderAsText(gpa: Allocator, tree: ?Ast, zir: Zir, bw: *std.Io.Writer) !v
         .recurse_blocks = true,
     };
 
-    const main_struct_inst: Zir.Inst.Index = .main_struct_inst;
-    try bw.print("%{d} ", .{@backingInt(main_struct_inst)});
-    try writer.writeInstToStream(bw, main_struct_inst);
+    const root_container_inst: Zir.Inst.Index = .root_container_inst;
+    try bw.print("%{d} ", .{@backingInt(root_container_inst)});
+    try writer.writeInstToStream(bw, root_container_inst);
     try bw.writeAll("\n");
     const imports_index = zir.extra[@backingInt(Zir.ExtraIndex.imports)];
     if (imports_index != 0) {

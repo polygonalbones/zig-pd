@@ -3395,7 +3395,7 @@ fn updateConstIncompleteInner(dwarf: *Dwarf, pt: Zcu.PerThread, debug_const_inde
         .struct_type => {
             const loaded_struct = ip.loadStructType(value_index);
             const root_of_file: ?Zcu.File.Index = if (loaded_struct.zir_index.resolveFull(ip)) |r| f: {
-                if (r.inst != .main_struct_inst) break :f null;
+                if (r.inst != .root_container_inst) break :f null;
                 break :f r.file;
             } else null;
             if (root_of_file) |file_index| {
@@ -3415,22 +3415,46 @@ fn updateConstIncompleteInner(dwarf: *Dwarf, pt: Zcu.PerThread, debug_const_inde
         },
         .union_type => {
             const loaded_union = ip.loadUnionType(value_index);
-            try dwarf.emitIncompleteContainerType(
-                &wip_nav,
-                loaded_union.zir_index,
-                loaded_union.fqn,
-                loaded_union.name_nav,
-            );
+            const root_of_file: ?Zcu.File.Index = if (loaded_union.zir_index.resolveFull(ip)) |r| f: {
+                if (r.inst != .root_container_inst) break :f null;
+                break :f r.file;
+            } else null;
+            if (root_of_file) |file_index| {
+                assert(loaded_union.name_nav == .none);
+                const file_gop = try dwarf.getModInfo(unit).files.getOrPut(dwarf.gpa, file_index);
+                try wip_nav.abbrevCode(.empty_file);
+                try wip_nav.debug_info.writer.writeUleb128(file_gop.index);
+                try wip_nav.strp(loaded_union.fqn.toSlice(ip));
+            } else {
+                try dwarf.emitIncompleteContainerType(
+                    &wip_nav,
+                    loaded_union.zir_index,
+                    loaded_union.fqn,
+                    loaded_union.name_nav,
+                );
+            }
         },
         .enum_type => {
             const loaded_enum = ip.loadEnumType(value_index);
             if (loaded_enum.zir_index.unwrap()) |zir_index| {
-                try dwarf.emitIncompleteContainerType(
-                    &wip_nav,
-                    zir_index,
-                    loaded_enum.fqn,
-                    loaded_enum.name_nav,
-                );
+                const root_of_file: ?Zcu.File.Index = if (zir_index.resolveFull(ip)) |r| f: {
+                    if (r.inst != .root_container_inst) break :f null;
+                    break :f r.file;
+                } else null;
+                if (root_of_file) |file_index| {
+                    assert(loaded_enum.name_nav == .none);
+                    const file_gop = try dwarf.getModInfo(unit).files.getOrPut(dwarf.gpa, file_index);
+                    try wip_nav.abbrevCode(.empty_file);
+                    try wip_nav.debug_info.writer.writeUleb128(file_gop.index);
+                    try wip_nav.strp(loaded_enum.fqn.toSlice(ip));
+                } else {
+                    try dwarf.emitIncompleteContainerType(
+                        &wip_nav,
+                        zir_index,
+                        loaded_enum.fqn,
+                        loaded_enum.name_nav,
+                    );
+                }
             } else {
                 try wip_nav.abbrevCode(.generated_empty_struct_type);
                 try wip_nav.strp(loaded_enum.fqn.toSlice(ip));
@@ -3439,12 +3463,24 @@ fn updateConstIncompleteInner(dwarf: *Dwarf, pt: Zcu.PerThread, debug_const_inde
         },
         .opaque_type => {
             const loaded_opaque = ip.loadOpaqueType(value_index);
-            try dwarf.emitIncompleteContainerType(
-                &wip_nav,
-                loaded_opaque.zir_index,
-                loaded_opaque.fqn,
-                loaded_opaque.name_nav,
-            );
+            const root_of_file: ?Zcu.File.Index = if (loaded_opaque.zir_index.resolveFull(ip)) |r| f: {
+                if (r.inst != .root_container_inst) break :f null;
+                break :f r.file;
+            } else null;
+            if (root_of_file) |file_index| {
+                assert(loaded_opaque.name_nav == .none);
+                const file_gop = try dwarf.getModInfo(unit).files.getOrPut(dwarf.gpa, file_index);
+                try wip_nav.abbrevCode(.empty_file);
+                try wip_nav.debug_info.writer.writeUleb128(file_gop.index);
+                try wip_nav.strp(loaded_opaque.fqn.toSlice(ip));
+            } else {
+                try dwarf.emitIncompleteContainerType(
+                    &wip_nav,
+                    loaded_opaque.zir_index,
+                    loaded_opaque.fqn,
+                    loaded_opaque.name_nav,
+                );
+            }
         },
         // Not a container type, so just emit a dummy entry. If `val` happens to be a type, we'll
         // emit it as if it were an opaque type so that we can name it.
@@ -3885,11 +3921,11 @@ fn updateConstInner(dwarf: *Dwarf, pt: Zcu.PerThread, debug_const_index: link.Co
             const loaded_struct = ip.loadStructType(value_index);
             const ty = val.toType();
             const file = loaded_struct.zir_index.resolveFile(ip);
+            const struct_is_file: bool = if (loaded_struct.zir_index.resolve(ip)) |inst| f: {
+                break :f inst == .root_container_inst;
+            } else false;
             switch (loaded_struct.layout) {
                 .auto, .@"extern" => {
-                    const struct_is_file: bool = if (loaded_struct.zir_index.resolve(ip)) |inst| f: {
-                        break :f inst == .main_struct_inst;
-                    } else false;
                     if (loaded_struct.name_nav.unwrap()) |nav_index| {
                         assert(!struct_is_file);
                         const nav = ip.getNav(nav_index);
@@ -3971,6 +4007,7 @@ fn updateConstInner(dwarf: *Dwarf, pt: Zcu.PerThread, debug_const_index: link.Co
                 },
                 .@"bitpack" => {
                     const need_terminator: bool = if (loaded_struct.name_nav.unwrap()) |nav_index| t: {
+                        assert(!struct_is_file);
                         const nav = ip.getNav(nav_index);
                         const decl_inst = nav.srcInst(ip).resolve(ip).?;
                         const decl = zcu.fileByIndex(file).zir.?.getDeclaration(decl_inst);
@@ -3982,32 +4019,43 @@ fn updateConstInner(dwarf: *Dwarf, pt: Zcu.PerThread, debug_const_index: link.Co
                         break :t true;
                     } else t: {
                         const file_gop = try dwarf.getModInfo(unit).files.getOrPut(dwarf.gpa, file);
-                        try wip_nav.abbrevCode(if (loaded_struct.field_types.len > 0) .bitpack_struct_type else .empty_bitpack_struct_type);
+                        try wip_nav.abbrevCode(switch (loaded_struct.field_types.len) {
+                            0 => if (struct_is_file) .empty_file else .empty_bitpack_struct_type,
+                            else => if (struct_is_file) .file else .bitpack_struct_type,
+                        });
                         try diw.writeUleb128(file_gop.index);
                         try wip_nav.strp(loaded_struct.fqn.toSlice(ip));
                         break :t loaded_struct.field_types.len > 0;
                     };
-                    try wip_nav.refType(.fromInterned(loaded_struct.bitpack_backing_int_type));
-                    var field_bit_offset: u16 = 0;
-                    for (0..loaded_struct.field_types.len) |field_index| {
-                        try wip_nav.abbrevCode(.bitpack_field);
-                        try wip_nav.strp(loaded_struct.field_names.get(ip)[field_index].toSlice(ip));
-                        const field_type: Type = .fromInterned(loaded_struct.field_types.get(ip)[field_index]);
-                        try wip_nav.refType(field_type);
-                        try diw.writeUleb128(field_bit_offset);
-                        field_bit_offset += @intCast(field_type.bitSize(zcu));
+                    if (loaded_struct.field_types.len == 0) {
+                        if (!struct_is_file) try diw.writeByte(@intFromBool(false));
+                    } else {
+                        try wip_nav.refType(.fromInterned(loaded_struct.bitpack_backing_int_type));
+                        var field_bit_offset: u16 = 0;
+                        for (0..loaded_struct.field_types.len) |field_index| {
+                            try wip_nav.abbrevCode(.bitpack_field);
+                            try wip_nav.strp(loaded_struct.field_names.get(ip)[field_index].toSlice(ip));
+                            const field_type: Type = .fromInterned(loaded_struct.field_types.get(ip)[field_index]);
+                            try wip_nav.refType(field_type);
+                            try diw.writeUleb128(field_bit_offset);
+                            field_bit_offset += @intCast(field_type.bitSize(zcu));
+                        }
+                        if (need_terminator) try diw.writeUleb128(@backingInt(AbbrevCode.null));
                     }
-                    if (need_terminator) try diw.writeUleb128(@backingInt(AbbrevCode.null));
                 },
             }
         },
         .union_type => {
             const loaded_union = ip.loadUnionType(value_index);
             const file = loaded_union.zir_index.resolveFile(ip);
+            const union_is_file: bool = if (loaded_union.zir_index.resolve(ip)) |inst| f: {
+                break :f inst == .root_container_inst;
+            } else false;
             const loaded_tag = ip.loadEnumType(loaded_union.enum_tag_type);
             switch (loaded_union.layout) {
                 .auto, .@"extern" => {
                     const need_terminator: bool = if (loaded_union.name_nav.unwrap()) |nav_index| t: {
+                        assert(!union_is_file);
                         const nav = ip.getNav(nav_index);
                         const decl_inst = nav.srcInst(ip).resolve(ip).?;
                         const decl = zcu.fileByIndex(file).zir.?.getDeclaration(decl_inst);
@@ -4019,57 +4067,66 @@ fn updateConstInner(dwarf: *Dwarf, pt: Zcu.PerThread, debug_const_index: link.Co
                         break :t true;
                     } else t: {
                         const file_gop = try dwarf.getModInfo(unit).files.getOrPut(dwarf.gpa, file);
-                        try wip_nav.abbrevCode(if (loaded_union.field_types.len > 0) .union_type else .empty_union_type);
+                        try wip_nav.abbrevCode(switch (loaded_union.field_types.len) {
+                            0 => if (union_is_file) .empty_file else .empty_union_type,
+                            else => if (union_is_file) .file else .union_type,
+                        });
                         try diw.writeUleb128(file_gop.index);
                         try wip_nav.strp(loaded_union.fqn.toSlice(ip));
                         break :t loaded_union.field_types.len > 0;
                     };
-                    const union_layout = Type.getUnionLayout(loaded_union, zcu);
-                    try diw.writeUleb128(union_layout.abi_size);
-                    try diw.writeUleb128(union_layout.abi_align.toByteUnits().?);
-                    if (loaded_union.has_runtime_tag) {
-                        try wip_nav.abbrevCode(.tagged_union);
-                        try wip_nav.infoSectionOffset(
-                            .debug_info,
-                            wip_nav.unit,
-                            wip_nav.entry,
-                            @intCast(diw.end + dwarf.sectionOffsetBytes()),
-                        );
-                        {
-                            try wip_nav.abbrevCode(.generated_field);
-                            try wip_nav.strp("tag");
-                            try wip_nav.refType(.fromInterned(loaded_union.enum_tag_type));
-                            try diw.writeUleb128(union_layout.tagOffset());
 
-                            for (0..loaded_union.field_types.len) |field_index| {
-                                try wip_nav.abbrevCode(.tagged_union_field);
-                                try wip_nav.enumConstValue(loaded_tag, field_index);
-                                {
-                                    try wip_nav.abbrevCode(.field);
-                                    try wip_nav.strp(loaded_tag.field_names.get(ip)[field_index].toSlice(ip));
-                                    const field_type: Type = .fromInterned(loaded_union.field_types.get(ip)[field_index]);
-                                    try wip_nav.refType(field_type);
-                                    try diw.writeUleb128(union_layout.payloadOffset());
-                                    try diw.writeUleb128(loaded_union.field_aligns.getOrNone(ip, field_index).toByteUnits() orelse
-                                        if (field_type.isNoReturn(zcu)) 1 else field_type.abiAlignment(zcu).toByteUnits().?);
+                    if (loaded_union.field_types.len == 0) {
+                        if (!union_is_file) try diw.writeByte(@intFromBool(false));
+                    } else {
+                        const union_layout = Type.getUnionLayout(loaded_union, zcu);
+                        try diw.writeUleb128(union_layout.abi_size);
+                        try diw.writeUleb128(union_layout.abi_align.toByteUnits().?);
+                        if (loaded_union.has_runtime_tag) {
+                            try wip_nav.abbrevCode(.tagged_union);
+                            try wip_nav.infoSectionOffset(
+                                .debug_info,
+                                wip_nav.unit,
+                                wip_nav.entry,
+                                @intCast(diw.end + dwarf.sectionOffsetBytes()),
+                            );
+                            {
+                                try wip_nav.abbrevCode(.generated_field);
+                                try wip_nav.strp("tag");
+                                try wip_nav.refType(.fromInterned(loaded_union.enum_tag_type));
+                                try diw.writeUleb128(union_layout.tagOffset());
+
+                                for (0..loaded_union.field_types.len) |field_index| {
+                                    try wip_nav.abbrevCode(.tagged_union_field);
+                                    try wip_nav.enumConstValue(loaded_tag, field_index);
+                                    {
+                                        try wip_nav.abbrevCode(.field);
+                                        try wip_nav.strp(loaded_tag.field_names.get(ip)[field_index].toSlice(ip));
+                                        const field_type: Type = .fromInterned(loaded_union.field_types.get(ip)[field_index]);
+                                        try wip_nav.refType(field_type);
+                                        try diw.writeUleb128(union_layout.payloadOffset());
+                                        try diw.writeUleb128(loaded_union.field_aligns.getOrNone(ip, field_index).toByteUnits() orelse
+                                            if (field_type.isNoReturn(zcu)) 1 else field_type.abiAlignment(zcu).toByteUnits().?);
+                                    }
+                                    try diw.writeUleb128(@backingInt(AbbrevCode.null));
                                 }
-                                try diw.writeUleb128(@backingInt(AbbrevCode.null));
                             }
+                            try diw.writeUleb128(@backingInt(AbbrevCode.null));
+                        } else for (0..loaded_union.field_types.len) |field_index| {
+                            try wip_nav.abbrevCode(.field);
+                            try wip_nav.strp(loaded_tag.field_names.get(ip)[field_index].toSlice(ip));
+                            const field_type: Type = .fromInterned(loaded_union.field_types.get(ip)[field_index]);
+                            try wip_nav.refType(field_type);
+                            try diw.writeUleb128(0);
+                            try diw.writeUleb128(loaded_union.field_aligns.getOrNone(ip, field_index).toByteUnits() orelse
+                                if (field_type.isNoReturn(zcu)) 1 else field_type.abiAlignment(zcu).toByteUnits().?);
                         }
-                        try diw.writeUleb128(@backingInt(AbbrevCode.null));
-                    } else for (0..loaded_union.field_types.len) |field_index| {
-                        try wip_nav.abbrevCode(.field);
-                        try wip_nav.strp(loaded_tag.field_names.get(ip)[field_index].toSlice(ip));
-                        const field_type: Type = .fromInterned(loaded_union.field_types.get(ip)[field_index]);
-                        try wip_nav.refType(field_type);
-                        try diw.writeUleb128(0);
-                        try diw.writeUleb128(loaded_union.field_aligns.getOrNone(ip, field_index).toByteUnits() orelse
-                            if (field_type.isNoReturn(zcu)) 1 else field_type.abiAlignment(zcu).toByteUnits().?);
+                        if (need_terminator) try diw.writeUleb128(@backingInt(AbbrevCode.null));
                     }
-                    if (need_terminator) try diw.writeUleb128(@backingInt(AbbrevCode.null));
                 },
                 .@"bitpack" => {
                     const need_terminator: bool = if (loaded_union.name_nav.unwrap()) |nav_index| t: {
+                        assert(!union_is_file);
                         const nav = ip.getNav(nav_index);
                         const decl_inst = nav.srcInst(ip).resolve(ip).?;
                         const decl = zcu.fileByIndex(file).zir.?.getDeclaration(decl_inst);
@@ -4081,19 +4138,26 @@ fn updateConstInner(dwarf: *Dwarf, pt: Zcu.PerThread, debug_const_index: link.Co
                         break :t true;
                     } else t: {
                         const file_gop = try dwarf.getModInfo(unit).files.getOrPut(dwarf.gpa, file);
-                        try wip_nav.abbrevCode(if (loaded_union.field_types.len > 0) .bitpack_union_type else .empty_bitpack_union_type);
+                        try wip_nav.abbrevCode(switch (loaded_union.field_types.len) {
+                            0 => if (union_is_file) .empty_file else .empty_bitpack_union_type,
+                            else => if (union_is_file) .file else .bitpack_union_type,
+                        });
                         try diw.writeUleb128(file_gop.index);
                         try wip_nav.strp(loaded_union.fqn.toSlice(ip));
                         break :t loaded_union.field_types.len > 0;
                     };
-                    try wip_nav.refType(.fromInterned(loaded_union.bitpack_backing_int_type));
-                    for (0..loaded_union.field_types.len) |field_index| {
-                        try wip_nav.abbrevCode(.bitpack_field);
-                        try wip_nav.strp(loaded_tag.field_names.get(ip)[field_index].toSlice(ip));
-                        try wip_nav.refType(.fromInterned(loaded_union.field_types.get(ip)[field_index]));
-                        try diw.writeUleb128(0);
+                    if (loaded_union.field_types.len == 0) {
+                        if (!union_is_file) try diw.writeByte(@intFromBool(false));
+                    } else {
+                        try wip_nav.refType(.fromInterned(loaded_union.bitpack_backing_int_type));
+                        for (0..loaded_union.field_types.len) |field_index| {
+                            try wip_nav.abbrevCode(.bitpack_field);
+                            try wip_nav.strp(loaded_tag.field_names.get(ip)[field_index].toSlice(ip));
+                            try wip_nav.refType(.fromInterned(loaded_union.field_types.get(ip)[field_index]));
+                            try diw.writeUleb128(0);
+                        }
+                        if (need_terminator) try diw.writeUleb128(@backingInt(AbbrevCode.null));
                     }
-                    if (need_terminator) try diw.writeUleb128(@backingInt(AbbrevCode.null));
                 },
             }
         },
@@ -4102,7 +4166,11 @@ fn updateConstInner(dwarf: *Dwarf, pt: Zcu.PerThread, debug_const_index: link.Co
             if (loaded_enum.zir_index.unwrap()) |zir_index| {
                 assert(loaded_enum.owner_union == .none);
                 const file = zir_index.resolveFile(ip);
+                const enum_is_file: bool = if (zir_index.resolve(ip)) |inst| f: {
+                    break :f inst == .root_container_inst;
+                } else false;
                 if (loaded_enum.name_nav.unwrap()) |nav_index| {
+                    assert(!enum_is_file);
                     const nav = ip.getNav(nav_index);
                     const decl_inst = nav.srcInst(ip).resolve(ip).?;
                     const decl = zcu.fileByIndex(file).zir.?.getDeclaration(decl_inst);
@@ -4117,17 +4185,24 @@ fn updateConstInner(dwarf: *Dwarf, pt: Zcu.PerThread, debug_const_index: link.Co
                     }, &nav, file, &decl);
                 } else {
                     const file_gop = try dwarf.getModInfo(unit).files.getOrPut(dwarf.gpa, file);
-                    try wip_nav.abbrevCode(if (loaded_enum.field_names.len > 0) .enum_type else .empty_enum_type);
+                    try wip_nav.abbrevCode(switch (loaded_enum.field_names.len) {
+                        0 => if (enum_is_file) .empty_file else .empty_enum_type,
+                        else => if (enum_is_file) .file else .enum_type,
+                    });
                     try diw.writeUleb128(file_gop.index);
                     try wip_nav.strp(loaded_enum.fqn.toSlice(ip));
                 }
-                try wip_nav.refType(.fromInterned(loaded_enum.int_tag_type));
-                for (0..loaded_enum.field_names.len) |field_index| {
-                    try wip_nav.abbrevCode(.enum_field);
-                    try wip_nav.enumConstValue(loaded_enum, field_index);
-                    try wip_nav.strp(loaded_enum.field_names.get(ip)[field_index].toSlice(ip));
+                if (loaded_enum.field_names.len == 0) {
+                    if (!enum_is_file) try diw.writeByte(@intFromBool(false));
+                } else {
+                    try wip_nav.refType(.fromInterned(loaded_enum.int_tag_type));
+                    for (0..loaded_enum.field_names.len) |field_index| {
+                        try wip_nav.abbrevCode(.enum_field);
+                        try wip_nav.enumConstValue(loaded_enum, field_index);
+                        try wip_nav.strp(loaded_enum.field_names.get(ip)[field_index].toSlice(ip));
+                    }
+                    if (loaded_enum.field_names.len > 0) try diw.writeUleb128(@backingInt(AbbrevCode.null));
                 }
-                if (loaded_enum.field_names.len > 0) try diw.writeUleb128(@backingInt(AbbrevCode.null));
             } else {
                 try wip_nav.abbrevCode(if (loaded_enum.field_names.len == 0) .generated_empty_tag_type else .generated_tag_type);
                 try wip_nav.refType(.fromInterned(loaded_enum.owner_union));
@@ -4144,7 +4219,11 @@ fn updateConstInner(dwarf: *Dwarf, pt: Zcu.PerThread, debug_const_index: link.Co
         .opaque_type => {
             const loaded_opaque = ip.loadOpaqueType(value_index);
             const file = loaded_opaque.zir_index.resolveFile(ip);
+            const opaque_is_file: bool = if (loaded_opaque.zir_index.resolve(ip)) |inst| f: {
+                break :f inst == .root_container_inst;
+            } else false;
             if (loaded_opaque.name_nav.unwrap()) |nav_index| {
+                assert(!opaque_is_file);
                 const nav = ip.getNav(nav_index);
                 const decl_inst = nav.srcInst(ip).resolve(ip).?;
                 const decl = zcu.fileByIndex(file).zir.?.getDeclaration(decl_inst);
@@ -4155,7 +4234,7 @@ fn updateConstInner(dwarf: *Dwarf, pt: Zcu.PerThread, debug_const_index: link.Co
                 }, &nav, file, &decl);
             } else {
                 const file_gop = try dwarf.getModInfo(unit).files.getOrPut(dwarf.gpa, file);
-                try wip_nav.abbrevCode(.empty_struct_type);
+                try wip_nav.abbrevCode(if (opaque_is_file) .empty_file else .empty_struct_type);
                 try diw.writeUleb128(file_gop.index);
                 try wip_nav.strp(loaded_opaque.fqn.toSlice(ip));
             }
@@ -4678,7 +4757,7 @@ pub fn updateLineNumber(dwarf: *Dwarf, zcu: *Zcu, zir_index: InternPool.TrackedI
     const ip = &zcu.intern_pool;
 
     const inst_info = zir_index.resolveFull(ip).?;
-    if (inst_info.inst == .main_struct_inst) return;
+    if (inst_info.inst == .root_container_inst) return;
     const file = zcu.fileByIndex(inst_info.file);
 
     var line_buf: [4]u8 = undefined;

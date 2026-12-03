@@ -4694,9 +4694,9 @@ fn failWithBadMemberAccess(
     };
     if (agg_ty.typeDeclInst(zcu)) |inst| {
         const inst_index = inst.resolve(ip) orelse return sema.failTransitive(.{ .lost_tracking = inst });
-        if (inst_index == .main_struct_inst) {
-            return sema.fail(block, field_src, "root source file struct '{f}' has no member named '{f}'", .{
-                agg_ty.fmt(zcu), field_name.fmt(ip),
+        if (inst_index == .root_container_inst) {
+            return sema.fail(block, field_src, "root source file {t} '{f}' has no member named '{f}'", .{
+                agg_ty.zigTypeTag(zcu), agg_ty.fmt(zcu), field_name.fmt(ip),
             });
         }
     }
