@@ -1045,30 +1045,102 @@ pub fn ensureFilePopulated(pt: Zcu.PerThread, file_index: Zcu.File.Index) (Alloc
 
     if (zcu.fileRootType(file_index) != .none) return; // already good
 
-    const tracy_trace = traceNamed(@src(), "create_file_struct");
+    const tracy_trace = traceNamed(@src(), "create_file_container");
     defer tracy_trace.end();
 
     if (zcu.comp.time_report) |*tr| tr.stats.n_imported_files += 1;
 
     const file = zcu.fileByIndex(file_index);
     assert(file.getMode() == .zig);
-    const struct_decl = file.zir.?.getStructDecl(.main_struct_inst);
+    const zir = file.zir.?;
+    const root_inst = .instructions.get(@backingInt(.main_struct_inst));
+    assert(root_inst.tag == .extended);
+
     const tracked_inst = try ip.trackZir(gpa, io, pt.tid, .{
         .file = file_index,
         .inst = .main_struct_inst,
     });
-    const wip: InternPool.WipContainerType = switch (try ip.getDeclaredStructType(gpa, io, pt.tid, .{
-        .zir_index = tracked_inst,
-        .captures = &.{},
-        .fields_len = @intCast(struct_decl.field_names.len),
-        .layout = struct_decl.layout,
-        .any_comptime_fields = struct_decl.field_comptime_bits != null,
-        .any_field_defaults = struct_decl.field_default_body_lens != null,
-        .any_field_aligns = struct_decl.field_align_body_lens != null,
-        .bitpack_backing_mode = if (struct_decl.backing_int_type_body != null) .explicit else .auto,
-    })) {
-        .existing => unreachable, // it would have been set as `zcu.fileRootType` already
-        .wip => |wip| wip,
+    const wip: InternPool.WipContainerType = switch (root_inst.data.extended.opcode) {
+        .struct_decl => blk: {
+            const root_struct = zir.getStructDecl(.main_struct_inst);
+            break :blk switch (try ip.getDeclaredStructType(gpa, io, pt.tid, .{
+                .zir_index = tracked_inst,
+                .captures = &.{},
+                .fields_len = @intCast(root_struct.field_names.len),
+                .layout = root_struct.layout,
+                .any_comptime_fields = root_struct.field_comptime_bits != null,
+                .any_field_defaults = root_struct.field_default_body_lens != null,
+                .any_field_aligns = root_struct.field_align_body_lens != null,
+                .bitpack_backing_mode = if (root_struct.backing_int_type_body != null) .explicit else .auto,
+            })) {
+                .existing => unreachable, // it would have been set as `zcu.fileRootType` already
+                .wip => |wip| wip,
+            };
+        },
+        .union_decl => blk: {
+            const root_union = zir.getUnionDecl(.main_struct_inst);
+            break :blk switch (try ip.getDeclaredUnionType(gpa, io, pt.tid, .{
+                .zir_index = tracked_inst,
+                .captures = &.{},
+                .fields_len = @intCast(root_union.field_names.len),
+                .layout = switch (root_union.kind) {
+                    .@"extern" => .@"extern",
+                    .@"packed", .packed_explicit => .@"packed",
+                    else => .auto,
+                },
+                .any_field_aligns = root_union.field_align_body_lens != null,
+                .tag_usage = switch (root_union.kind) {
+                    .auto => switch (file.mod.?.optimize_mode) {
+                        .debug, .safe => .safety,
+                        .fast, .small => .none,
+                    },
+
+                    .tagged_explicit,
+                    .tagged_enum,
+                    .tagged_enum_explicit,
+                    => .tagged,
+
+                    .@"extern",
+                    .@"bitpack",
+                    .bitpack_explicit,
+                    => .none,
+                },
+                .enum_tag_mode = switch (root_union.kind) {
+                    .tagged_explicit => .explicit,
+                    else => .auto,
+                },
+                .bitpack_backing_mode = switch (root_union) {
+                    .bitpack_explicit => .explicit,
+                    else => .auto,
+                },
+            })) {
+                .existing => unreachable, // it would have been set as `zcu.fileRootType` already
+                .wip => |wip| wip,
+            };
+        },
+        .enum_decl => blk: {
+            const root_enum = zir.getEnumDecl(.main_struct_inst);
+            break :blk switch (try ip.getDeclaredEnumType(gpa, io, pt.tid, .{
+                .zir_index = tracked_inst,
+                .captures = &.{},
+                .fields_len = @intCast(root_enum.field_names.len),
+                .nonexhaustive = root_enum.nonexhaustive,
+                .int_tag_mode = if (root_enum.tag_type_body) |_| .explicit else .none,
+            })) {
+                .existing => unreachable, // it would have been set as `zcu.fileRootType` already
+                .wip => |wip| wip,
+            };
+        },
+        .opaque_decl => blk: {
+            break :blk switch (try ip.getDeclaredOpaqueType(gpa, io, pt.tid, .{
+                .zir_index = tracked_inst,
+                .captures = &.{},
+            })) {
+                .existing => unreachable, // it would have been set as `zcu.fileRootType` already
+                .wip => |wip| wip,
+            };
+        },
+        else => unreachable,
     };
     errdefer wip.cancel(ip, pt.tid);
 
@@ -1085,7 +1157,7 @@ pub fn ensureFilePopulated(pt: Zcu.PerThread, file_index: Zcu.File.Index) (Alloc
         .generation = zcu.generation,
     });
     errdefer pt.destroyNamespace(new_namespace_index);
-    try pt.scanNamespace(new_namespace_index, struct_decl.decls);
+    try pt.scanNamespace(new_namespace_index, zir.typeDecls(.main_struct_inst));
     if (zcu.comp.debugIncremental()) try zcu.incremental_debug_state.newType(zcu, wip.index);
     zcu.setFileRootType(file_index, wip.finish(ip, new_namespace_index));
     try comp.link_queue.enqueueZcu(comp, pt.tid, .{ .file_root_type_ready = file_index });
