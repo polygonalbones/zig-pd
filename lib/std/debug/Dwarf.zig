@@ -458,7 +458,7 @@ pub const FormValue = union(enum(u5)) {
         form_value: *const FormValue,
         dwarf: *const Dwarf,
         compile_unit: CompileUnit.Index,
-    ) !struct { CompileUnit.Index, u64 } {
+    ) !?struct { CompileUnit.Index, u64 } {
         switch (form_value.*) {
             else => return bad(),
             .ref => |offset| {
@@ -474,7 +474,7 @@ pub const FormValue = union(enum(u5)) {
                 ));
                 if (dwarf.compile_units.len - @backingInt(ref_compile_unit) == 0) return bad();
                 if (addr >= ref_compile_unit.endOffset(dwarf)) return bad();
-                if (ref_compile_unit.ptr(dwarf).version == 0) return bad();
+                if (ref_compile_unit.ptr(dwarf).version == 0) return null;
                 return .{ ref_compile_unit, addr };
             },
         }
@@ -571,8 +571,8 @@ pub fn open(dwarf: *Dwarf, gpa: Allocator, opts: struct {
         const unit_offset = next_unit_offset;
         fr.seek = @intCast(unit_offset);
         const unit_header = try readUnitHeader(&fr, dwarf.endian);
-        next_unit_offset = unit_offset + unit_header.header_length + unit_header.unit_length;
-        if (next_unit_offset > fr.buffer.len) return bad();
+        if (unit_header.unit_length > fr.buffer.len - fr.seek) return bad();
+        next_unit_offset = fr.seek + unit_header.unit_length;
         var cu_fr: Reader = .fixed(fr.buffer[@intCast(unit_offset)..@intCast(next_unit_offset)]);
         cu_fr.seek = unit_header.header_length;
 
@@ -610,9 +610,14 @@ pub fn open(dwarf: *Dwarf, gpa: Allocator, opts: struct {
         compile_unit.version = try cu_fr.takeInt(u16, dwarf.endian);
         const debug_abbrev_offset = if (compile_unit.version == 5) debug_abbrev_offset: {
             const unit_type = try cu_fr.takeByte();
-            if (unit_type != DW.UT.compile) return bad();
             compile_unit.address_size = try cu_fr.takeByte();
-            break :debug_abbrev_offset try readFormatSizedInt(&cu_fr, unit_header.format, dwarf.endian);
+            const debug_abbrev_offset = try readFormatSizedInt(&cu_fr, unit_header.format, dwarf.endian);
+            if (unit_type != DW.UT.compile) {
+                // Keep the unit's end offset so section-relative references still find their CU.
+                compile_unit.version = 0;
+                continue;
+            }
+            break :debug_abbrev_offset debug_abbrev_offset;
         } else if (compile_unit.version >= 2 and compile_unit.version < 5) debug_abbrev_offset: {
             const debug_abbrev_offset =
                 try readFormatSizedInt(&cu_fr, unit_header.format, dwarf.endian);
@@ -762,14 +767,14 @@ pub fn open(dwarf: *Dwarf, gpa: Allocator, opts: struct {
 
                     const name = while (true) {
                         if (cur_die.getAttr(DW.AT.name)) |name| {
-                            break try name.getString(dwarf, cu);
+                            break try name.getString(dwarf, cur_cui.ptr(dwarf));
                         } else if (cur_die.getAttr(DW.AT.abstract_origin)) |abstract_origin| {
                             // Follow the DIE it points to and repeat
-                            cur_cui, const ref_offset = try abstract_origin.getRef(dwarf, cur_cui);
+                            cur_cui, const ref_offset = (try abstract_origin.getRef(dwarf, cur_cui)) orelse break null;
                             fr.seek = @intCast(ref_offset);
                         } else if (cur_die.getAttr(DW.AT.specification)) |specification| {
                             // Follow the DIE it points to and repeat
-                            cur_cui, const ref_offset = try specification.getRef(dwarf, cur_cui);
+                            cur_cui, const ref_offset = (try specification.getRef(dwarf, cur_cui)) orelse break null;
                             fr.seek = @intCast(ref_offset);
                         } else {
                             // no specification, so we can't find DW_AT_name
@@ -786,10 +791,10 @@ pub fn open(dwarf: *Dwarf, gpa: Allocator, opts: struct {
                         if (cur_die.getAttr(DW.AT.decl_line)) |decl_line|
                             break try decl_line.getInt(u32);
                         if (cur_die.getAttr(DW.AT.abstract_origin)) |abstract_origin| {
-                            cur_cui, const ref_offset = try abstract_origin.getRef(dwarf, cur_cui);
+                            cur_cui, const ref_offset = (try abstract_origin.getRef(dwarf, cur_cui)) orelse break null;
                             fr.seek = @intCast(ref_offset);
                         } else if (cur_die.getAttr(DW.AT.specification)) |specification| {
-                            cur_cui, const ref_offset = try specification.getRef(dwarf, cur_cui);
+                            cur_cui, const ref_offset = (try specification.getRef(dwarf, cur_cui)) orelse break null;
                             fr.seek = @intCast(ref_offset);
                         } else {
                             // no specification, so we can't find DW_AT_decl_line
@@ -806,13 +811,13 @@ pub fn open(dwarf: *Dwarf, gpa: Allocator, opts: struct {
                         if (cur_die.getAttr(DW.AT.decl_file)) |decl_file|
                             break try decl_file.getInt(u32);
                         if (cur_die.getAttr(DW.AT.abstract_origin)) |abstract_origin| {
-                            cur_cui, const ref_offset = try abstract_origin.getRef(dwarf, cur_cui);
+                            cur_cui, const ref_offset = (try abstract_origin.getRef(dwarf, cur_cui)) orelse break null;
                             fr.seek = @intCast(ref_offset);
                         } else if (cur_die.getAttr(DW.AT.specification)) |specification| {
-                            cur_cui, const ref_offset = try specification.getRef(dwarf, cur_cui);
+                            cur_cui, const ref_offset = (try specification.getRef(dwarf, cur_cui)) orelse break null;
                             fr.seek = @intCast(ref_offset);
                         } else if (cur_die.getAttr(DW.AT.ZIG_parent)) |parent| {
-                            cur_cui, const ref_offset = try parent.getRef(dwarf, cur_cui);
+                            cur_cui, const ref_offset = (try parent.getRef(dwarf, cur_cui)) orelse break null;
                             fr.seek = @intCast(ref_offset);
                         } else {
                             // no parent, so we can't find DW_AT_decl_file
@@ -1371,10 +1376,10 @@ fn runLineNumberProgram(dwarf: *const Dwarf, gpa: Allocator, cui: CompileUnit.In
                             break;
                         }
                         if (cur_die.getAttr(DW.AT.abstract_origin)) |abstract_origin| {
-                            cur_cui, const ref_offset = try abstract_origin.getRef(dwarf, cur_cui);
+                            cur_cui, const ref_offset = (try abstract_origin.getRef(dwarf, cur_cui)) orelse break;
                             dwarf_fr.seek = @intCast(ref_offset);
                         } else if (cur_die.getAttr(DW.AT.specification)) |specification| {
-                            cur_cui, const ref_offset = try specification.getRef(dwarf, cur_cui);
+                            cur_cui, const ref_offset = (try specification.getRef(dwarf, cur_cui)) orelse break;
                             dwarf_fr.seek = @intCast(ref_offset);
                         } else {
                             // no specification, so we can't find DW_AT_decl_line
@@ -1394,13 +1399,13 @@ fn runLineNumberProgram(dwarf: *const Dwarf, gpa: Allocator, cui: CompileUnit.In
                             break;
                         }
                         if (cur_die.getAttr(DW.AT.abstract_origin)) |abstract_origin| {
-                            cur_cui, const ref_offset = try abstract_origin.getRef(dwarf, cur_cui);
+                            cur_cui, const ref_offset = (try abstract_origin.getRef(dwarf, cur_cui)) orelse break;
                             dwarf_fr.seek = @intCast(ref_offset);
                         } else if (cur_die.getAttr(DW.AT.specification)) |specification| {
-                            cur_cui, const ref_offset = try specification.getRef(dwarf, cur_cui);
+                            cur_cui, const ref_offset = (try specification.getRef(dwarf, cur_cui)) orelse break;
                             dwarf_fr.seek = @intCast(ref_offset);
                         } else if (cur_die.getAttr(DW.AT.ZIG_parent)) |parent| {
-                            cur_cui, const ref_offset = try parent.getRef(dwarf, cur_cui);
+                            cur_cui, const ref_offset = (try parent.getRef(dwarf, cur_cui)) orelse break;
                             dwarf_fr.seek = @intCast(ref_offset);
                         } else {
                             // no parent, so we can't find DW_AT_decl_file
