@@ -214,7 +214,7 @@ fn rootError(p: *const Parse, err: Error) Allocator.Error!void {
     };
 }
 
-/// Root <- (doc_comment? ContainerTypeProto SEMICOLON)? ContainerMembers skip eof
+/// Root <- (doc_comment? ContainerTypeKindWithLayout SEMICOLON)? ContainerMembers skip eof
 pub fn parseRoot(p: *Parse) Allocator.Error!void {
     // Root node must be index 0.
     p.nodes.appendAssumeCapacity(.{
@@ -224,22 +224,26 @@ pub fn parseRoot(p: *Parse) Allocator.Error!void {
     });
 
     _ = p.eatDocComments() catch |err| return p.rootError(err);
-    const explicit_container_kind = switch (p.tokenTag(p.tok_i)) {
-        .keyword_extern, .keyword_bitpack => blk: {
+    const explicit_container_kind = sw: switch (p.tokenTag(p.tok_i)) {
+        .keyword_extern, .keyword_bitpack => {
             p.tok_i += 1;
-            break :blk expectContainerTypeKind(p) catch |err| return p.rootError(err);
+            continue :sw p.tokenTag(p.tok_i);
+        },
+        .keyword_packed => {
+            p.tok_i += 1;
+            p.warnExpected(.keyword_bitpack) catch |err| return p.rootError(err);
+            continue :sw p.tokenTag(p.tok_i);
         },
         .keyword_opaque,
         .keyword_struct,
         .keyword_enum,
         .keyword_union,
         => expectContainerTypeKind(p) catch |err| return p.rootError(err),
-        .keyword_packed => blk: {
-            p.tok_i += 1;
-            p.warnExpected(.keyword_bitpack) catch |err| return p.rootError(err);
-            break :blk expectContainerTypeKind(p) catch |err| return p.rootError(err);
+        else => {
+            // In case we already consumed a doc comment and/or an `extern` or `bitpack`.
+            p.tok_i = 0;
+            break :sw null;
         },
-        else => null,
     };
     if (explicit_container_kind) |_| {
         p.expectSemicolon(.expected_semi_after_root_container_kind, true) catch |err| return p.rootError(err);
@@ -3404,7 +3408,7 @@ fn addContainerDeclWithMembers(p: *Parse, main_token: TokenIndex, enum_token: ?T
 
 /// Caller must have already verified the first token.
 /// Return values are `main_token`, `enum_token`, and `arg_expr`.
-fn expectContainerTypeKind(p: *Parse) !struct { TokenIndex, ?TokenIndex, ?Node.Index } {
+fn expectContainerTypeKind(p: *Parse) Error!struct { TokenIndex, ?TokenIndex, ?Node.Index } {
     const main_token = p.nextToken();
     switch (p.tokenTag(main_token)) {
         .keyword_opaque => return .{ main_token, null, null },
