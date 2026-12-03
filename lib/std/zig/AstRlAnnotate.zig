@@ -75,7 +75,7 @@ pub fn annotate(gpa: Allocator, arena: Allocator, tree: Ast) Allocator.Error!RlN
         return .{};
     }
 
-    for (tree.containerDeclRoot().ast.members) |member_node| {
+    for (tree.rootDecls()) |member_node| {
         _ = try astrl.expr(member_node, null, ResultInfo.none);
     }
 

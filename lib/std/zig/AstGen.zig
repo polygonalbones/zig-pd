@@ -187,14 +187,27 @@ pub fn generate(gpa: Allocator, tree: Ast) Allocator.Error!Zir {
     // The AST -> ZIR lowering process assumes an AST that does not have any parse errors.
     // Parse errors, or AstGen errors in the root struct, are considered "fatal", so we emit no ZIR.
     const fatal = if (tree.errors.len == 0) fatal: {
-        if (AstGen.containerDecl(
-            &gen_scope,
-            &gen_scope.base,
-            .{ .rl = .none, },
-            .root,
-            tree.containerDeclRoot(),
-            .parent,
-        )) |container_decl_ref| {
+        const explicit_root_container_kind, const root_decl = tree.containerDeclRoot();
+        const decl_ref = if (explicit_root_container_kind)
+            containerDecl(
+                &gen_scope,
+                &gen_scope.base,
+                .{ .rl = .none, },
+                .root,
+                root_decl,
+                .parent,
+            )
+        else
+            structDeclInner(
+                &gen_scope,
+                &gen_scope.base,
+                .root,
+                root_decl,
+                .auto,
+                .none,
+                .parent,
+            );
+        if (decl_ref) |container_decl_ref| {
             assert(container_decl_ref.toIndex().? == .main_struct_inst);
             break :fatal false;
         } else |err| switch (err) {
