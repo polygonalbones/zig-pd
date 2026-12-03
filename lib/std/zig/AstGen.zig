@@ -12603,7 +12603,8 @@ const GenZir = struct {
         const astgen = gz.astgen;
         const gpa = astgen.gpa;
 
-        assert(args.src_node != .root);
+        // Node .root is valid for the root `union_decl` of a file!
+        assert(args.src_node != .root or gz.parent.tag == .top);
 
         const captures_len: u32 = @intCast(args.captures.len);
         assert(args.capture_names.len == captures_len);
@@ -12684,7 +12685,8 @@ const GenZir = struct {
         const astgen = gz.astgen;
         const gpa = astgen.gpa;
 
-        assert(args.src_node != .root);
+        // Node .root is valid for the root `enum_decl` of a file!
+        assert(args.src_node != .root or gz.parent.tag == .top);
 
         const captures_len: u32 = @intCast(args.captures.len);
         assert(args.capture_names.len == captures_len);
@@ -12753,7 +12755,8 @@ const GenZir = struct {
         const astgen = gz.astgen;
         const gpa = astgen.gpa;
 
-        assert(args.src_node != .root);
+        // Node .root is valid for the root `opaque_decl` of a file!
+        assert(args.src_node != .root or gz.parent.tag == .top);
 
         const captures_len: u32 = @intCast(args.captures.len);
         assert(args.capture_names.len == captures_len);
