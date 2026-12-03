@@ -192,7 +192,7 @@ pub fn generate(gpa: Allocator, tree: Ast) Allocator.Error!Zir {
             containerDecl(
                 &gen_scope,
                 &gen_scope.base,
-                .{ .rl = .none, },
+                .{ .rl = .none },
                 .root,
                 root_decl,
                 .parent,

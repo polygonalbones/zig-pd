@@ -1826,16 +1826,19 @@ pub fn containerDeclRoot(tree: Ast) struct { bool, full.ContainerDecl } {
                 } };
             }
         },
-        .zon => return .{ false, .{
-            .layout_token = null,
-            .ast = .{
-                .main_token = 0,
-                .enum_token = null,
-                // Ensure that the returned slice points into the existing memory of the Ast
-                .members = (&tree.nodes.items(.data)[@backingInt(Node.Index.root)].node)[0..1],
-                .arg = .none,
+        .zon => return .{
+            false,
+            .{
+                .layout_token = null,
+                .ast = .{
+                    .main_token = 0,
+                    .enum_token = null,
+                    // Ensure that the returned slice points into the existing memory of the Ast
+                    .members = (&tree.nodes.items(.data)[@backingInt(Node.Index.root)].node)[0..1],
+                    .arg = .none,
+                },
             },
-        } },
+        },
     }
 }
 
