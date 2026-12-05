@@ -113,7 +113,12 @@ pub fn renderTree(gpa: Allocator, w: *Writer, tree: Ast, fixups: Fixups) Error!v
     }
 
     switch (tree.mode) {
-        .zig => try renderMembers(&r, tree.rootDecls()),
+        .zig => {
+            const container_decl = tree.containerDeclRoot();
+            const explicit_container_kind = tree.nodeData(.root).extra_and_opt_node.@"1" != .none;
+            if (explicit_container_kind) try renderRootContainerKind(&r, container_decl);
+            try renderRootMembers(&r, container_decl.ast.members, explicit_container_kind);
+        },
         .zon => {
             try renderExpression(
                 &r,
@@ -128,13 +133,61 @@ pub fn renderTree(gpa: Allocator, w: *Writer, tree: Ast, fixups: Fixups) Error!v
     }
 }
 
+fn renderRootContainerKind(
+    r: *Render,
+    container_decl: Ast.full.ContainerDecl,
+) Error!void {
+    const tree = r.tree;
+    const ais = r.ais;
+
+    if (container_decl.layout_token) |layout_token| {
+        // Always render "packed" keywords as "bitpack", for zig fmt's sake
+        if (tree.tokenTag(layout_token) == .keyword_packed) {
+            try ais.writeAll("bitpack");
+            try renderSpace(r, layout_token, "packed".len, .space);
+        } else {
+            try renderToken(r, layout_token, .space);
+        }
+    }
+
+    var semicolon: Ast.TokenIndex = undefined;
+    if (container_decl.ast.enum_token) |enum_token| {
+        try renderToken(r, container_decl.ast.main_token, .none); // union
+        try renderToken(r, enum_token - 1, .none); // lparen
+        try renderToken(r, enum_token, .none); // enum
+        if (container_decl.ast.arg.unwrap()) |arg| {
+            try renderToken(r, enum_token + 1, .none); // lparen
+            try renderExpression(r, arg, .none);
+            const rparen = tree.lastToken(arg) + 1;
+            try renderToken(r, rparen, .none); // rparen
+            try renderToken(r, rparen + 1, .none); // rparen
+            semicolon = rparen + 2;
+        } else {
+            try renderToken(r, enum_token + 1, .none); // rparen
+            semicolon = enum_token + 2;
+        }
+    } else if (container_decl.ast.arg.unwrap()) |arg| {
+        try renderToken(r, container_decl.ast.main_token, .none); // union
+        try renderToken(r, container_decl.ast.main_token + 1, .none); // lparen
+        try renderExpression(r, arg, .none);
+        const rparen = tree.lastToken(arg) + 1;
+        try renderToken(r, rparen, .none); // rparen
+        semicolon = rparen + 1;
+    } else {
+        try renderToken(r, container_decl.ast.main_token, .none); // union
+        semicolon = container_decl.ast.main_token + 1;
+    }
+    return renderToken(r, semicolon, .newline); // semicolon
+}
+
 /// Render all members in the given slice, keeping empty lines where appropriate
-fn renderMembers(r: *Render, members: []const Ast.Node.Index) Error!void {
+fn renderRootMembers(r: *Render, members: []const Ast.Node.Index, explicit_container_kind: bool) Error!void {
     const tree = r.tree;
     if (members.len == 0) return;
     const container: Container = for (members) |member| {
         if (tree.fullContainerField(member)) |field| if (!field.ast.tuple_like) break .other;
     } else .tuple;
+    if (explicit_container_kind) try renderExtraNewline(r, members[0]);
     try renderMember(r, container, members[0], .newline);
     for (members[1..]) |member| {
         try renderExtraNewline(r, member);
