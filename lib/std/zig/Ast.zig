@@ -327,8 +327,7 @@ fn loadOptionalNodesIntoBuffer(comptime size: usize, buffer: *[size]Node.Index, 
 }
 
 pub fn rootDecls(tree: Ast) []const Node.Index {
-    _, const root_decl = tree.containerDeclRoot();
-    return root_decl.ast.members;
+    return tree.containerDeclRoot().ast.members;
 }
 
 pub fn renderError(tree: Ast, parse_error: Error, w: *Writer) Writer.Error!void {
@@ -1805,17 +1804,15 @@ pub fn containerDeclArg(tree: Ast, node: Node.Index) full.ContainerDecl {
     });
 }
 
-/// Bool indicates whether the root container kind was explicitly set.
-/// If not, the default is `struct`.
-pub fn containerDeclRoot(tree: Ast) struct { bool, full.ContainerDecl } {
+pub fn containerDeclRoot(tree: Ast) full.ContainerDecl {
     switch (tree.mode) {
         .zig => {
             const extra, const explicit_container_kind = tree.nodeData(.root).extra_and_opt_node;
             if (explicit_container_kind.unwrap()) |node| {
                 var buf: [2]Node.Index = undefined;
-                return .{ true, tree.fullContainerDecl(&buf, node).? };
+                return tree.fullContainerDecl(&buf, node).?;
             } else {
-                return .{ false, .{
+                return .{
                     .layout_token = null,
                     .ast = .{
                         .main_token = 0,
@@ -1823,20 +1820,17 @@ pub fn containerDeclRoot(tree: Ast) struct { bool, full.ContainerDecl } {
                         .members = tree.extraDataSlice(tree.extraData(extra, Node.SubRange), Node.Index),
                         .arg = .none,
                     },
-                } };
+                };
             }
         },
         .zon => return .{
-            false,
-            .{
-                .layout_token = null,
-                .ast = .{
-                    .main_token = 0,
-                    .enum_token = null,
-                    // Ensure that the returned slice points into the existing memory of the Ast
-                    .members = (&tree.nodes.items(.data)[@backingInt(Node.Index.root)].node)[0..1],
-                    .arg = .none,
-                },
+            .layout_token = null,
+            .ast = .{
+                .main_token = 0,
+                .enum_token = null,
+                // Ensure that the returned slice points into the existing memory of the Ast
+                .members = (&tree.nodes.items(.data)[@backingInt(Node.Index.root)].node)[0..1],
+                .arg = .none,
             },
         },
     }
@@ -2439,7 +2433,7 @@ pub fn fullSlice(tree: Ast, node: Node.Index) ?full.Slice {
 
 pub fn fullContainerDecl(tree: Ast, buffer: *[2]Ast.Node.Index, node: Node.Index) ?full.ContainerDecl {
     return switch (tree.nodeTag(node)) {
-        .root => tree.containerDeclRoot().@"1",
+        .root => tree.containerDeclRoot(),
         .container_decl, .container_decl_trailing => tree.containerDecl(node),
         .container_decl_arg, .container_decl_arg_trailing => tree.containerDeclArg(node),
         .container_decl_two, .container_decl_two_trailing => tree.containerDeclTwo(buffer, node),
@@ -2825,6 +2819,26 @@ pub const full = struct {
             members: []const Node.Index,
             arg: Node.OptionalIndex,
         };
+
+        pub const Kind = enum {
+            @"struct",
+            @"union",
+            @"enum",
+            @"opaque",
+        };
+
+        /// Abstracts over the fact that the container might be the root container
+        /// and not have a container kind specified. In that case, the default is `struct`.
+        pub fn kind(self: ContainerDecl, tree: *const Ast) Kind {
+            return switch (tree.tokenTag(self.ast.main_token)) {
+                .keyword_struct => .@"struct",
+                .keyword_union => .@"union",
+                .keyword_enum => .@"enum",
+                .keyword_opaque => .@"opaque",
+                // For root container, if kind is not explicitly specified, default to `struct`.
+                else => if (self.ast.main_token == 0) .@"struct" else unreachable,
+            };
+        }
     };
 
     pub const Switch = struct {

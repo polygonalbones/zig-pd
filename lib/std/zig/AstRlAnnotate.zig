@@ -92,8 +92,8 @@ fn containerDecl(
     full: Ast.full.ContainerDecl,
 ) !void {
     const tree = astrl.tree;
-    switch (tree.tokenTag(full.ast.main_token)) {
-        .keyword_struct => {
+    switch (full.kind(tree)) {
+        .@"struct" => {
             if (full.ast.arg.unwrap()) |arg| {
                 _ = try astrl.expr(arg, block, ResultInfo.type_only);
             }
@@ -101,7 +101,7 @@ fn containerDecl(
                 _ = try astrl.expr(member_node, block, ResultInfo.none);
             }
         },
-        .keyword_union => {
+        .@"union" => {
             if (full.ast.arg.unwrap()) |arg| {
                 _ = try astrl.expr(arg, block, ResultInfo.type_only);
             }
@@ -109,7 +109,7 @@ fn containerDecl(
                 _ = try astrl.expr(member_node, block, ResultInfo.none);
             }
         },
-        .keyword_enum => {
+        .@"enum" => {
             if (full.ast.arg.unwrap()) |arg| {
                 _ = try astrl.expr(arg, block, ResultInfo.type_only);
             }
@@ -117,12 +117,11 @@ fn containerDecl(
                 _ = try astrl.expr(member_node, block, ResultInfo.none);
             }
         },
-        .keyword_opaque => {
+        .@"opaque" => {
             for (full.ast.members) |member_node| {
                 _ = try astrl.expr(member_node, block, ResultInfo.none);
             }
         },
-        else => unreachable,
     }
 }
 

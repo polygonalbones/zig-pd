@@ -612,8 +612,6 @@ export fn decl_category_name(decl_index: Decl.Index) String {
     const ast = decl.file.get_ast();
     const name = switch (decl.categorize()) {
         .namespace, .container => |node| {
-            if (ast.nodeTag(decl.ast_node) == .root)
-                return String.init("struct");
             string_result.clearRetainingCapacity();
             var buf: [2]Ast.Node.Index = undefined;
             const container_decl = ast.fullContainerDecl(&buf, node).?;
@@ -622,8 +620,8 @@ export fn decl_category_name(decl_index: Decl.Index) String {
                     string_result.appendSlice(gpa, "extern ") catch @panic("OOM");
                 }
             }
-            const main_token_tag = ast.tokenTag(container_decl.ast.main_token);
-            string_result.appendSlice(gpa, main_token_tag.lexeme().?) catch @panic("OOM");
+            const kind = container_decl.kind(ast);
+            string_result.appendSlice(gpa, @tagName(kind)) catch @panic("OOM");
             return String.init(string_result.items);
         },
         .global_variable => "Global Variable",

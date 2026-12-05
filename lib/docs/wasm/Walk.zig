@@ -172,7 +172,7 @@ pub const File = struct {
                 => {
                     var buf: [2]Ast.Node.Index = undefined;
                     const container_decl = ast.fullContainerDecl(&buf, node).?;
-                    if (ast.tokenTag(container_decl.ast.main_token) != .keyword_struct) {
+                    if (container_decl.kind(ast) != .@"struct") {
                         return .{ .container = node };
                     }
                     for (container_decl.ast.members) |member| {

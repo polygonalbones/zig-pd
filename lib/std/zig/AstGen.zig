@@ -187,27 +187,15 @@ pub fn generate(gpa: Allocator, tree: Ast) Allocator.Error!Zir {
     // The AST -> ZIR lowering process assumes an AST that does not have any parse errors.
     // Parse errors, or AstGen errors in the root struct, are considered "fatal", so we emit no ZIR.
     const fatal = if (tree.errors.len == 0) fatal: {
-        const explicit_root_container_kind, const root_decl = tree.containerDeclRoot();
-        const decl_ref = if (explicit_root_container_kind)
-            containerDecl(
-                &gen_scope,
-                &gen_scope.base,
-                .{ .rl = .none },
-                .root,
-                root_decl,
-                .parent,
-            )
-        else
-            structDeclInner(
-                &gen_scope,
-                &gen_scope.base,
-                .root,
-                root_decl,
-                .auto,
-                .none,
-                .parent,
-            );
-        if (decl_ref) |container_decl_ref| {
+        const root_decl = tree.containerDeclRoot();
+        if (containerDecl(
+            &gen_scope,
+            &gen_scope.base,
+            .{ .rl = .none },
+            .root,
+            root_decl,
+            .parent,
+        )) |container_decl_ref| {
             assert(container_decl_ref.toIndex().? == .root_container_inst);
             break :fatal false;
         } else |err| switch (err) {
@@ -5391,8 +5379,8 @@ fn containerDecl(
     // We must not create any types until Sema. Here the goal is only to generate
     // ZIR for all the field types, alignments, and default value expressions.
 
-    switch (tree.tokenTag(container_decl.ast.main_token)) {
-        .keyword_struct => {
+    switch (container_decl.kind(tree)) {
+        .@"struct" => {
             const layout: std.lang.Type.ContainerLayout = if (container_decl.layout_token) |t| switch (tree.tokenTag(t)) {
                 .keyword_bitpack => .@"bitpack",
                 .keyword_packed => .@"bitpack",
@@ -5403,7 +5391,7 @@ fn containerDecl(
             const result = try structDeclInner(gz, scope, node, container_decl, layout, container_decl.ast.arg, name_strat);
             return rvalue(gz, ri, result, node);
         },
-        .keyword_union => {
+        .@"union" => {
             const layout: std.lang.Type.ContainerLayout = if (container_decl.layout_token) |t| switch (tree.tokenTag(t)) {
                 .keyword_bitpack => .@"bitpack",
                 .keyword_packed => .@"bitpack",
@@ -5414,7 +5402,7 @@ fn containerDecl(
             const result = try unionDeclInner(gz, scope, node, container_decl.ast.members, layout, container_decl.ast.arg, container_decl.ast.enum_token, name_strat);
             return rvalue(gz, ri, result, node);
         },
-        .keyword_enum => {
+        .@"enum" => {
             if (container_decl.layout_token) |t| {
                 return astgen.failTok(t, "enums do not support 'bitpack' or 'extern'; instead provide an explicit integer tag type", .{});
             }
@@ -5578,7 +5566,7 @@ fn containerDecl(
             block_scope.unstack();
             return rvalue(gz, ri, decl_inst.toRef(), node);
         },
-        .keyword_opaque => {
+        .@"opaque" => {
             assert(container_decl.ast.arg == .none);
 
             astgen.advanceSourceCursorToNode(node);
@@ -5640,7 +5628,6 @@ fn containerDecl(
             block_scope.unstack();
             return rvalue(gz, ri, decl_inst.toRef(), node);
         },
-        else => unreachable,
     }
 }
 

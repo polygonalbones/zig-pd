@@ -2566,9 +2566,9 @@ fn renderContainerDecl(
         }
     }
 
-    const container: Container = switch (tree.tokenTag(container_decl.ast.main_token)) {
-        .keyword_enum => .@"enum",
-        .keyword_struct => for (container_decl.ast.members) |member| {
+    const container: Container = switch (container_decl.kind(&tree)) {
+        .@"enum" => .@"enum",
+        .@"struct" => for (container_decl.ast.members) |member| {
             if (tree.fullContainerField(member)) |field| if (!field.ast.tuple_like) break .other;
         } else .tuple,
         else => .other,
