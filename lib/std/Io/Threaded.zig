@@ -15719,8 +15719,10 @@ fn processSpawnPosix(userdata: ?*anyopaque, options: process.SpawnOptions) proce
         const child_err: process.SpawnError = @errorCast(@errorFromInt(child_err_int));
         const protection = swapCancelProtection(userdata, .blocked);
         defer _ = swapCancelProtection(userdata, protection);
-        defer childCleanupPosix(&child);
         _ = childWaitPosix(&child) catch {};
+        if (child.stdin) |stdin| closeFd(stdin.handle);
+        if (child.stdout) |stdout| closeFd(stdout.handle);
+        if (child.stderr) |stderr| closeFd(stderr.handle);
         return child_err;
     } else |read_err| switch (read_err) {
         error.EndOfStream => {
