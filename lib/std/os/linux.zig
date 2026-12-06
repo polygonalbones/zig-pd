@@ -6010,6 +6010,28 @@ pub const in6_pktinfo = extern struct {
     ifindex: i32,
 };
 
+// https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/uapi/linux/errqueue.h?id=f24987ef6959a7efaf79bffd265522c3df18d431#n9
+pub const sock_ee_data_rfc4884 = extern struct {
+    len: u16,
+    flags: u8,
+    reserved: u8,
+};
+
+// https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/include/uapi/linux/errqueue.h?id=f24987ef6959a7efaf79bffd265522c3df18d431#n15
+pub const sock_extended_err = extern struct {
+    errno: u32,
+    origin: u8,
+    type: u8,
+    code: u8,
+    pad: u8,
+    info: u32,
+
+    ee_data: extern union {
+        data: u32,
+        rfc4884: sock_ee_data_rfc4884,
+    },
+};
+
 /// IEEE 802.3 Ethernet magic constants. The frame sizes omit the preamble
 /// and FCS/CRC (frame check sequence).
 pub const ETH = struct {
