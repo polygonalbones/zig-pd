@@ -23,6 +23,7 @@
 #include <llvm/Analysis/AliasAnalysis.h>
 #include <llvm/Analysis/TargetLibraryInfo.h>
 #include <llvm/Analysis/TargetTransformInfo.h>
+#include <llvm/Bitcode/BitcodeReader.h>
 #include <llvm/Bitcode/BitcodeWriter.h>
 #include <llvm/IR/DiagnosticInfo.h>
 #include <llvm/IR/InlineAsm.h>
@@ -386,29 +387,8 @@ ZIG_EXTERN_C bool ZigLLVMTargetMachineEmitToFile(LLVMTargetMachineRef targ_machi
       module_pm = pass_builder.buildPerModuleDefaultPipeline(opt_level);
     }
 
-    // Unfortunately we don't have new PM for code generation
-    legacy::PassManager codegen_pm;
-    codegen_pm.add(
-      createTargetTransformInfoWrapperPass(target_machine.getTargetIRAnalysis()));
-
-    if (dest_bin && !options->lto) {
-        if (target_machine.addPassesToEmitFile(codegen_pm, *dest_bin, nullptr, CodeGenFileType::ObjectFile)) {
-            *error_message = strdup("TargetMachine can't emit an object file");
-            return true;
-        }
-    }
-    if (dest_asm) {
-        if (target_machine.addPassesToEmitFile(codegen_pm, *dest_asm, nullptr, CodeGenFileType::AssemblyFile)) {
-            *error_message = strdup("TargetMachine can't emit an assembly file");
-            return true;
-        }
-    }
-
     // Optimization phase
     module_pm.run(llvm_module, module_am);
-
-    // Code generation phase
-    codegen_pm.run(llvm_module);
 
     if (options->llvm_ir_out != nullptr) {
         *options->llvm_ir_out = LLVMPrintModuleToString(module_ref);
@@ -425,6 +405,58 @@ ZIG_EXTERN_C bool ZigLLVMTargetMachineEmitToFile(LLVMTargetMachineRef targ_machi
     }
     if (dest_bitcode) {
         WriteBitcodeToFile(llvm_module, *dest_bitcode);
+    }
+
+    // Code generation phase. Code generation rewrites the module it runs on, so when both
+    // an object and assembly are wanted, the assembly is generated from a copy of the
+    // optimized module. The copy goes through bitcode with use-list order kept: a CloneModule
+    // copy has its uses in another order, and code generation can make different choices for
+    // it than for the original.
+    const bool emit_obj = dest_bin && !options->lto;
+    std::unique_ptr<Module> asm_module;
+    if (emit_obj && dest_asm) {
+        SmallVector<char, 0> buffer;
+        {
+            raw_svector_ostream stream(buffer);
+            WriteBitcodeToFile(llvm_module, stream, /*ShouldPreserveUseListOrder=*/true);
+        }
+        Expected<std::unique_ptr<Module>> copy = parseBitcodeFile(
+            MemoryBufferRef(StringRef(buffer.data(), buffer.size()), llvm_module.getModuleIdentifier()),
+            llvm_module.getContext());
+        if (!copy) {
+            *error_message = strdup(toString(copy.takeError()).c_str());
+            return true;
+        }
+        asm_module = std::move(*copy);
+    }
+
+    auto run_codegen = [&](Module &module, raw_fd_ostream &dest, CodeGenFileType file_type,
+            const char *failure_message) -> bool {
+        // Unfortunately we don't have new PM for code generation
+        legacy::PassManager codegen_pm;
+        codegen_pm.add(
+          createTargetTransformInfoWrapperPass(target_machine.getTargetIRAnalysis()));
+        if (target_machine.addPassesToEmitFile(codegen_pm, dest, nullptr, file_type)) {
+            *error_message = strdup(failure_message);
+            return true;
+        }
+        codegen_pm.run(module);
+        return false;
+    };
+
+    if (emit_obj) {
+        if (run_codegen(llvm_module, *dest_bin, CodeGenFileType::ObjectFile,
+                "TargetMachine can't emit an object file"))
+        {
+            return true;
+        }
+    }
+    if (dest_asm) {
+        if (run_codegen(asm_module ? *asm_module : llvm_module, *dest_asm,
+                CodeGenFileType::AssemblyFile, "TargetMachine can't emit an assembly file"))
+        {
+            return true;
+        }
     }
 
     // This must only happen once we know we've succeeded and will be returning `false`, because

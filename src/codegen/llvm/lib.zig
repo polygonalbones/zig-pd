@@ -338,16 +338,14 @@ pub fn emit(
         context.setOptBisectLimit(comp.llvm_opt_bisect_limit);
     }
 
-    // Unfortunately, LLVM shits the bed when we ask for both binary and assembly.
-    // So we call the entire pipeline multiple times if this is requested.
     var time_report_c_str: ?[*:0]u8 = null;
     defer if (time_report_c_str) |time_report| bindings.disposeMessage(time_report);
     var llvm_ir_c_str: ?[*:0]u8 = null;
     defer if (llvm_ir_c_str) |llvm_ir| bindings.disposeMessage(llvm_ir);
-    var lowered_options: bindings.TargetMachine.EmitOptions = .{
+    const lowered_options: bindings.TargetMachine.EmitOptions = .{
         .is_debug = optimize_mode == .debug,
         .is_small = optimize_mode == .small,
-        .time_report_out = null, // set below to make sure it's only set for a single `emitToFile`
+        .time_report_out = if (comp.time_report != null) &time_report_c_str else null,
         .tsan = comp.config.any_sanitize_thread,
         .lto = switch (comp.config.lto) {
             .none => .None,
@@ -364,7 +362,7 @@ pub fn emit(
         // one such function.
         // TODO: Cleanup once https://github.com/llvm/llvm-project/issues/247938 is fixed.
         .allow_machine_outliner = !target.cpu.arch.isRiscv() and options.any_minsize,
-        .asm_filename = null,
+        .asm_filename = if (options.asm_path) |x| x.ptr else null,
         .bin_filename = if (options.bin_path) |x| x.ptr else null,
         .llvm_ir_filename = if (options.opt_ir_path) |x| x.ptr else null,
         .bitcode_filename = if (options.opt_bc_path) |x| x.ptr else null,
@@ -398,19 +396,6 @@ pub fn emit(
             .CollectControlFlow = false,
         },
     };
-    if (options.asm_path != null and options.bin_path != null) {
-        if (target_machine.emitToFile(module, &error_message, &lowered_options)) {
-            return diags.fail("LLVM failed to emit bin={s} ir={s}: {s}", .{
-                emit_bin_msg, opt_llvm_ir_msg, error_message,
-            });
-        }
-        lowered_options.bin_filename = null;
-        lowered_options.llvm_ir_filename = null;
-        lowered_options.bitcode_filename = null;
-        lowered_options.llvm_ir_out = null;
-    }
-    if (comp.time_report) |_| lowered_options.time_report_out = &time_report_c_str;
-    lowered_options.asm_filename = if (options.asm_path) |x| x.ptr else null;
     if (target_machine.emitToFile(module, &error_message, &lowered_options)) {
         defer bindings.disposeMessage(error_message);
         return diags.fail("LLVM failed to emit asm={s} bin={s} ir={s} bc={s}: {s}", .{
