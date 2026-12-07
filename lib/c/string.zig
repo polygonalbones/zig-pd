@@ -146,18 +146,57 @@ fn strrchr(str: [*:0]const c_char, value: c_int) callconv(.c) ?[*:0]c_char {
     return @constCast(str[std.mem.findScalarLast(u8, str_u8[0 .. std.mem.len(str_u8) + 1], @truncate(@as(c_uint, @bitCast(value)))) orelse return null ..]);
 }
 
+fn buildNeedleBitset(bytes: [*:0]const u8) std.bit_set.Array(usize, 256) {
+    var bitset: std.bit_set.Array(usize, 256) = .empty;
+    var p = bytes;
+    while (p[0] != 0) : (p = p[1..]) {
+        bitset.set(p[0]);
+    }
+    return bitset;
+}
+
 fn strcspn(dst: [*:0]const c_char, values: [*:0]const c_char) callconv(.c) usize {
-    const dst_slice = std.mem.span(@as([*:0]const u8, @ptrCast(dst)));
-    return std.mem.findAny(u8, dst_slice, std.mem.span(@as([*:0]const u8, @ptrCast(values)))) orelse dst_slice.len;
+    const dst_u8: [*:0]const u8 = @ptrCast(dst);
+    const values_u8: [*:0]const u8 = @ptrCast(values);
+
+    if (values_u8[0] == 0 or values_u8[1] == 0) return strchrnul(dst, values_u8[0]) - dst;
+
+    const bitset = buildNeedleBitset(values_u8);
+
+    var p = dst_u8;
+    // TODO: investigate isSet taking the bitset by-value causes a copy of the bitset.
+    // musl accesses the bitset by-pointer instead.
+    while (p[0] != 0 and !bitset.isSet(p[0])) : (p = p[1..]) {}
+    return p - dst_u8;
 }
 
 fn strspn(dst: [*:0]const c_char, values: [*:0]const c_char) callconv(.c) usize {
-    const dst_slice = std.mem.span(@as([*:0]const u8, @ptrCast(dst)));
-    return std.mem.findNone(u8, dst_slice, std.mem.span(@as([*:0]const u8, @ptrCast(values)))) orelse dst_slice.len;
+    const dst_u8: [*:0]const u8 = @ptrCast(dst);
+    const values_u8: [*:0]const u8 = @ptrCast(values);
+
+    if (values_u8[0] == 0) return 0;
+    if (values_u8[1] == 0) {
+        var p = dst_u8;
+        // finds the repetition count of the first character in dst.
+        // N.B. values_u8[0] can not be 0 here, therefore it won't count
+        // the repetitions of the nul byte.
+        while (p[0] == values_u8[0]) : (p = p[1..]) {}
+        return p - dst_u8;
+    }
+
+    const bitset = buildNeedleBitset(values_u8);
+
+    var p = dst_u8;
+    // TODO: investigate isSet taking the bitset by-value causes a copy of the bitset.
+    // musl accesses the bitset by-pointer instead.
+    while (p[0] != 0 and bitset.isSet(p[0])) : (p = p[1..]) {}
+    return p - dst_u8;
 }
 
 fn strpbrk(haystack: [*:0]const c_char, needle: [*:0]const c_char) callconv(.c) ?[*:0]c_char {
-    return @constCast(haystack[std.mem.findAny(u8, std.mem.span(@as([*:0]const u8, @ptrCast(haystack))), std.mem.span(@as([*:0]const u8, @ptrCast(needle)))) orelse return null ..]);
+    var haystack_u8: [*:0]const u8 = @ptrCast(haystack);
+    haystack_u8 = haystack_u8[strcspn(haystack, needle)..];
+    return if (haystack_u8.* == 0) null else @ptrCast(@constCast(haystack_u8));
 }
 
 fn strstr(haystack: [*:0]const c_char, needle: [*:0]const c_char) callconv(.c) ?[*:0]c_char {
@@ -192,25 +231,28 @@ fn strndup(str: [*:0]const c_char, n: usize) callconv(.c) ?[*:0]c_char {
 // strlen is in compiler_rt
 
 fn strtok_r(noalias maybe_str: ?[*:0]c_char, noalias values: [*:0]const c_char, noalias state: *?[*:0]c_char) callconv(.c) ?[*:0]c_char {
-    const str = if (maybe_str) |str|
-        str
+    var str: [*:0]const u8 = if (maybe_str) |str|
+        @ptrCast(str)
     else if (state.*) |state_str|
-        state_str
+        @ptrCast(state_str)
     else
         return null;
 
-    const str_bytes = std.mem.span(@as([*:0]u8, @ptrCast(str)));
-    const values_bytes = std.mem.span(@as([*:0]const u8, @ptrCast(values)));
-    const tok_start = std.mem.findNone(u8, str_bytes, values_bytes) orelse return null;
-
-    if (std.mem.findAnyPos(u8, str_bytes, tok_start, values_bytes)) |tok_end| {
-        str[tok_end] = 0;
-        state.* = str[tok_end + 1 ..];
-    } else {
-        state.* = str[str_bytes.len..];
+    str += strspn(@ptrCast(str), values);
+    if (str[0] == 0) {
+        state.* = null;
+        return null;
     }
 
-    return str[tok_start..];
+    const new_state = str + strcspn(@ptrCast(str), values);
+    if (new_state[0] != 0) {
+        new_state[0] = 0;
+        new_state = new_state[1..];
+        state.* = new_state;
+    } else {
+        state.* = null;
+    }
+    return str;
 }
 
 fn stpcpy(noalias dst: [*]c_char, noalias src: [*:0]const c_char) callconv(.c) [*]c_char {
@@ -243,15 +285,13 @@ fn memmem(haystack: *const anyopaque, haystack_len: usize, needle: *const anyopa
 
 fn strsep(maybe_str: *?[*:0]c_char, values: [*:0]const c_char) callconv(.c) ?[*]c_char {
     if (maybe_str.*) |str| {
-        const values_bytes = std.mem.span(@as([*:0]const u8, @ptrCast(values)));
-        const str_bytes = std.mem.span(@as([*:0]u8, @ptrCast(str)));
-        const found = std.mem.findAny(u8, str_bytes, values_bytes) orelse {
-            maybe_str.* = null;
-            return str;
-        };
-
-        str[found] = 0;
-        maybe_str.* = str[found + 1 ..];
+        const index = strcspn(str, values);
+        var end: ?[*:0]u8 = str + index;
+        if (end[0] != 0) {
+            end[0] = 0;
+            end = end[1..];
+        } else end = null;
+        maybe_str.* = end;
         return str;
     }
 
@@ -296,15 +336,71 @@ fn explicit_bzero(ptr: *anyopaque, len: usize) callconv(.c) void {
 }
 
 fn strchrnul(str: [*:0]const c_char, value: c_int) callconv(.c) [*:0]c_char {
-    const str_u8: [*:0]const u8 = @ptrCast(str);
-    const len = std.mem.len(str_u8);
+    var str_u8: [*:0]const u8 = @ptrCast(str);
+    if (value == 0) return std.mem.len(str_u8);
 
-    if (value == 0) return @constCast(str + len);
-    return @constCast(str[std.mem.findScalar(u8, str_u8[0..len], @truncate(@as(c_uint, @bitCast(value)))) orelse len ..]);
+    const value_u8: u8 = @truncate(@as(c_uint, @bitCast(value)));
+
+    while (str_u8[0] != 0 and str_u8[0] != value_u8) : (str_u8 = str_u8[1..]) {}
+    return @ptrCast(str_u8);
+}
+
+fn findIgnoreCasePosLinearZ(haystack: [*:0]const u8, needle: []const u8) ?[*:0]const u8 {
+    var i: usize = 0;
+    while (haystack[i] != 0) : (i += 1) {
+        if (eqlIgnoreCaseZ(haystack, needle)) return i;
+    }
+    return null;
 }
 
 fn strcasestr(haystack: [*:0]const c_char, needle: [*:0]const c_char) callconv(.c) ?[*:0]c_char {
-    return @constCast(haystack[std.ascii.findIgnoreCase(std.mem.span(@as([*:0]const u8, @ptrCast(haystack))), std.mem.span(@as([*:0]const u8, @ptrCast(needle)))) orelse return null ..]);
+    const needle_u8_span = std.mem.span(@as([*:0]const u8, @ptrCast(needle)));
+
+    if (needle_u8_span.len == 0)
+        return @constCast(haystack);
+
+    if (needle_u8_span.len == 0) return haystack;
+
+    const FAST_PATH_LIMIT = 52;
+
+    // TODO: investigate, this strlen has a nonzero overhead so FAST_PATH_LIMIT should
+    // probably be reduced or even eliminated as opposed to std.ascii.findIgnoreCase which knows the
+    // slice lengths up-front. this strnlen causes haystacks under FAST_PATH_LIMIT to
+    // have O(haystack * 2) complexity
+    const haystack_prefix_len = strnlen(haystack, FAST_PATH_LIMIT);
+    if (haystack_prefix_len < FAST_PATH_LIMIT or needle.len <= 4)
+        return @ptrCast(@constCast(findIgnoreCasePosLinearZ(haystack, needle_u8_span)));
+
+    // inlined boyerMooreHorspoolPreprocessIgnoreCase because it is not pub.
+    var table: [256]usize = undefined;
+    {
+        for (&table) |*char| {
+            char.* = needle_u8_span.len;
+        }
+
+        var i: usize = 0;
+        // The last item is intentionally ignored and the skip size will be pattern.len.
+        // This is the standard way Boyer-Moore-Horspool is implemented.
+        while (i < needle_u8_span.len - 1) : (i += 1) {
+            table[std.ascii.toLower(needle_u8_span[i])] = needle_u8_span.len - 1 - i;
+        }
+    }
+
+    var p: [*:0]const u8 = @ptrCast(haystack);
+    while (p[0] != null) {
+        if (eqlIgnoreCaseZ(haystack, needle_u8_span)) return @ptrCast(@constCast(p));
+        p = p[table[std.ascii.toLower(haystack[needle.len - 1])]..];
+    }
+
+    return null;
+}
+
+fn eqlIgnoreCaseZ(a: [*:0]const u8, b: []const u8) bool {
+    var i = 0;
+    while (a[i] != 0) : (i += 1) {
+        if (std.ascii.toLower(a[i]) != std.ascii.toLower(b[i])) return false;
+    }
+    return i == b.len;
 }
 
 fn memrchr(ptr: *const anyopaque, value: c_int, len: usize) callconv(.c) ?*anyopaque {
