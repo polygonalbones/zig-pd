@@ -1398,6 +1398,21 @@ pub const lastIndexOfAny = findLastAny;
 /// Returns null if no values are found.
 pub fn findLastAny(comptime T: type, slice: []const T, values: []const T) ?usize {
     var i: usize = slice.len;
+
+    if (T == u8) {
+        if (values.len >= 2) {
+            // specifically for u8, we can treat values as a set since the entire set
+            // can be stored in just 32 bytes (256 bits) and addressed in O(1) to
+            // reduce the worse-case complexity from O(slice * values) to O(slice)
+            const bitset = buildBitsetOfBytes(values);
+            while (i != 0) {
+                i -= 1;
+                if (bitset.isSet(slice[i])) return i;
+            }
+            return null;
+        }
+    }
+
     while (i != 0) {
         i -= 1;
         for (values) |value| {
@@ -1410,10 +1425,34 @@ pub fn findLastAny(comptime T: type, slice: []const T, values: []const T) ?usize
 /// Deprecated in favor of `findAnyPos`.
 pub const indexOfAnyPos = findAnyPos;
 
+fn buildBitsetOfBytes(bytes: []const u8) std.bit_set.Array(usize, 256) {
+    var bitset: std.bit_set.Array(usize, 256) = .empty;
+
+    for (bytes) |byte| {
+        bitset.set(byte);
+    }
+
+    return bitset;
+}
+
 /// Linear search for the index of any value in the provided list inside a slice, starting from a given position.
 /// Returns null if no values are found.
 pub fn findAnyPos(comptime T: type, slice: []const T, start_index: usize, values: []const T) ?usize {
     if (start_index >= slice.len) return null;
+
+    if (T == u8) {
+        if (values.len >= 2) {
+            // specifically for u8, we can treat values as a set since the entire set
+            // can be stored in just 32 bytes (256 bits) and addressed in O(1) to
+            // reduce the worse-case complexity from O(slice * values) to O(slice)
+            const bitset = buildBitsetOfBytes(values);
+            for (slice[start_index..], start_index..) |c, i| {
+                if (bitset.isSet(c)) return i;
+            }
+            return null;
+        }
+    }
+
     for (slice[start_index..], start_index..) |c, i| {
         for (values) |value| {
             if (c == value) return i;
@@ -1469,6 +1508,22 @@ pub const indexOfNonePos = findNonePos;
 /// Comparable to `strspn` in the C standard library.
 pub fn findNonePos(comptime T: type, slice: []const T, start_index: usize, values: []const T) ?usize {
     if (start_index >= slice.len) return null;
+
+    if (T == u8) {
+        if (values.len >= 2) {
+            // specifically for u8, we can treat values as a set since the entire set
+            // can be stored in just 32 bytes (256 bits) and addressed in O(1) to
+            // reduce the worse-case complexity from O(slice * values) to O(slice)
+            const bitset = buildBitsetOfBytes(values);
+            outer: for (slice[start_index..], start_index..) |c, i| {
+                if (bitset.isSet(c)) continue :outer;
+                return i;
+            }
+
+            return null;
+        }
+    }
+
     outer: for (slice[start_index..], start_index..) |c, i| {
         for (values) |value| {
             if (c == value) continue :outer;
