@@ -4808,7 +4808,7 @@ fn airAlloc(cg: *CodeGen, inst: Air.Inst.Index) !?Id {
 
     if (child_ty.zigTypeTag(zcu) == .pointer and !child_ty.isSlice(zcu)) {
         const as = child_ty.ptrAddressSpace(zcu);
-        if (target_util.addrSpaceIsLogical(target, as) and cg.storageClass(as) == .function) {
+        if (target_util.addrSpaceIsLogical(target, as)) {
             const result_id = cg.allocId();
             try cg.tracked_allocas.put(cg.gpa, result_id, null);
             return result_id;
