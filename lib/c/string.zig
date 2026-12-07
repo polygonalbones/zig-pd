@@ -133,11 +133,13 @@ fn __strxfrm_l(noalias dst: ?[*]c_char, noalias src: [*:0]const c_char, max: usi
 }
 
 fn strchr(str: [*:0]const c_char, value: c_int) callconv(.c) ?[*:0]c_char {
-    const str_u8: [*:0]const u8 = @ptrCast(str);
-    const len = std.mem.len(str_u8);
+    var str_u8: [*:0]const u8 = @ptrCast(str);
+    if (value == 0) return std.mem.len(str_u8);
 
-    if (value == 0) return @constCast(str + len);
-    return @constCast(str[std.mem.findScalar(u8, str_u8[0..len], @truncate(@as(c_uint, @bitCast(value)))) orelse return null ..]);
+    const value_u8: u8 = @truncate(@as(c_uint, @bitCast(value)));
+
+    while (str_u8[0] != 0 and str_u8[0] != value_u8) : (str_u8 = str_u8[1..]) {}
+    return if (str_u8[0] == 0) null else str_u8;
 }
 
 fn strrchr(str: [*:0]const c_char, value: c_int) callconv(.c) ?[*:0]c_char {
@@ -194,13 +196,31 @@ fn strspn(dst: [*:0]const c_char, values: [*:0]const c_char) callconv(.c) usize 
 }
 
 fn strpbrk(haystack: [*:0]const c_char, needle: [*:0]const c_char) callconv(.c) ?[*:0]c_char {
-    var haystack_u8: [*:0]const u8 = @ptrCast(haystack);
-    haystack_u8 = haystack_u8[strcspn(haystack, needle)..];
+    const haystack_u8 = @as([*:0]const u8, @ptrCast(haystack))[strcspn(haystack, needle)..];
     return if (haystack_u8.* == 0) null else @ptrCast(@constCast(haystack_u8));
 }
 
 fn strstr(haystack: [*:0]const c_char, needle: [*:0]const c_char) callconv(.c) ?[*:0]c_char {
-    return @constCast(haystack[std.mem.find(u8, std.mem.span(@as([*:0]const u8, @ptrCast(haystack))), std.mem.span(@as([*:0]const u8, @ptrCast(needle)))) orelse return null ..]);
+    const haystack_u8: [*:0]const u8 = @ptrCast(haystack);
+    const needle_u8: [*:0]const u8 = @ptrCast(needle);
+    const needle_len = std.mem.len(needle_u8);
+
+    if (needle_len == 0)
+        return @constCast(haystack);
+
+    if (needle_len == 1) {
+        var p = haystack_u8;
+        while (p[0] != 0 and p[0] != needle_u8[0]) : (p = p[1..]) {}
+        if (p[0] == 0) return null;
+        return p;
+    }
+
+    var p = haystack_u8;
+    while (p[0] != 0) {
+        if (std.mem.boundedOrderZ(u8, p, needle_u8, needle_len) == .eq) return @ptrCast(@constCast(p));
+        p = p[1..];
+    }
+    return null;
 }
 
 fn strtok(noalias maybe_str: ?[*:0]c_char, noalias values: [*:0]const c_char) callconv(.c) ?[*:0]c_char {
@@ -244,11 +264,10 @@ fn strtok_r(noalias maybe_str: ?[*:0]c_char, noalias values: [*:0]const c_char, 
         return null;
     }
 
-    const new_state = str + strcspn(@ptrCast(str), values);
-    if (new_state[0] != 0) {
-        new_state[0] = 0;
-        new_state = new_state[1..];
-        state.* = new_state;
+    var next_state = str + strcspn(@ptrCast(str), values);
+    if (next_state[0] != 0) {
+        next_state[0] = 0;
+        state.* = next_state[1..];
     } else {
         state.* = null;
     }
@@ -345,62 +364,28 @@ fn strchrnul(str: [*:0]const c_char, value: c_int) callconv(.c) [*:0]c_char {
     return @ptrCast(str_u8);
 }
 
-fn findIgnoreCasePosLinearZ(haystack: [*:0]const u8, needle: []const u8) ?[*:0]const u8 {
-    var i: usize = 0;
-    while (haystack[i] != 0) : (i += 1) {
-        if (eqlIgnoreCaseZ(haystack, needle)) return i;
-    }
-    return null;
-}
-
 fn strcasestr(haystack: [*:0]const c_char, needle: [*:0]const c_char) callconv(.c) ?[*:0]c_char {
-    const needle_u8_span = std.mem.span(@as([*:0]const u8, @ptrCast(needle)));
+    const haystack_u8: [*:0]const u8 = @ptrCast(haystack);
+    const needle_u8: [*:0]const u8 = @ptrCast(needle);
+    const needle_len = std.mem.len(needle_u8);
 
-    if (needle_u8_span.len == 0)
+    if (needle_len == 0)
         return @constCast(haystack);
 
-    if (needle_u8_span.len == 0) return haystack;
-
-    const FAST_PATH_LIMIT = 52;
-
-    // TODO: investigate, this strlen has a nonzero overhead so FAST_PATH_LIMIT should
-    // probably be reduced or even eliminated as opposed to std.ascii.findIgnoreCase which knows the
-    // slice lengths up-front. this strnlen causes haystacks under FAST_PATH_LIMIT to
-    // have O(haystack * 2) complexity
-    const haystack_prefix_len = strnlen(haystack, FAST_PATH_LIMIT);
-    if (haystack_prefix_len < FAST_PATH_LIMIT or needle.len <= 4)
-        return @ptrCast(@constCast(findIgnoreCasePosLinearZ(haystack, needle_u8_span)));
-
-    // inlined boyerMooreHorspoolPreprocessIgnoreCase because it is not pub.
-    var table: [256]usize = undefined;
-    {
-        for (&table) |*char| {
-            char.* = needle_u8_span.len;
-        }
-
-        var i: usize = 0;
-        // The last item is intentionally ignored and the skip size will be pattern.len.
-        // This is the standard way Boyer-Moore-Horspool is implemented.
-        while (i < needle_u8_span.len - 1) : (i += 1) {
-            table[std.ascii.toLower(needle_u8_span[i])] = needle_u8_span.len - 1 - i;
-        }
+    if (needle_len == 1) {
+        var p = haystack_u8;
+        const lower_needle = std.ascii.toLower(needle_u8[0]);
+        while (p[0] != 0 and std.ascii.toLower(p[0]) != lower_needle) : (p = p[1..]) {}
+        if (p[0] == 0) return null;
+        return p;
     }
 
-    var p: [*:0]const u8 = @ptrCast(haystack);
-    while (p[0] != null) {
-        if (eqlIgnoreCaseZ(haystack, needle_u8_span)) return @ptrCast(@constCast(p));
-        p = p[table[std.ascii.toLower(haystack[needle.len - 1])]..];
+    var p = haystack_u8;
+    while (p[0] != 0) {
+        if (std.ascii.boundedOrderIgnoreCaseZ(p, needle_u8, needle_len) == .eq) return @ptrCast(@constCast(p));
+        p = p[1..];
     }
-
     return null;
-}
-
-fn eqlIgnoreCaseZ(a: [*:0]const u8, b: []const u8) bool {
-    var i = 0;
-    while (a[i] != 0) : (i += 1) {
-        if (std.ascii.toLower(a[i]) != std.ascii.toLower(b[i])) return false;
-    }
-    return i == b.len;
 }
 
 fn memrchr(ptr: *const anyopaque, value: c_int, len: usize) callconv(.c) ?*anyopaque {
