@@ -72,6 +72,8 @@ pub const Os = struct {
 
         ashetos,
 
+        zos,
+
         pub inline fn isDarwin(tag: Tag) bool {
             return switch (tag) {
                 .driverkit,
@@ -202,6 +204,8 @@ pub const Os = struct {
                 .vulkan,
 
                 .tios,
+
+                .zos,
                 => .semver,
 
                 .hurd => .hurd,
@@ -720,6 +724,12 @@ pub const Os = struct {
                         .max = .{ .major = 1, .minor = 4, .patch = 366 },
                     },
                 },
+                .zos => .{
+                    .semver = .{
+                        .min = .{ .major = 3, .minor = 1, .patch = 0 },
+                        .max = .{ .major = 3, .minor = 2, .patch = 0 },
+                    },
+                },
             };
         }
     };
@@ -844,6 +854,8 @@ pub const Abi = enum {
 
     ohos,
     ohossf,
+
+    xplink,
 
     /// Deprecated; will be removed in 0.19.0. Use `.n32`.
     pub const abin32: Abi = .n32;
@@ -973,6 +985,7 @@ pub const Abi = enum {
             .psp => .f32,
             .ps3 => .ilp32,
             .emscripten => .musl,
+            .zos => .xplink,
 
             .illumos,
             .fuchsia,
@@ -1119,6 +1132,7 @@ pub const Abi = enum {
             .ohos,
             .simulator,
             .x32,
+            .xplink,
             => .hard64,
         };
     }
@@ -1131,6 +1145,8 @@ pub const ObjectFormat = enum {
     coff,
     /// The Executable and Linkable Format used by many Unixes.
     elf,
+    /// The Generalized Object File Format used by z/OS.
+    goff,
     /// The Intel HEX format for storing binary code in ASCII text.
     hex,
     /// LLVM binary intermediate representation.
@@ -1152,7 +1168,7 @@ pub const ObjectFormat = enum {
         return switch (of) {
             .c => ".c",
             .coff => ".obj",
-            .elf, .macho, .wasm => ".o",
+            .elf, .goff, .macho, .wasm => ".o",
             .hex => ".ihex",
             .llvmbc => ".bc",
             .llvmir => ".ll",
@@ -1167,6 +1183,7 @@ pub const ObjectFormat = enum {
             .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => .macho,
             .plan9 => .plan9,
             .uefi, .windows => .coff,
+            .zos => .goff,
             else => switch (arch) {
                 .spirv32, .spirv64 => .spirv,
                 .wasm32, .wasm64 => .wasm,
@@ -2301,6 +2318,7 @@ pub const Cpu = struct {
 
                 .s390x_sysv,
                 .s390x_sysv_vx,
+                .s390x_xplink,
                 => &.{.s390x},
 
                 .sh_gnu,
@@ -2507,7 +2525,10 @@ pub const Cpu = struct {
                 .powerpc64le => &powerpc.cpu.pwr8,
                 .riscv32, .riscv32be => &riscv.cpu.rv32gc,
                 .riscv64, .riscv64be => &riscv.cpu.rv64gc,
-                .s390x => &s390x.cpu.arch11,
+                .s390x => switch (os.tag) {
+                    .zos => &s390x.cpu.arch12,
+                    else => &s390x.cpu.arch11,
+                },
                 .sh, .sheb => switch (os.tag) {
                     .netbsd => &sh.cpu.sh3,
                     else => &sh.cpu.sh4,
@@ -2697,6 +2718,7 @@ pub fn requiresLibC(target: *const Target) bool {
         .haiku,
         .serenity,
         .emscripten,
+        .zos,
         => true,
 
         // Android API levels prior to 29 did not have native TLS support. For these API levels, TLS
@@ -2908,6 +2930,7 @@ pub const DynamicLinker = struct {
 
             .tios,
             .ashetos,
+            .zos,
             => .none,
         };
     }
@@ -3381,6 +3404,7 @@ pub const DynamicLinker = struct {
 
             .tios,
             .ashetos,
+            .zos,
             => none,
         } catch unreachable;
     }
@@ -3950,6 +3974,14 @@ pub fn cTypeBitSize(target: *const Target, c_type: CType) ?u16 {
         },
 
         .opengl => null,
+
+        .zos => switch (c_type) {
+            .char => 8,
+            .short, .ushort => 16,
+            .int, .uint, .float => 32,
+            .long, .ulong, .longlong, .ulonglong, .double => 64,
+            .longdouble => 128,
+        },
     };
 }
 
@@ -4261,7 +4293,10 @@ pub fn cCallingConvention(target: *const Target) ?std.builtin.CallingConvention 
         .msp430 => .{ .msp430_eabi = .{} },
         .or1k => .{ .or1k_sysv = .{} },
         .propeller => .{ .propeller_sysv = .{} },
-        .s390x => .{ .s390x_sysv = .{} },
+        .s390x => if (target.abi == .xplink)
+            .{ .s390x_xplink = .{} }
+        else
+            .{ .s390x_sysv = .{} },
         .sh, .sheb => .{ .sh_gnu = .{} },
         .ve => .{ .ve_sysv = .{} },
         .xcore => .{ .xcore_xs1 = .{} },

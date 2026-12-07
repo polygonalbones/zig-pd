@@ -4319,6 +4319,7 @@ pub fn toLlvmCallConvTag(cc_tag: std.lang.CallingConvention.Tag, target: *const 
         .propeller_sysv,
         .s390x_sysv,
         .s390x_sysv_vx,
+        .s390x_xplink,
         .sh_gnu,
         .sh_renesas,
         .sh_interrupt,

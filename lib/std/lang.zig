@@ -359,6 +359,7 @@ pub const CallingConvention = union(enum(u8)) {
     // Calling conventions for the `s390x` architecture.
     s390x_sysv: CommonOptions,
     s390x_sysv_vx: CommonOptions,
+    s390x_xplink: CommonOptions,
 
     // Calling conventions for the `sh`/`sheb` architecture.
     sh_gnu: CommonOptions,

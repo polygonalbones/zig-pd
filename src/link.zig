@@ -544,6 +544,7 @@ pub const File = struct {
         }
         switch (Tag.fromObjectFormat(comp.root_mod.resolved_target.result.ofmt, comp.config.use_new_linker)) {
             .plan9 => return error.UnsupportedObjectFormat,
+            .goff => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
                 const ptr = try tag.Type().open(arena, comp, emit, options);
@@ -568,6 +569,7 @@ pub const File = struct {
         }
         switch (Tag.fromObjectFormat(comp.root_mod.resolved_target.result.ofmt, comp.config.use_new_linker)) {
             .plan9 => return error.UnsupportedObjectFormat,
+            .goff => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
                 const ptr = try tag.Type().createEmpty(arena, comp, emit, options);
@@ -686,7 +688,7 @@ pub const File = struct {
                     .mode = .write_only,
                 });
             },
-            .plan9 => unreachable,
+            .plan9, .goff => unreachable,
             .spork8 => dev.check(.spork8_linker),
         }
     }
@@ -772,7 +774,7 @@ pub const File = struct {
                 base.file = null;
             },
             .c, .spirv => dev.checkAny(&.{ .c_linker, .spirv_linker }),
-            .plan9 => unreachable,
+            .plan9, .goff => unreachable,
             .spork8 => dev.check(.spork8_linker),
         }
     }
@@ -808,6 +810,7 @@ pub const File = struct {
             .lld => unreachable,
             .spirv => unreachable,
             .c => unreachable,
+            .goff => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
                 return @as(*tag.Type(), @fieldParentPtr("base", base)).getGlobalSymbol(name, lib_name);
@@ -858,6 +861,7 @@ pub const File = struct {
             .lld => unreachable,
             .llvm => unreachable,
             .plan9 => unreachable,
+            .goff => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
                 return @as(*tag.Type(), @fieldParentPtr("base", base)).updateNav(pt, nav_index);
@@ -894,6 +898,7 @@ pub const File = struct {
             .lld => unreachable,
             .llvm => unreachable,
             .plan9 => unreachable,
+            .goff => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
                 return @as(*tag.Type(), @fieldParentPtr("base", base)).updateFunc(pt, func_index, mir);
@@ -930,6 +935,7 @@ pub const File = struct {
             .lld => unreachable,
             .llvm => unreachable,
             .plan9 => unreachable,
+            .goff => unreachable,
             .spirv => {},
             .coff => {},
             .macho2 => {},
@@ -975,6 +981,7 @@ pub const File = struct {
         switch (base.tag) {
             .llvm => {},
             .plan9 => unreachable,
+            .goff => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
                 @as(*tag.Type(), @fieldParentPtr("base", base)).deinit();
@@ -1038,6 +1045,7 @@ pub const File = struct {
         switch (base.tag) {
             .llvm => {},
             .plan9 => unreachable,
+            .goff => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
                 return @as(*tag.Type(), @fieldParentPtr("base", base)).flush(arena, tid, prog_node);
@@ -1066,6 +1074,7 @@ pub const File = struct {
             .lld => unreachable,
             .llvm => unreachable,
             .plan9 => unreachable,
+            .goff => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
                 return @as(*tag.Type(), @fieldParentPtr("base", base)).updateExports(pt, export_indices);
@@ -1097,6 +1106,7 @@ pub const File = struct {
             .wasm => unreachable,
             .plan9 => unreachable,
             .spork8 => unreachable,
+            .goff => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
                 return @as(*tag.Type(), @fieldParentPtr("base", base)).relocSymAddr(reloc_info);
@@ -1120,6 +1130,7 @@ pub const File = struct {
             .wasm => unreachable,
             .plan9 => unreachable,
             .spork8 => unreachable,
+            .goff => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
                 return @as(*tag.Type(), @fieldParentPtr("base", base)).uavSymbol(pt, uav_val, uav_align);
@@ -1138,6 +1149,7 @@ pub const File = struct {
             .wasm => unreachable,
             .plan9 => unreachable,
             .spork8 => unreachable,
+            .goff => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
                 return @as(*tag.Type(), @fieldParentPtr("base", base)).navSymbol(nav);
@@ -1164,6 +1176,7 @@ pub const File = struct {
             .lld,
             .llvm,
             .spork8,
+            .goff,
             => return .unimplemented,
             inline else => |tag| {
                 dev.check(tag.devFeature());
@@ -1279,7 +1292,7 @@ pub const File = struct {
                 dev.check(tag.devFeature());
                 return @as(*tag.Type(), @fieldParentPtr("base", base)).loadInput(input);
             },
-            .c, .spork8, .plan9, .lld, .llvm => {},
+            .c, .spork8, .plan9, .goff, .lld, .llvm => {},
         }
     }
 
@@ -1392,6 +1405,7 @@ pub const File = struct {
         coff,
         elf,
         elf2,
+        goff,
         llvm,
         macho,
         macho2,
@@ -1414,7 +1428,7 @@ pub const File = struct {
                 .wasm => Wasm,
                 .spirv => Spirv,
                 .lld => Lld,
-                .plan9 => unreachable,
+                .goff, .plan9 => unreachable,
                 .spork8 => Spork8,
             };
         }
@@ -1423,6 +1437,7 @@ pub const File = struct {
             return switch (ofmt) {
                 .coff => .coff,
                 .elf => if (use_new_linker) .elf2 else .elf,
+                .goff => .goff,
                 .llvmbc, .llvmir => .llvm,
                 .macho => if (use_new_linker) .macho2 else .macho,
                 .wasm => .wasm,

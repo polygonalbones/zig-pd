@@ -8557,6 +8557,7 @@ const calling_conventions_supporting_var_args = [_]std.lang.CallingConvention.Ta
     .or1k_sysv,
     .s390x_sysv,
     .s390x_sysv_vx,
+    .s390x_xplink,
     .sh_gnu,
     .sh_renesas,
     .ve_sysv,

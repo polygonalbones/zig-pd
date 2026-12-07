@@ -310,6 +310,7 @@ pub fn tripleForTarget(allocator: Allocator, target: *const std.Target) ![]const
         .serenity => "serenity",
         .vulkan => "vulkan",
         .managarm => "managarm",
+        .zos => "zos",
 
         .freestanding,
         .opencl, // https://llvm.org/docs/SPIRVUsage.html#target-triples
@@ -394,6 +395,8 @@ pub fn tripleForTarget(allocator: Allocator, target: *const std.Target) ![]const
             "unknown",
         .simulator => "simulator",
         .x32, .x32sf => "muslx32", // https://github.com/ziglang/zig/issues/25649
+
+        .xplink => "xplink",
 
         .call0,
         .f32,
@@ -556,7 +559,10 @@ pub const DataLayout = struct {
                 "E-m:e-p:64:64-i64:64-i128:128-n32:64-S64"
             else
                 "E-m:e-p:64:64-i64:64-i128:128-n32:64-S128",
-            .s390x => "E-S64-m:e-i1:8:16-i8:8:16-i64:64-f128:64-v128:64-a:8:16-n32:64",
+            .s390x => if (target.os.tag == .zos)
+                "E-S64-m:l-p1:32:32-i1:8:16-i8:8:16-i64:64-f128:64-v128:64-a:8:16-n32:64"
+            else
+                "E-S64-m:e-i1:8:16-i8:8:16-i64:64-f128:64-v128:64-a:8:16-n32:64",
             .sparc => "E-m:e-p:32:32-i64:64-i128:128-f128:64-n32-S64",
             .sparc64 => "E-m:e-i64:64-i128:128-n32:64-S128",
             .spirv32 => switch (target.os.tag) {

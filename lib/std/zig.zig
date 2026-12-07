@@ -270,6 +270,20 @@ pub fn binNameAlloc(allocator: Allocator, options: BinNameOptions) error{OutOfMe
                 options.os_tag.libPrefix(options.abi), root_name,
             }),
         },
+        .goff => switch (options.output_mode) {
+            .Exe => return allocator.dupe(u8, root_name),
+            .Lib => {
+                switch (options.link_mode orelse .static) {
+                    .static => return std.fmt.allocPrint(allocator, "{s}{s}.a", .{
+                        options.os_tag.libPrefix(options.abi), root_name,
+                    }),
+                    .dynamic => return std.fmt.allocPrint(allocator, "{s}{s}.so", .{
+                        options.os_tag.libPrefix(options.abi), root_name,
+                    }),
+                }
+            },
+            .Obj => return std.fmt.allocPrint(allocator, "{s}.o", .{root_name}),
+        },
     }
 }
 

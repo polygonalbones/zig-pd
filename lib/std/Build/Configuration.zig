@@ -2438,6 +2438,8 @@ pub const TargetQuery = struct {
         ohos,
         ohossf,
 
+        xplink,
+
         default,
 
         pub fn init(x: ?std.Target.Abi) @This() {
@@ -2626,6 +2628,7 @@ pub const TargetQuery = struct {
         vulkan,
         tios,
         ashetos,
+        zos,
 
         default,
 
@@ -2647,6 +2650,7 @@ pub const TargetQuery = struct {
         c,
         coff,
         elf,
+        goff,
         hex,
         llvmbc,
         llvmir,
