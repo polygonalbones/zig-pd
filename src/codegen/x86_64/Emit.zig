@@ -3,7 +3,6 @@
 lower: Lower,
 bin_file: *link.File,
 pt: Zcu.PerThread,
-pic: bool,
 atom_id: link.File.AtomId,
 debug_output: link.File.DebugInfoOutput,
 w: *std.Io.Writer,
@@ -37,47 +36,47 @@ pub fn emitMir(emit: *Emit) Error!void {
                 const start_offset: u32 = @intCast(emit.w.end);
                 switch (emit.debug_output) {
                     inline .dwarf, .dwarf2, .eh_frame => |dwarf| switch (lowered_inst.encoding.mnemonic) {
-                        .@".cfi_def_cfa" => try dwarf.genDebugFrame(start_offset, .{ .def_cfa = .{
+                        .@".cfi_def_cfa" => try dwarf.genCfa(start_offset, .{ .def_cfa = .{
                             .reg = lowered_inst.ops[0].reg.dwarfNum(),
                             .off = lowered_inst.ops[1].imm.signed,
                         } }),
-                        .@".cfi_def_cfa_register" => try dwarf.genDebugFrame(start_offset, .{
+                        .@".cfi_def_cfa_register" => try dwarf.genCfa(start_offset, .{
                             .def_cfa_register = lowered_inst.ops[0].reg.dwarfNum(),
                         }),
-                        .@".cfi_def_cfa_offset" => try dwarf.genDebugFrame(start_offset, .{
+                        .@".cfi_def_cfa_offset" => try dwarf.genCfa(start_offset, .{
                             .def_cfa_offset = lowered_inst.ops[0].imm.signed,
                         }),
-                        .@".cfi_adjust_cfa_offset" => try dwarf.genDebugFrame(start_offset, .{
+                        .@".cfi_adjust_cfa_offset" => try dwarf.genCfa(start_offset, .{
                             .adjust_cfa_offset = lowered_inst.ops[0].imm.signed,
                         }),
-                        .@".cfi_offset" => try dwarf.genDebugFrame(start_offset, .{ .offset = .{
+                        .@".cfi_offset" => try dwarf.genCfa(start_offset, .{ .offset = .{
                             .reg = lowered_inst.ops[0].reg.dwarfNum(),
                             .off = lowered_inst.ops[1].imm.signed,
                         } }),
-                        .@".cfi_val_offset" => try dwarf.genDebugFrame(start_offset, .{ .val_offset = .{
+                        .@".cfi_val_offset" => try dwarf.genCfa(start_offset, .{ .val_offset = .{
                             .reg = lowered_inst.ops[0].reg.dwarfNum(),
                             .off = lowered_inst.ops[1].imm.signed,
                         } }),
-                        .@".cfi_rel_offset" => try dwarf.genDebugFrame(start_offset, .{ .rel_offset = .{
+                        .@".cfi_rel_offset" => try dwarf.genCfa(start_offset, .{ .rel_offset = .{
                             .reg = lowered_inst.ops[0].reg.dwarfNum(),
                             .off = lowered_inst.ops[1].imm.signed,
                         } }),
-                        .@".cfi_register" => try dwarf.genDebugFrame(start_offset, .{ .register = .{
+                        .@".cfi_register" => try dwarf.genCfa(start_offset, .{ .register = .{
                             lowered_inst.ops[0].reg.dwarfNum(),
                             lowered_inst.ops[1].reg.dwarfNum(),
                         } }),
-                        .@".cfi_restore" => try dwarf.genDebugFrame(start_offset, .{
+                        .@".cfi_restore" => try dwarf.genCfa(start_offset, .{
                             .restore = lowered_inst.ops[0].reg.dwarfNum(),
                         }),
-                        .@".cfi_undefined" => try dwarf.genDebugFrame(start_offset, .{
+                        .@".cfi_undefined" => try dwarf.genCfa(start_offset, .{
                             .undefined = lowered_inst.ops[0].reg.dwarfNum(),
                         }),
-                        .@".cfi_same_value" => try dwarf.genDebugFrame(start_offset, .{
+                        .@".cfi_same_value" => try dwarf.genCfa(start_offset, .{
                             .same_value = lowered_inst.ops[0].reg.dwarfNum(),
                         }),
-                        .@".cfi_remember_state" => try dwarf.genDebugFrame(start_offset, .remember_state),
-                        .@".cfi_restore_state" => try dwarf.genDebugFrame(start_offset, .restore_state),
-                        .@".cfi_escape" => try dwarf.genDebugFrame(start_offset, .{
+                        .@".cfi_remember_state" => try dwarf.genCfa(start_offset, .remember_state),
+                        .@".cfi_restore_state" => try dwarf.genCfa(start_offset, .restore_state),
+                        .@".cfi_escape" => try dwarf.genCfa(start_offset, .{
                             .escape = lowered_inst.ops[0].bytes,
                         }),
                         else => unreachable,
@@ -100,11 +99,7 @@ pub fn emitMir(emit: *Emit) Error!void {
                     .inst => |inst| .{ .inst = inst },
                     .table => .table,
                     .nav => |nav| {
-                        const symbol_id = try codegen.genNavRef(
-                            emit.bin_file,
-                            emit.pt,
-                            nav,
-                        );
+                        const symbol_id = try emit.bin_file.navSymbol(nav);
                         const target_symbol: RelocInfo.Target.Symbol = if (ip.getNav(nav).getExtern(ip)) |@"extern"| .{
                             .symbol = symbol_id,
                             .is_extern = switch (@"extern".visibility) {
@@ -124,7 +119,7 @@ pub fn emitMir(emit: *Emit) Error!void {
                         }
                     },
                     .uav => |uav| .{ .symbol = .{
-                        .symbol = try emit.bin_file.lowerUav(
+                        .symbol = try emit.bin_file.uavSymbol(
                             emit.pt,
                             uav.val,
                             Type.fromInterned(uav.orig_ty).ptrAlignment(emit.pt.zcu),
@@ -142,7 +137,7 @@ pub fn emitMir(emit: *Emit) Error!void {
                         else if (emit.bin_file.cast(.macho)) |macho_file|
                             @fromBackingInt(@intCast(macho_file.getZigObject().?.getOrCreateMetadataForLazySymbol(macho_file, emit.pt, lazy_sym) catch |err|
                                 return emit.fail("{s} creating lazy symbol", .{@errorName(err)})))
-                        else if (emit.bin_file.cast(.coff2)) |coff|
+                        else if (emit.bin_file.cast(.coff)) |coff|
                             @fromBackingInt(@intCast(@backingInt(try coff.lazySymbol(lazy_sym))))
                         else
                             return emit.fail("lazy symbols unimplemented for {s}", .{@tagName(emit.bin_file.tag)}),
@@ -157,7 +152,7 @@ pub fn emitMir(emit: *Emit) Error!void {
                             .type = .FUNC,
                         }) else if (emit.bin_file.cast(.macho)) |macho_file|
                             @fromBackingInt(@intCast(try macho_file.getGlobalSymbol(extern_func.toSlice(&emit.lower.mir).?, null)))
-                        else if (emit.bin_file.cast(.coff2)) |coff| @fromBackingInt(@intCast(@backingInt(try coff.globalSymbol(.{
+                        else if (emit.bin_file.cast(.coff)) |coff| @fromBackingInt(@intCast(@backingInt(try coff.globalSymbol(.{
                             .name = extern_func.toSlice(&emit.lower.mir).?,
                         })))) else return emit.fail("external symbol unimplemented for {s}", .{@tagName(emit.bin_file.tag)}),
                         .is_extern = true,
@@ -171,7 +166,7 @@ pub fn emitMir(emit: *Emit) Error!void {
                     switch (lowered_inst.encoding.mnemonic) {
                         .call => {
                             reloc.target = .{ .branch = target };
-                            if (target.is_dll_import and emit.bin_file.cast(.coff2) != null) {
+                            if (target.is_dll_import and emit.bin_file.cast(.coff) != null) {
                                 try emit.encodeInst(try .new(.none, .call, &.{
                                     .{ .mem = .initRip(.ptr, 0) },
                                 }, emit.lower.target), reloc_info);
@@ -183,7 +178,7 @@ pub fn emitMir(emit: *Emit) Error!void {
                         else => {},
                     }
                     if (emit.bin_file.cast(.elf) != null or emit.bin_file.cast(.elf2) != null) {
-                        if (!emit.pic) switch (lowered_inst.encoding.mnemonic) {
+                        if (!comp.config.pic) switch (lowered_inst.encoding.mnemonic) {
                             .lea => try emit.encodeInst(try .new(.none, .mov, &.{
                                 lowered_inst.ops[0],
                                 .{ .imm = .s(0) },
@@ -252,7 +247,7 @@ pub fn emitMir(emit: *Emit) Error!void {
                             }, emit.lower.target), reloc_info),
                             else => unreachable,
                         }
-                    } else if (emit.bin_file.cast(.coff2)) |_| {
+                    } else if (emit.bin_file.cast(.coff)) |_| {
                         if (target.is_dll_import) switch (lowered_inst.encoding.mnemonic) {
                             .lea => try emit.encodeInst(try .new(.none, .mov, &.{
                                 lowered_inst.ops[0],
@@ -291,7 +286,7 @@ pub fn emitMir(emit: *Emit) Error!void {
                 .tlv => |target| {
                     if (emit.bin_file.cast(.elf) != null or emit.bin_file.cast(.elf2) != null) {
                         // TODO handle extern TLS vars, i.e., emit GD model
-                        if (emit.pic) switch (lowered_inst.encoding.mnemonic) {
+                        if (comp.config.pic) switch (lowered_inst.encoding.mnemonic) {
                             .lea, .mov => {
                                 // Here, we currently assume local dynamic TLS vars, and so
                                 // we emit LD model.
@@ -372,10 +367,10 @@ pub fn emitMir(emit: *Emit) Error!void {
                             }, emit.lower.target), &.{});
                         },
                         else => unreachable,
-                    } else if (emit.bin_file.cast(.coff2)) |coff| {
+                    } else if (emit.bin_file.cast(.coff)) |coff| {
                         switch (emit.lower.target.cpu.arch) {
                             else => unreachable,
-                            .x86 => {
+                            .x86, .x86c16 => {
                                 try emit.encodeInst(try .new(.none, .mov, &.{
                                     .{ .reg = .eax },
                                     .{ .mem = .initSib(.qword, .{
@@ -518,7 +513,10 @@ pub fn emitMir(emit: *Emit) Error!void {
                         log.debug("mirDbgEnterInline (line={d}, col={d})", .{
                             emit.prev_di_loc.line, emit.prev_di_loc.column,
                         });
-                        try dwarf.enterInlineFunc(mir_inst.data.ip_index, emit.w.end, emit.prev_di_loc.line, emit.prev_di_loc.column);
+                        if (try dwarf.enterInlineFunc(mir_inst.data.ip_index, emit.w.end, emit.prev_di_loc.line, emit.prev_di_loc.column)) {
+                            emit.prev_di_loc.line = 0;
+                            emit.prev_di_loc.column = 0;
+                        }
                     },
                     .eh_frame, .none => {},
                 },
@@ -527,7 +525,10 @@ pub fn emitMir(emit: *Emit) Error!void {
                         log.debug("mirDbgLeaveInline (line={d}, col={d})", .{
                             emit.prev_di_loc.line, emit.prev_di_loc.column,
                         });
-                        try dwarf.leaveInlineFunc(mir_inst.data.ip_index, emit.w.end);
+                        if (try dwarf.leaveInlineFunc(mir_inst.data.ip_index, emit.w.end)) {
+                            emit.prev_di_loc.line = 0;
+                            emit.prev_di_loc.column = 0;
+                        }
                     },
                     .eh_frame, .none => {},
                 },
@@ -536,14 +537,12 @@ pub fn emitMir(emit: *Emit) Error!void {
                     .column = emit.prev_di_loc.column,
                     .end = true,
                 }),
-                .pseudo_dbg_arg_none,
                 .pseudo_dbg_arg_i_s,
                 .pseudo_dbg_arg_i_u,
                 .pseudo_dbg_arg_i_64,
                 .pseudo_dbg_arg_ro,
                 .pseudo_dbg_arg_fa,
                 .pseudo_dbg_arg_m,
-                .pseudo_dbg_var_none,
                 .pseudo_dbg_var_i_s,
                 .pseudo_dbg_var_i_u,
                 .pseudo_dbg_var_i_64,
@@ -560,7 +559,6 @@ pub fn emitMir(emit: *Emit) Error!void {
                         var loc_buf: [2]DwarfLoc = undefined;
                         const loc: DwarfLoc = loc: switch (mir_inst.ops) {
                             else => unreachable,
-                            .pseudo_dbg_arg_none, .pseudo_dbg_var_none => .empty,
                             .pseudo_dbg_arg_i_s,
                             .pseudo_dbg_arg_i_u,
                             .pseudo_dbg_var_i_s,
@@ -600,16 +598,15 @@ pub fn emitMir(emit: *Emit) Error!void {
                                             .nav => |nav| @unionInit(
                                                 DwarfLoc,
                                                 addr_loc,
-                                                try codegen.genNavRef(emit.bin_file, emit.pt, nav),
+                                                try emit.bin_file.navSymbol(nav),
                                             ),
                                             .uav => |uav| @unionInit(
                                                 DwarfLoc,
                                                 addr_loc,
-                                                try emit.bin_file.lowerUav(
+                                                try emit.bin_file.uavSymbol(
                                                     emit.pt,
                                                     uav.val,
-                                                    Type.fromInterned(uav.orig_ty)
-                                                        .ptrAlignment(emit.pt.zcu),
+                                                    Type.fromInterned(uav.orig_ty).ptrAlignment(emit.pt.zcu),
                                                 ),
                                             ),
                                             .lazy_sym, .extern_func => unreachable,
@@ -632,23 +629,19 @@ pub fn emitMir(emit: *Emit) Error!void {
                         try dwarf.genLocalVarDebugInfo(
                             switch (mir_inst.ops) {
                                 else => unreachable,
-                                .pseudo_dbg_arg_none,
                                 .pseudo_dbg_arg_i_s,
                                 .pseudo_dbg_arg_i_u,
                                 .pseudo_dbg_arg_i_64,
                                 .pseudo_dbg_arg_ro,
                                 .pseudo_dbg_arg_fa,
                                 .pseudo_dbg_arg_m,
-                                .pseudo_dbg_arg_val,
                                 => .arg,
-                                .pseudo_dbg_var_none,
                                 .pseudo_dbg_var_i_s,
                                 .pseudo_dbg_var_i_u,
                                 .pseudo_dbg_var_i_64,
                                 .pseudo_dbg_var_ro,
                                 .pseudo_dbg_var_fa,
                                 .pseudo_dbg_var_m,
-                                .pseudo_dbg_var_val,
                                 => .local_var,
                             },
                             local.name.toSlice(&emit.lower.mir),
@@ -699,26 +692,26 @@ pub fn emitMir(emit: *Emit) Error!void {
     if (emit.lower.mir.table.len > 0) {
         const ptr_size = @divExact(emit.lower.target.ptrBitWidth(), 8);
         var table_offset = std.mem.alignForward(u32, @intCast(emit.w.end), ptr_size);
+        try emit.w.splatByteAll(0, table_offset + ptr_size * emit.lower.mir.table.len - emit.w.end);
         if (emit.bin_file.cast(.elf)) |elf_file| {
             const zo = elf_file.zigObjectPtr().?;
             const atom = zo.symbol(@backingInt(emit.atom_id)).atom(elf_file).?;
 
             for (emit.table_relocs.items) |table_reloc| try atom.addReloc(gpa, .{
                 .r_offset = table_reloc.source_offset,
-                .r_info = @as(u64, @backingInt(emit.atom_id)) << 32 | @backingInt(std.elf.R_X86_64.@"32S"),
+                .r_info = (@as(u64, @backingInt(emit.atom_id)) << 32) | @backingInt(std.elf.R_X86_64.@"32S"),
                 .r_addend = @as(i64, table_offset) + table_reloc.target_offset,
             }, zo);
             for (emit.lower.mir.table) |entry| {
                 try atom.addReloc(gpa, .{
                     .r_offset = table_offset,
-                    .r_info = @as(u64, @backingInt(emit.atom_id)) << 32 | @backingInt(std.elf.R_X86_64.@"64"),
+                    .r_info = (@as(u64, @backingInt(emit.atom_id)) << 32) | @backingInt(std.elf.R_X86_64.@"64"),
                     .r_addend = emit.code_offset_mapping.items[entry],
                 }, zo);
                 table_offset += ptr_size;
             }
-            try emit.w.splatByteAll(0, table_offset - emit.w.end);
         } else if (emit.bin_file.cast(.elf2)) |elf| {
-            for (emit.table_relocs.items) |table_reloc| try elf.addReloc(
+            for (emit.table_relocs.items) |table_reloc| try elf.addAtomReloc(
                 emit.atom_id,
                 table_reloc.source_offset,
                 elf.symbolForAtom(emit.atom_id),
@@ -726,7 +719,7 @@ pub fn emitMir(emit: *Emit) Error!void {
                 .{ .X86_64 = .@"32S" },
             );
             for (emit.lower.mir.table) |entry| {
-                try elf.addReloc(
+                try elf.addAtomReloc(
                     emit.atom_id,
                     table_offset,
                     elf.symbolForAtom(emit.atom_id),
@@ -735,7 +728,6 @@ pub fn emitMir(emit: *Emit) Error!void {
                 );
                 table_offset += ptr_size;
             }
-            try emit.w.splatByteAll(0, table_offset - emit.w.end);
         } else unreachable;
     }
 }
@@ -773,6 +765,7 @@ const RelocInfo = struct {
 fn encodeInst(emit: *Emit, lowered_inst: Instruction, reloc_info: []const RelocInfo) Error!void {
     const comp = emit.bin_file.comp;
     const gpa = comp.gpa;
+    const pic = comp.config.pic;
     const start_offset: u32 = @intCast(emit.w.end);
     lowered_inst.encode(emit.w, .{}) catch |err| switch (err) {
         error.WriteFailed => return error.OutOfMemory,
@@ -815,7 +808,7 @@ fn encodeInst(emit: *Emit, lowered_inst: Instruction, reloc_info: []const RelocI
         .symbol => |target| if (emit.bin_file.cast(.elf)) |elf_file| {
             const zo = elf_file.zigObjectPtr().?;
             const atom = zo.symbol(@backingInt(emit.atom_id)).atom(elf_file).?;
-            const r_type: std.elf.R_X86_64 = if (!emit.pic)
+            const r_type: std.elf.R_X86_64 = if (!pic)
                 .@"32S"
             else if (target.is_extern and !target.force_pcrel_direct)
                 .GOTPCREL
@@ -823,8 +816,8 @@ fn encodeInst(emit: *Emit, lowered_inst: Instruction, reloc_info: []const RelocI
                 .PC32;
             try atom.addReloc(gpa, .{
                 .r_offset = end_offset - 4,
-                .r_info = @as(u64, @backingInt(target.symbol)) << 32 | @backingInt(r_type),
-                .r_addend = if (emit.pic) reloc.off - 4 else reloc.off,
+                .r_info = (@as(u64, @backingInt(target.symbol)) << 32) | @backingInt(r_type),
+                .r_addend = if (pic) reloc.off - 4 else reloc.off,
             }, zo);
         } else if (emit.bin_file.cast(.macho)) |macho_file| {
             const zo = macho_file.getZigObject().?;
@@ -842,17 +835,17 @@ fn encodeInst(emit: *Emit, lowered_inst: Instruction, reloc_info: []const RelocI
                     .symbolnum = @intCast(@backingInt(target.symbol)),
                 },
             });
-        } else if (emit.bin_file.cast(.elf2)) |elf| try elf.addReloc(
+        } else if (emit.bin_file.cast(.elf2)) |elf| try elf.addAtomReloc(
             emit.atom_id,
             end_offset - 4,
             target.symbol,
-            if (emit.pic) reloc.off - 4 else reloc.off,
+            if (pic) reloc.off - 4 else reloc.off,
             .{ .X86_64 = rt: {
-                if (!emit.pic) break :rt .@"32S";
+                if (!pic) break :rt .@"32S";
                 if (target.is_extern and !target.force_pcrel_direct) break :rt .GOTPCREL;
                 break :rt .PC32;
             } },
-        ) else if (emit.bin_file.cast(.coff2)) |coff| try coff.addReloc(
+        ) else if (emit.bin_file.cast(.coff)) |coff| try coff.addReloc(
             @fromBackingInt(@intCast(@backingInt(emit.atom_id))),
             end_offset - 4,
             @fromBackingInt(@intCast(@backingInt(target.symbol))),
@@ -865,10 +858,10 @@ fn encodeInst(emit: *Emit, lowered_inst: Instruction, reloc_info: []const RelocI
             const r_type: std.elf.R_X86_64 = .PLT32;
             try atom.addReloc(gpa, .{
                 .r_offset = end_offset - 4,
-                .r_info = @as(u64, @backingInt(target.symbol)) << 32 | @backingInt(r_type),
+                .r_info = (@as(u64, @backingInt(target.symbol)) << 32) | @backingInt(r_type),
                 .r_addend = reloc.off - 4,
             }, zo);
-        } else if (emit.bin_file.cast(.elf2)) |elf| try elf.addReloc(
+        } else if (emit.bin_file.cast(.elf2)) |elf| try elf.addAtomReloc(
             emit.atom_id,
             end_offset - 4,
             target.symbol,
@@ -890,7 +883,7 @@ fn encodeInst(emit: *Emit, lowered_inst: Instruction, reloc_info: []const RelocI
                     .symbolnum = @intCast(@backingInt(target.symbol)),
                 },
             });
-        } else if (emit.bin_file.cast(.coff2)) |coff| try coff.addReloc(
+        } else if (emit.bin_file.cast(.coff)) |coff| try coff.addReloc(
             @fromBackingInt(@intCast(@backingInt(emit.atom_id))),
             end_offset - 4,
             @fromBackingInt(@intCast(@backingInt(target.symbol))),
@@ -902,36 +895,36 @@ fn encodeInst(emit: *Emit, lowered_inst: Instruction, reloc_info: []const RelocI
         .tls => |target_symbol| if (emit.bin_file.cast(.elf)) |elf_file| {
             const zo = elf_file.zigObjectPtr().?;
             const atom = zo.symbol(@backingInt(emit.atom_id)).atom(elf_file).?;
-            const r_type: std.elf.R_X86_64 = if (emit.pic) .TLSLD else unreachable;
+            const r_type: std.elf.R_X86_64 = if (pic) .TLSLD else unreachable;
             try atom.addReloc(gpa, .{
                 .r_offset = end_offset - 4,
-                .r_info = @as(u64, @backingInt(target_symbol)) << 32 | @backingInt(r_type),
+                .r_info = (@as(u64, @backingInt(target_symbol)) << 32) | @backingInt(r_type),
                 .r_addend = reloc.off - 4,
             }, zo);
-        } else if (emit.bin_file.cast(.elf2)) |elf| try elf.addReloc(
+        } else if (emit.bin_file.cast(.elf2)) |elf| try elf.addAtomReloc(
             emit.atom_id,
             end_offset - 4,
             target_symbol,
             reloc.off - 4,
-            .{ .X86_64 = if (emit.pic) .TLSLD else unreachable },
+            .{ .X86_64 = if (pic) .TLSLD else unreachable },
         ) else return emit.fail("TODO implement {s} reloc for {s}", .{
             @tagName(reloc.target), @tagName(emit.bin_file.tag),
         }),
         .tlv => |target| if (emit.bin_file.cast(.elf)) |elf_file| {
             const zo = elf_file.zigObjectPtr().?;
             const atom = zo.symbol(@backingInt(emit.atom_id)).atom(elf_file).?;
-            const r_type: std.elf.R_X86_64 = if (emit.pic) .DTPOFF32 else .TPOFF32;
+            const r_type: std.elf.R_X86_64 = if (pic) .DTPOFF32 else .TPOFF32;
             try atom.addReloc(gpa, .{
                 .r_offset = end_offset - 4,
-                .r_info = @as(u64, @backingInt(target.symbol)) << 32 | @backingInt(r_type),
+                .r_info = (@as(u64, @backingInt(target.symbol)) << 32) | @backingInt(r_type),
                 .r_addend = reloc.off,
             }, zo);
-        } else if (emit.bin_file.cast(.elf2)) |elf| try elf.addReloc(
+        } else if (emit.bin_file.cast(.elf2)) |elf| try elf.addAtomReloc(
             emit.atom_id,
             end_offset - 4,
             target.symbol,
             reloc.off,
-            .{ .X86_64 = if (emit.pic) .DTPOFF32 else .TPOFF32 },
+            .{ .X86_64 = if (pic) .DTPOFF32 else .TPOFF32 },
         ) else if (emit.bin_file.cast(.macho)) |macho_file| {
             const zo = macho_file.getZigObject().?;
             const atom = zo.symbols.items[@backingInt(emit.atom_id)].getAtom(macho_file).?;
@@ -948,7 +941,7 @@ fn encodeInst(emit: *Emit, lowered_inst: Instruction, reloc_info: []const RelocI
                     .symbolnum = @intCast(@backingInt(target.symbol)),
                 },
             });
-        } else if (emit.bin_file.cast(.coff2)) |coff| try coff.addReloc(
+        } else if (emit.bin_file.cast(.coff)) |coff| try coff.addReloc(
             @fromBackingInt(@intCast(@backingInt(emit.atom_id))),
             end_offset - 4,
             @fromBackingInt(@intCast(@backingInt(target.symbol))),

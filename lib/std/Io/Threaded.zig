@@ -65,9 +65,6 @@ stderr_writer: File.Writer = .{
 },
 stderr_mode: Io.Terminal.Mode = .no_color,
 stderr_writer_initialized: bool = false,
-stderr_mutex: Io.Mutex = .init,
-stderr_mutex_locker: std.Thread.Id = Thread.invalid_id,
-stderr_mutex_lock_count: usize = 0,
 
 argv0: Argv0,
 /// Protected by `mutex`. Determines whether `environ` has been
@@ -85,10 +82,23 @@ csprng: Csprng = .uninitialized,
 
 system_basic_information: SystemBasicInformation = .{},
 
+process_spawn_mutex: if (is_windows) Io.Mutex else void = if (is_windows) .init else {},
+
 const SystemBasicInformation = if (!is_windows) struct {} else struct {
     buffer: windows.SYSTEM.BASIC_INFORMATION = undefined,
     initialized: std.atomic.Value(bool) = .{ .raw = false },
 };
+
+// These are global to allow the shared stderr file to be coordinated across multiple `Io.Threaded`
+// instances. This is a workaround for the fact that it is currently normal for there to be multiple
+// instances of `Io.Threaded`---one in the application proper, and one used by `std.debug`---which
+// means that if the lock is per-instance, then e.g. `std.Progress` output would clobber panic stack
+// traces because they could both hold a lock simultaneously. Ultimately that problem should instead
+// be solved either by somehow making the stderr lock truly global across all `Io` instances, or by
+// removing the separate "debug" `Io` instance in favour of using the application's instance.
+var stderr_mutex: Io.Mutex = .init;
+var stderr_mutex_locker: std.Thread.Id = Thread.invalid_id;
+var stderr_mutex_lock_count: usize = 0;
 
 const Dl = switch (native_os) {
     .windows => struct {
@@ -352,7 +362,7 @@ pub const NullFile = switch (native_os) {
             }
         }
     },
-    .wasi, .ios, .tvos, .visionos, .watchos => struct {
+    .wasi, .tvos, .watchos => struct {
         fn deinit(this: @This()) void {
             _ = this;
         }
@@ -476,7 +486,7 @@ const Group = struct {
         return @ptrCast(&g.ptr.state);
     }
 
-    const Status = packed struct(usize) {
+    const Status = bitpack struct(usize) {
         num_running: @Int(.unsigned, @bitSizeOf(usize) - 2),
         have_awaiter: bool,
         canceled: bool,
@@ -640,7 +650,7 @@ const Future = struct {
     result_offset: usize,
     alloc_len: usize,
 
-    const Status = packed struct(usize) {
+    const Status = bitpack struct(usize) {
         /// The values of this enum are chosen so that await/cancel can just OR with 0b01 and 0b11
         /// respectively. That *does* clobber `.done`, but that's actually fine, because if the tag
         /// is `.done` then only the awaiter is referencing this `Future` anyway.
@@ -671,7 +681,11 @@ const Future = struct {
     ) Allocator.Error!*Future {
         const max_context_misalignment = context_alignment.toByteUnits() -| @alignOf(Future);
         const worst_case_context_offset = context_alignment.forward(@sizeOf(Future) + max_context_misalignment);
-        const worst_case_result_offset = result_alignment.forward(worst_case_context_offset + context.len);
+
+        const max_result_misalignment = result_alignment.toByteUnits() -| @alignOf(Future);
+        const worst_case_result_offset = result_alignment.forward(worst_case_context_offset + context.len +
+            max_result_misalignment);
+
         const alloc_len = worst_case_result_offset + result_len;
 
         const future: *Future = @ptrCast(@alignCast(try gpa.alignedAlloc(u8, .of(Future), alloc_len)));
@@ -806,7 +820,7 @@ const AwaitableId = enum(@Int(.unsigned, @bitSizeOf(usize) - 3)) {
     null = 0,
     all_ones = std.math.maxInt(@Int(.unsigned, @bitSizeOf(usize) - 3)),
     _,
-    const Split = packed struct(usize) { low: u3, high: AwaitableId };
+    const Split = bitpack struct(usize) { low: u3, high: AwaitableId };
     fn fromGroup(g: *Io.Group) AwaitableId {
         const split: Split = @bitCast(@intFromPtr(g));
         return split.high;
@@ -839,7 +853,7 @@ const Thread = struct {
         break :Handle void;
     };
 
-    const Status = packed struct(usize) {
+    const Status = bitpack struct(usize) {
         /// The specific values of these enum fields are chosen to simplify the implementation of
         /// the transformations we need to apply to this state.
         cancelation: enum(u3) {
@@ -1100,6 +1114,33 @@ const Thread = struct {
                     else => unreachable,
                 };
             },
+            .serenity => {
+                var tm: std.c.timespec = undefined;
+                var tm_ptr: ?*const std.c.timespec = null;
+                if (timeout_ns) |ns| {
+                    tm_ptr = &tm;
+                    tm = timestampToPosix(ns);
+                }
+                const syscall: Syscall = if (uncancelable) .{ .thread = null } else try .start();
+                const rc = std.c.futex(
+                    @constCast(ptr),
+                    std.c.FUTEX.WAIT | std.c.FUTEX.PRIVATE_FLAG,
+                    expect,
+                    tm_ptr,
+                    null,
+                    0,
+                );
+                syscall.finish();
+                if (is_debug) switch (posix.errno(rc)) {
+                    .SUCCESS => {},
+                    .AGAIN => {}, // ptr != expect
+                    .TIMEDOUT => {}, // timeout
+                    .FAULT => unreachable, // ptr was invalid
+                    .INVAL => unreachable, // ptr was misaligned
+                    .NOMEM => {}, // OOM, treat as spurious wake
+                    else => unreachable,
+                };
+            },
             else => @compileError("unimplemented: futexWait"),
         }
     }
@@ -1165,12 +1206,12 @@ const Thread = struct {
                     0, // there is no timeout struct
                     0, // there is no timeout struct pointer
                 );
-                switch (posix.errno(rc)) {
+                if (is_debug) switch (posix.errno(rc)) {
                     .SUCCESS => {},
                     .FAULT => {}, // it's ok if the ptr doesn't point to valid memory
                     .INVAL => unreachable, // arguments should be correct
                     else => unreachable, // deadlock due to operating system bug
-                }
+                };
             },
             .openbsd => {
                 const rc = std.c.futex(
@@ -1188,6 +1229,22 @@ const Thread = struct {
                     @ptrCast(ptr),
                     @min(max_waiters, std.math.maxInt(c_int)),
                 );
+            },
+            .serenity => {
+                const rc = std.c.futex(
+                    @constCast(ptr),
+                    std.c.FUTEX.WAKE | std.c.FUTEX.PRIVATE_FLAG,
+                    max_waiters,
+                    null,
+                    null,
+                    0,
+                );
+                if (is_debug) switch (posix.errno(rc)) {
+                    .SUCCESS => {},
+                    .FAULT => {}, // it's ok if the ptr doesn't point to valid memory
+                    .INVAL => unreachable, // arguments should be correct
+                    else => unreachable,
+                };
             },
             else => @compileError("unimplemented: futexWake"),
         }
@@ -1322,13 +1379,13 @@ const Thread = struct {
     }
 
     /// Like a `*Thread`, but 2 bits smaller than a pointer (because the LSBs are always 0 due to
-    /// alignment) so that those two bits can be used in a `packed struct`.
+    /// alignment) so that those two bits can be used in a `bitpack struct`.
     const PackedPtr = enum(@Int(.unsigned, @bitSizeOf(usize) - 2)) {
         null = 0,
         all_ones = std.math.maxInt(@Int(.unsigned, @bitSizeOf(usize) - 2)),
         _,
 
-        const Split = packed struct(usize) { low: u2, high: PackedPtr };
+        const Split = bitpack struct(usize) { low: u2, high: PackedPtr };
         fn pack(ptr: *Thread) PackedPtr {
             const split: Split = @bitCast(@intFromPtr(ptr));
             assert(split.low == 0);
@@ -1569,7 +1626,7 @@ pub const default_PATH = "/usr/local/bin:/bin:/usr/bin";
 const max_windows_kernel_bug_retries = 13;
 
 comptime {
-    if (@TypeOf(posix.IOV_MAX) != void) assert(max_iovecs_len <= posix.IOV_MAX);
+    if (!is_windows and @TypeOf(posix.IOV_MAX) != void) assert(max_iovecs_len <= posix.IOV_MAX);
 }
 
 pub const InitOptions = struct {
@@ -1651,7 +1708,7 @@ pub fn init(
         .disable_memory_mapping = options.disable_memory_mapping,
     };
 
-    if (posix.Sigaction != void) {
+    if (!is_windows and posix.Sigaction != void) {
         // This causes sending `posix.SIG.IO` to thread to interrupt blocking
         // syscalls, returning `posix.E.INTR`.
         const act: posix.Sigaction = .{
@@ -1706,14 +1763,14 @@ var global_single_threaded_instance: Threaded = .init_single_threaded;
 pub const global_single_threaded: *Threaded = &global_single_threaded_instance;
 
 pub fn setAsyncLimit(t: *Threaded, new_limit: Io.Limit) void {
-    mutexLock(&t.mutex);
+    mutexLockUncancelable(&t.mutex);
     defer mutexUnlock(&t.mutex);
     t.async_limit = new_limit;
 }
 
 pub fn deinit(t: *Threaded) void {
     t.join();
-    if (posix.Sigaction != void and t.have_signal_handler) {
+    if (!is_windows and posix.Sigaction != void and t.have_signal_handler) {
         if (have_sig_io) posix.sigaction(.IO, &t.old_sig_io, null);
         if (have_sig_pipe) posix.sigaction(.PIPE, &t.old_sig_pipe, null);
     }
@@ -1727,7 +1784,7 @@ pub fn deinit(t: *Threaded) void {
 fn join(t: *Threaded) void {
     if (builtin.single_threaded) return;
     {
-        mutexLock(&t.mutex);
+        mutexLockUncancelable(&t.mutex);
         defer mutexUnlock(&t.mutex);
         t.join_requested = true;
     }
@@ -1789,7 +1846,7 @@ fn worker(t: *Threaded) void {
 
     defer t.wait_group.finish();
 
-    mutexLock(&t.mutex);
+    mutexLockUncancelable(&t.mutex);
     defer mutexUnlock(&t.mutex);
 
     while (true) {
@@ -1798,7 +1855,7 @@ fn worker(t: *Threaded) void {
             thread.cancel_protection = .unblocked;
             const runnable: *Runnable = @fieldParentPtr("node", runnable_node);
             runnable.startFn(runnable, &thread, t);
-            mutexLock(&t.mutex);
+            mutexLockUncancelable(&t.mutex);
             t.busy_count -= 1;
         }
         if (t.join_requested) break;
@@ -1901,13 +1958,13 @@ pub fn io(t: *Threaded) Io {
             .processSetCurrentDir = processSetCurrentDir,
             .processSetCurrentPath = processSetCurrentPath,
             .processReplace = processReplace,
-            .processReplacePath = processReplacePath,
             .processSpawn = processSpawn,
-            .processSpawnPath = processSpawnPath,
             .childWait = childWait,
             .childKill = childKill,
 
             .progressParentFile = progressParentFile,
+            .inheritParentDir = inheritParentDir,
+            .inheritParentFile = inheritParentFile,
 
             .now = now,
             .clockResolution = clockResolution,
@@ -1923,10 +1980,6 @@ pub fn io(t: *Threaded) Io {
             .netListenUnix = switch (native_os) {
                 .windows => netListenUnixWindows,
                 else => netListenUnixPosix,
-            },
-            .netAccept = switch (native_os) {
-                .windows => netAcceptWindows,
-                else => netAcceptPosix,
             },
             .netBindIp = switch (native_os) {
                 .windows => netBindIpWindows,
@@ -1968,11 +2021,15 @@ const have_preadv = switch (native_os) {
     .windows, .haiku => false,
     else => true,
 };
-const have_sig_io = posix.SIG != void and @hasField(posix.SIG, "IO");
-const have_sig_pipe = posix.SIG != void and @hasField(posix.SIG, "PIPE");
+const have_sig_io = !is_windows and posix.SIG != void and @hasField(posix.SIG, "IO");
+const have_sig_pipe = !is_windows and posix.SIG != void and @hasField(posix.SIG, "PIPE");
 const have_sendfile = if (builtin.link_libc) @TypeOf(std.c.sendfile) != void else native_os == .linux;
 const have_copy_file_range = switch (native_os) {
     .linux, .freebsd => true,
+    else => false,
+};
+const have_fcntl = switch (native_os) {
+    .linux, .dragonfly, .freebsd, .netbsd, .openbsd, .illumos, .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => true,
     else => false,
 };
 const have_fcopyfile = is_darwin;
@@ -2013,7 +2070,6 @@ const have_poll = switch (native_os) {
     else => true,
 };
 
-const open_sym = if (posix.lfs64_abi) posix.system.open64 else posix.system.open;
 const openat_sym = if (posix.lfs64_abi) posix.system.openat64 else posix.system.openat;
 const fstat_sym = if (posix.lfs64_abi) posix.system.fstat64 else posix.system.fstat;
 const fstatat_sym = if (posix.lfs64_abi) posix.system.fstatat64 else posix.system.fstatat;
@@ -2084,7 +2140,7 @@ fn async(
         },
     };
 
-    mutexLock(&t.mutex);
+    mutexLockUncancelable(&t.mutex);
 
     const busy_count = t.busy_count;
 
@@ -2136,7 +2192,7 @@ fn concurrent(
     };
     errdefer future.destroy(gpa);
 
-    mutexLock(&t.mutex);
+    mutexLockUncancelable(&t.mutex);
     defer mutexUnlock(&t.mutex);
 
     const busy_count = t.busy_count;
@@ -2181,7 +2237,7 @@ fn groupAsync(
         error.OutOfMemory => return groupAsyncEager(start, context.ptr),
     };
 
-    mutexLock(&t.mutex);
+    mutexLockUncancelable(&t.mutex);
 
     const busy_count = t.busy_count;
 
@@ -2244,7 +2300,7 @@ fn groupConcurrent(
     };
     errdefer task.destroy(gpa);
 
-    mutexLock(&t.mutex);
+    mutexLockUncancelable(&t.mutex);
     defer mutexUnlock(&t.mutex);
 
     const busy_count = t.busy_count;
@@ -2576,17 +2632,23 @@ fn operate(userdata: ?*anyopaque, operation: Io.Operation) Io.Cancelable!Io.Oper
                 break :o .{ null, sent };
             },
         },
+        .net_accept => |o| return .{
+            .net_accept = netAccept(t, o.socket_handle, o.options) catch |err| switch (err) {
+                error.Canceled => |e| return e,
+                else => |e| e,
+            },
+        },
         .net_read => |o| return .{
-            .net_read = netRead(o.socket_handle, o.data) catch |err| switch (err) {
+            .net_read = netRead(o.socket_handle, o.data, o.control) catch |err| switch (err) {
                 error.Canceled => |e| return e,
                 else => |e| e,
             },
         },
         .net_write => |o| return .{
             .net_write = (if (is_windows)
-                netWriteWindows(o.socket_handle, o.header, o.data, o.splat)
+                netWriteWindows(o.socket_handle, o.header, o.data, o.splat, o.control)
             else
-                netWritePosix(o.socket_handle, o.header, o.data, o.splat)) catch |err| switch (err) {
+                netWritePosix(o.socket_handle, o.header, o.data, o.splat, o.control)) catch |err| switch (err) {
                 error.Canceled => |e| return e,
                 else => |e| e,
             },
@@ -2646,6 +2708,14 @@ fn batchAwaitAsync(userdata: ?*anyopaque, b: *Io.Batch) Io.Cancelable!void {
                         poll_buffer[poll_len] = .{
                             .fd = o.socket_handle,
                             .events = posix.POLL.OUT | posix.POLL.ERR,
+                        };
+                        poll_len += 1;
+                    },
+                    .net_accept => |o| {
+                        poll_buffer[poll_len] = .{
+                            .fd = o.socket_handle,
+                            .events = posix.POLL.IN | posix.POLL.ERR,
+                            .revents = 0,
                         };
                         poll_len += 1;
                     },
@@ -2810,68 +2880,83 @@ fn batchAwaitConcurrent(userdata: ?*anyopaque, b: *Io.Batch, timeout: Io.Timeout
     } = .{ .gpa = t.allocator, .batch = b, .slice = &poll_buffer, .len = 0 };
     {
         var index = b.submitted.head;
+        var prev_index: Io.Operation.OptionalIndex = .none;
         while (index != .none) {
             const storage = &b.storage[index.toIndex()];
             const submission = storage.submission;
-            switch (submission.operation) {
-                .file_read_streaming => |o| try poll_storage.add(o.file.handle, posix.POLL.IN | posix.POLL.ERR),
-                .file_write_streaming => |o| try poll_storage.add(o.file.handle, posix.POLL.OUT | posix.POLL.ERR),
-                .device_io_control => |o| try poll_storage.add(o.file.handle, posix.POLL.IN | posix.POLL.OUT | posix.POLL.ERR),
-                .net_receive => |*o| nb: {
-                    var data_i: usize = 0;
-                    const result: Io.Operation.Result = .{ .net_receive = for (o.message_buffer, 0..) |*msg, msg_i| {
-                        const remaining_data_buffer = o.data_buffer[data_i..];
-                        netReceivePosix(o.socket_handle, msg, remaining_data_buffer, o.flags, true) catch |err| switch (err) {
-                            error.Canceled => |e| return e,
-                            error.WouldBlock => {
-                                if (msg_i != 0) break .{ null, msg_i };
-                                try poll_storage.add(o.socket_handle, posix.POLL.IN | posix.POLL.ERR);
-                                break :nb;
-                            },
-                            else => |e| break .{ e, 0 },
-                        };
-                        data_i += msg.data.len;
-                    } else .{ null, o.message_buffer.len } };
-                    switch (b.completed.tail) {
-                        .none => b.completed.head = index,
-                        else => |tail_index| b.storage[tail_index.toIndex()].completion.node.next = index,
-                    }
-                    storage.* = .{ .completion = .{ .node = .{ .next = .none }, .result = result } };
-                    b.completed.tail = index;
-                },
-                .net_send => |*o| nb: {
-                    const result: Io.Operation.Result = .{
-                        .net_send = o: {
-                            const send_err, const sent = netSendPosix(t, o.socket_handle, o.messages, o.flags, true);
-                            if (send_err) |err| switch (err) {
-                                error.Canceled => |e| if (sent == 0) {
-                                    return e;
-                                } else {
-                                    // Leave the `error.Canceled` for later, but don't try to send any more messages.
-                                    recancelInner();
-                                    break :o .{ null, sent };
-                                },
+            const next_index = submission.node.next;
+            const result: Io.Operation.Result = eager: {
+                // If control flow makes it to the end of this switch, it is handled as a
+                // non-blocking operation and stays in the submission queue. The other possibility
+                // is breaking from the eager block, making the operation handled immediately.
+                switch (submission.operation) {
+                    .file_read_streaming => |o| try poll_storage.add(o.file.handle, posix.POLL.IN | posix.POLL.ERR),
+                    .file_write_streaming => |o| try poll_storage.add(o.file.handle, posix.POLL.OUT | posix.POLL.ERR),
+                    .device_io_control => |o| try poll_storage.add(o.file.handle, posix.POLL.IN | posix.POLL.OUT | posix.POLL.ERR),
+                    .net_receive => |*o| nb: {
+                        var data_i: usize = 0;
+                        break :eager .{ .net_receive = for (o.message_buffer, 0..) |*msg, msg_i| {
+                            const remaining_data_buffer = o.data_buffer[data_i..];
+                            netReceivePosix(o.socket_handle, msg, remaining_data_buffer, o.flags, true) catch |err| switch (err) {
+                                error.Canceled => |e| return e,
                                 error.WouldBlock => {
-                                    if (sent != 0) break :o .{ null, sent };
-                                    try poll_storage.add(o.socket_handle, posix.POLL.OUT | posix.POLL.ERR);
+                                    if (msg_i != 0) break .{ null, msg_i };
+                                    try poll_storage.add(o.socket_handle, posix.POLL.IN | posix.POLL.ERR);
                                     break :nb;
                                 },
-                                else => |e| break :o .{ e, sent },
+                                else => |e| break .{ e, msg_i },
                             };
-                            break :o .{ null, sent };
-                        },
-                    };
-                    switch (b.completed.tail) {
-                        .none => b.completed.head = index,
-                        else => |tail_index| b.storage[tail_index.toIndex()].completion.node.next = index,
-                    }
-                    storage.* = .{ .completion = .{ .node = .{ .next = .none }, .result = result } };
-                    b.completed.tail = index;
-                },
-                .net_read => |o| try poll_storage.add(o.socket_handle, posix.POLL.IN | posix.POLL.ERR),
-                .net_write => |o| try poll_storage.add(o.socket_handle, posix.POLL.OUT | posix.POLL.ERR),
+                            data_i += msg.data.len;
+                        } else .{ null, o.message_buffer.len } };
+                    },
+                    .net_send => |*o| nb: {
+                        break :eager .{
+                            .net_send = o: {
+                                const send_err, const sent = netSendPosix(t, o.socket_handle, o.messages, o.flags, true);
+                                if (send_err) |err| switch (err) {
+                                    error.Canceled => |e| if (sent == 0) {
+                                        return e;
+                                    } else {
+                                        // Leave the `error.Canceled` for later, but don't try to send any more messages.
+                                        recancelInner();
+                                        break :o .{ null, sent };
+                                    },
+                                    error.WouldBlock => {
+                                        if (sent != 0) break :o .{ null, sent };
+                                        try poll_storage.add(o.socket_handle, posix.POLL.OUT | posix.POLL.ERR);
+                                        break :nb;
+                                    },
+                                    else => |e| break :o .{ e, sent },
+                                };
+                                break :o .{ null, sent };
+                            },
+                        };
+                    },
+                    .net_accept => |o| try poll_storage.add(o.socket_handle, posix.POLL.IN | posix.POLL.ERR),
+                    .net_read => |o| try poll_storage.add(o.socket_handle, posix.POLL.IN | posix.POLL.ERR),
+                    .net_write => |o| try poll_storage.add(o.socket_handle, posix.POLL.OUT | posix.POLL.ERR),
+                }
+                // Non-blocking case. Submission entry stays alive.
+                prev_index = index;
+                index = next_index;
+                continue;
+            };
+            // The operation completed without blocking so we must evict it from the submission list
+            // and add it to the completion list.
+            switch (prev_index) {
+                .none => b.submitted.head = next_index,
+                else => b.storage[prev_index.toIndex()].submission.node.next = next_index,
             }
-            index = submission.node.next;
+            if (next_index == .none) b.submitted.tail = prev_index;
+
+            switch (b.completed.tail) {
+                .none => b.completed.head = index,
+                else => |tail_index| b.storage[tail_index.toIndex()].completion.node.next = index,
+            }
+            storage.* = .{ .completion = .{ .node = .{ .next = .none }, .result = result } };
+            b.completed.tail = index;
+
+            index = next_index;
         }
     }
     switch (poll_storage.len) {
@@ -3066,6 +3151,7 @@ fn batchApc(
                 .device_io_control => .{ .device_io_control = iosb.* },
                 .net_receive => unreachable,
                 .net_send => unreachable,
+                .net_accept => unreachable,
                 .net_read => unreachable,
                 .net_write => unreachable,
             };
@@ -3283,11 +3369,21 @@ fn batchDrainSubmittedWindows(t: *Threaded, b: *Io.Batch, concurrency: bool) (Io
                     .net_send = netSendWindows(t, o.socket_handle, o.messages, o.flags),
                 });
             },
+            .net_accept => |o| {
+                // TODO integrate with overlapped I/O or equivalent to avoid this error
+                if (concurrency) return error.ConcurrencyUnavailable;
+                batchCompleteBlockingWindows(b, operation_userdata, .{
+                    .net_accept = netAccept(t, o.socket_handle, o.options) catch |err| switch (err) {
+                        error.Canceled => |e| return e,
+                        else => |e| e,
+                    },
+                });
+            },
             .net_read => |*o| {
                 // TODO integrate with overlapped I/O or equivalent to avoid this error
                 if (concurrency) return error.ConcurrencyUnavailable;
                 batchCompleteBlockingWindows(b, operation_userdata, .{
-                    .net_read = netRead(o.socket_handle, o.data) catch |err| switch (err) {
+                    .net_read = netRead(o.socket_handle, o.data, o.control) catch |err| switch (err) {
                         error.Canceled => |e| return e,
                         else => |e| e,
                     },
@@ -3297,7 +3393,7 @@ fn batchDrainSubmittedWindows(t: *Threaded, b: *Io.Batch, concurrency: bool) (Io
                 // TODO integrate with overlapped I/O or equivalent to avoid this error
                 if (concurrency) return error.ConcurrencyUnavailable;
                 batchCompleteBlockingWindows(b, operation_userdata, .{
-                    .net_write = netWriteWindows(o.socket_handle, o.header, o.data, o.splat) catch |err| switch (err) {
+                    .net_write = netWriteWindows(o.socket_handle, o.header, o.data, o.splat, o.control) catch |err| switch (err) {
                         error.Canceled => |e| return e,
                         else => |e| e,
                     },
@@ -4039,6 +4135,30 @@ fn fileStatLinux(userdata: ?*anyopaque, file: File) File.StatError!File.Stat {
     }
 }
 
+fn windowsGetFileDevice(file: File) error{ Canceled, AccessDenied, Unexpected }!windows.CTL_CODE.FILE_DEVICE {
+    var io_status_block: windows.IO_STATUS_BLOCK = undefined;
+    var device_info: windows.FILE.FS_DEVICE_INFORMATION = undefined;
+    {
+        const syscall: Syscall = try .start();
+        while (true) switch (windows.ntdll.NtQueryVolumeInformationFile(
+            file.handle,
+            &io_status_block,
+            &device_info,
+            @sizeOf(windows.FILE.FS_DEVICE_INFORMATION),
+            .Device,
+        )) {
+            .SUCCESS => break syscall.finish(),
+            .CANCELLED => {
+                try syscall.checkCancel();
+                continue;
+            },
+            .ACCESS_DENIED => return syscall.fail(error.AccessDenied),
+            else => |s| return syscall.unexpectedNtstatus(s),
+        };
+    }
+    return device_info.DeviceType.FileDevice;
+}
+
 fn fileStatWindows(userdata: ?*anyopaque, file: File) File.StatError!File.Stat {
     const t: *Threaded = @ptrCast(@alignCast(userdata));
 
@@ -4063,7 +4183,31 @@ fn fileStatWindows(userdata: ?*anyopaque, file: File) File.StatError!File.Stat {
             // size provided. This is treated as success because the type of variable-length information that this would be relevant for
             // (name, volume name, etc) we don't care about.
             .BUFFER_OVERFLOW => break syscall.finish(),
-            .INVALID_PARAMETER => |err| return syscall.ntstatusBug(err),
+            .INVALID_PARAMETER, // SERIAL_PORT devices like AUX, COM1, etc
+            .INVALID_DEVICE_REQUEST, // CONSOLE, etc devices
+            .INVALID_INFO_CLASS, // NULL, etc devices
+            => {
+                syscall.finish();
+                const device = try windowsGetFileDevice(file);
+                return .{
+                    .inode = @intCast(@intFromPtr(file.handle)),
+                    .size = 0,
+                    .permissions = .default_file,
+                    .kind = switch (device) {
+                        // These are classified as FILE_TYPE_CHAR by GetFileType
+                        // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfiletype
+                        // (GetFileType calls NtQueryVolumeInformationFile with FS_DEVICE_INFORMATION)
+                        .CONSOLE, .NULL, .SERIAL_PORT => .character_device,
+                        else => .unknown,
+                    },
+                    // Match the times that NtQueryInformationFile returns for named pipes.
+                    .atime = windows.fromSysTime(0),
+                    .mtime = windows.fromSysTime(0),
+                    .ctime = windows.fromSysTime(0),
+                    .nlink = 1,
+                    .block_size = block_size,
+                };
+            },
             .ACCESS_DENIED => return syscall.fail(error.AccessDenied),
             .CANCELLED => {
                 try syscall.checkCancel();
@@ -4102,8 +4246,10 @@ fn fileStatWindows(userdata: ?*anyopaque, file: File) File.StatError!File.Stat {
             break :reparse_point .unknown;
         } else if (info.BasicInformation.FileAttributes.DIRECTORY)
             .directory
-        else
-            .file,
+        else switch (try windowsGetFileDevice(file)) {
+            .NAMED_PIPE => .named_pipe,
+            else => .file,
+        },
         .atime = windows.fromSysTime(info.BasicInformation.LastAccessTime),
         .mtime = windows.fromSysTime(info.BasicInformation.LastWriteTime),
         .ctime = windows.fromSysTime(info.BasicInformation.ChangeTime),
@@ -4114,7 +4260,7 @@ fn fileStatWindows(userdata: ?*anyopaque, file: File) File.StatError!File.Stat {
 
 fn systemBasicInformation(t: *Threaded) ?*const windows.SYSTEM.BASIC_INFORMATION {
     if (!t.system_basic_information.initialized.load(.acquire)) {
-        mutexLock(&t.mutex);
+        mutexLockUncancelable(&t.mutex);
         defer mutexUnlock(&t.mutex);
 
         switch (windows.ntdll.NtQuerySystemInformation(
@@ -4462,7 +4608,7 @@ fn dirCreateFilePosix(
         var fl_flags: usize = fl: {
             const syscall: Syscall = try .start();
             while (true) {
-                const rc = posix.system.fcntl(fd, posix.F.GETFL, @as(usize, 0));
+                const rc = posix.system.fcntl(fd, posix.F.GETFL, @as(u32, 0));
                 switch (posix.errno(rc)) {
                     .SUCCESS => {
                         syscall.finish();
@@ -5058,7 +5204,7 @@ fn dirOpenFilePosix(
         var fl_flags: usize = fl: {
             const syscall: Syscall = try .start();
             while (true) {
-                const rc = posix.system.fcntl(fd, posix.F.GETFL, @as(usize, 0));
+                const rc = posix.system.fcntl(fd, posix.F.GETFL, @as(u32, 0));
                 switch (posix.errno(rc)) {
                     .SUCCESS => {
                         syscall.finish();
@@ -6408,7 +6554,7 @@ pub fn GetFinalPathNameByHandle(
                 };
             }
 
-            const file_path_begin_index = std.mem.findPos(u16, final_path, device_prefix.len, &[_]u16{'\\'}) orelse unreachable;
+            const file_path_begin_index = std.mem.findPos(u16, final_path, device_prefix.len, &[_]u16{'\\'}).?;
             const volume_name_u16 = final_path[0..file_path_begin_index];
             const device_name_u16 = volume_name_u16[device_prefix.len..];
             const file_name_u16 = final_path[file_path_begin_index..];
@@ -7030,6 +7176,11 @@ fn fileRealPathPosix(userdata: ?*anyopaque, file: File, out_buffer: []u8) File.R
 }
 
 fn realPathPosix(fd: posix.fd_t, out_buffer: []u8) File.RealPathError!usize {
+    if (fd == posix.AT.FDCWD) return processCurrentPathPosix(out_buffer) catch |err| switch (err) {
+        else => |e| return e,
+        error.CurrentDirUnlinked => return error.FileNotFound,
+        error.PathExceedsLimit => return error.NameTooLong,
+    };
     switch (native_os) {
         .dragonfly, .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => {
             var sufficient_buffer: [posix.PATH_MAX]u8 = undefined;
@@ -7065,9 +7216,9 @@ fn realPathPosix(fd: posix.fd_t, out_buffer: []u8) File.RealPathError!usize {
             return n;
         },
         .linux, .serenity, .illumos => {
-            var procfs_buf: ["/proc/self/path/-2147483648\x00".len]u8 = undefined;
+            var proc_buf: [std.fmt.count("/proc/self/path/{d}\x00", .{std.math.minInt(posix.fd_t)})]u8 = undefined;
             const template = if (native_os == .illumos) "/proc/self/path/{d}" else "/proc/self/fd/{d}";
-            const proc_path = std.mem.printSentinel(&procfs_buf, template, .{fd}, 0) catch unreachable;
+            const proc_path = std.mem.printSentinel(&proc_buf, template, .{fd}, 0) catch unreachable;
             const syscall: Syscall = try .start();
             while (true) {
                 const rc = posix.system.readlink(proc_path, out_buffer.ptr, out_buffer.len);
@@ -7140,27 +7291,34 @@ fn fileHardLink(
     new_sub_path: []const u8,
     options: File.HardLinkOptions,
 ) File.HardLinkError!void {
-    _ = userdata;
-    if (native_os != .linux) return error.OperationUnsupported;
+    const t: *Threaded = @ptrCast(@alignCast(userdata));
+    _ = t;
+
+    if (is_windows) return error.OperationUnsupported;
 
     var new_path_buffer: [posix.PATH_MAX]u8 = undefined;
     const new_sub_path_posix = try pathToPosix(new_sub_path, &new_path_buffer);
 
-    const flags: u32 = if (options.follow_symlinks)
-        posix.AT.SYMLINK_FOLLOW | posix.AT.EMPTY_PATH
-    else
-        posix.AT.EMPTY_PATH;
+    switch (native_os) {
+        else => return error.OperationUnsupported,
+        .freebsd, .linux => {
+            const flags: u32 = if (options.follow_symlinks)
+                posix.AT.SYMLINK_FOLLOW | posix.AT.EMPTY_PATH
+            else
+                posix.AT.EMPTY_PATH;
 
-    return linkat(file.handle, "", new_dir.handle, new_sub_path_posix, flags) catch |err| switch (err) {
-        error.FileNotFound => {
-            if (options.follow_symlinks) return error.FileNotFound;
-            var proc_buf: ["/proc/self/fd/-2147483648\x00".len]u8 = undefined;
-            const proc_path = std.mem.printSentinel(&proc_buf, "/proc/self/fd/{d}", .{file.handle}, 0) catch
-                unreachable;
-            return linkat(posix.AT.FDCWD, proc_path, new_dir.handle, new_sub_path_posix, posix.AT.SYMLINK_FOLLOW);
+            return linkat(file.handle, "", new_dir.handle, new_sub_path_posix, flags) catch |err| switch (err) {
+                error.FileNotFound => {},
+                else => |e| return e,
+            };
         },
-        else => |e| return e,
-    };
+        .netbsd, .openbsd => {},
+    }
+
+    if (options.follow_symlinks) return error.FileNotFound;
+    var dev_buf: [std.fmt.count("/dev/fd/{d}\x00", .{std.math.minInt(posix.fd_t)})]u8 = undefined;
+    const dev_path = std.mem.printSentinel(&dev_buf, "/dev/fd/{d}", .{file.handle}, 0) catch unreachable;
+    return linkat(posix.AT.FDCWD, dev_path, new_dir.handle, new_sub_path_posix, posix.AT.SYMLINK_FOLLOW);
 }
 
 fn linkat(
@@ -7630,7 +7788,14 @@ fn dirRenamePreserve(
     const t: *Threaded = @ptrCast(@alignCast(userdata));
     if (is_windows) return dirRenameWindowsInner(old_dir, old_sub_path, new_dir, new_sub_path, false);
     if (is_darwin) return dirRenamePreserveDarwin(old_dir, old_sub_path, new_dir, new_sub_path);
-    if (native_os == .linux) return dirRenamePreserveLinux(old_dir, old_sub_path, new_dir, new_sub_path);
+    if (native_os == .linux) {
+        if (dirRenamePreserveLinux(old_dir, old_sub_path, new_dir, new_sub_path)) |_| {
+            return;
+        } else |err| switch (err) {
+            else => |e| return e,
+            error.OperationUnsupported => {}, // Fall back to link/unlink below.
+        }
+    }
     // Make a hard link then delete the original.
     try dirHardLink(t, old_dir, old_sub_path, new_dir, new_sub_path, .{ .follow_symlinks = false });
     const prev = swapCancelProtection(t, .blocked);
@@ -7674,6 +7839,8 @@ fn dirRenameWindowsInner(
     defer w.CloseHandle(src_fd);
 
     var rc: w.NTSTATUS = undefined;
+    var attempt: u5 = 0;
+
     // FileRenameInformationEx has varying levels of support:
     // - FILE_RENAME_INFORMATION_EX requires >= win10_rs1
     //   (INVALID_INFO_CLASS is returned if not supported)
@@ -7697,24 +7864,43 @@ fn dirRenameWindowsInner(
         });
         var io_status_block: w.IO_STATUS_BLOCK = undefined;
         const rename_info_buf = rename_info.toBuffer();
-        rc = w.ntdll.NtSetInformationFile(
-            src_fd,
-            &io_status_block,
-            rename_info_buf.ptr,
-            @intCast(rename_info_buf.len),
-            .RenameEx,
-        );
-        switch (rc) {
-            .SUCCESS => return,
-            // The filesystem does not support FileDispositionInformationEx
-            .INVALID_PARAMETER,
-            // The operating system does not support FileDispositionInformationEx
-            .INVALID_INFO_CLASS,
-            // The operating system does not support one of the flags
-            .NOT_SUPPORTED,
-            => break :need_fallback true,
-            // For all other statuses, fall down to the switch below to handle them.
-            else => break :need_fallback false,
+        var syscall: Syscall = try .start();
+        while (true) {
+            rc = w.ntdll.NtSetInformationFile(
+                src_fd,
+                &io_status_block,
+                rename_info_buf.ptr,
+                @intCast(rename_info_buf.len),
+                .RenameEx,
+            );
+            switch (rc) {
+                // For all other statuses, fall down to the switch below to handle them.
+                else => {
+                    syscall.finish();
+                    break :need_fallback false;
+                },
+                .CANCELLED => try syscall.checkCancel(),
+                // The filesystem does not support FileDispositionInformationEx
+                .INVALID_PARAMETER,
+                // The operating system does not support FileDispositionInformationEx
+                .INVALID_INFO_CLASS,
+                // The operating system does not support one of the flags
+                .NOT_SUPPORTED,
+                => {
+                    syscall.finish();
+                    break :need_fallback true;
+                },
+                .ACCESS_DENIED => {
+                    syscall.finish();
+                    if (max_windows_kernel_bug_retries - attempt == 0) break :need_fallback false;
+                    try parking_sleep.sleep(.{ .duration = .{
+                        .raw = .fromMilliseconds((@as(u32, 1) << attempt) >> 1),
+                        .clock = .awake,
+                    } });
+                    attempt += 1;
+                    syscall = try .start();
+                },
+            }
         }
     };
 
@@ -7726,13 +7912,33 @@ fn dirRenameWindowsInner(
         });
         var io_status_block: w.IO_STATUS_BLOCK = undefined;
         const rename_info_buf = rename_info.toBuffer();
-        rc = w.ntdll.NtSetInformationFile(
-            src_fd,
-            &io_status_block,
-            rename_info_buf.ptr,
-            @intCast(rename_info_buf.len),
-            .Rename,
-        );
+        var syscall: Syscall = try .start();
+        while (true) {
+            rc = w.ntdll.NtSetInformationFile(
+                src_fd,
+                &io_status_block,
+                rename_info_buf.ptr,
+                @intCast(rename_info_buf.len),
+                .Rename,
+            );
+            switch (rc) {
+                else => {
+                    syscall.finish();
+                    break;
+                },
+                .CANCELLED => try syscall.checkCancel(),
+                .ACCESS_DENIED => {
+                    syscall.finish();
+                    if (max_windows_kernel_bug_retries - attempt == 0) break;
+                    try parking_sleep.sleep(.{ .duration = .{
+                        .raw = .fromMilliseconds((@as(u32, 1) << attempt) >> 1),
+                        .clock = .awake,
+                    } });
+                    attempt += 1;
+                    syscall = try .start();
+                },
+            }
+        }
     }
 
     switch (rc) {
@@ -7917,8 +8123,10 @@ fn dirRenamePreserveLinux(
         .ROFS => return syscall.fail(error.ReadOnlyFileSystem),
         .XDEV => return syscall.fail(error.CrossDevice),
         .ILSEQ => return syscall.fail(error.BadPathName),
+        // EINVAL when passing NOREPLACE=true observed on ext4, 7.0.0-38-generic #38~24.04.4-Ubuntu.
+        // OPNOTSUPP handled defensively.
+        .INVAL, .OPNOTSUPP => return syscall.fail(error.OperationUnsupported),
         .FAULT => |err| return syscall.errnoBug(err),
-        .INVAL => |err| return syscall.errnoBug(err),
         else => |err| return syscall.unexpectedErrno(err),
     };
 }
@@ -8556,12 +8764,12 @@ fn fchmodatFallback(
 ) Dir.SetFilePermissionsError!void {
     comptime assert(native_os == .linux);
 
-    // Fallback to changing permissions using procfs:
+    // Fallback to changing permissions using devfs:
     //
     // 1. Open `path` as a `PATH` descriptor.
     // 2. Stat the fd and check if it isn't a symbolic link.
-    // 3. Generate the procfs reference to the fd via `/proc/self/fd/{fd}`.
-    // 4. Pass the procfs path to `chmod` with the `mode`.
+    // 3. Generate the devfs reference to the fd via `/dev/fd/{fd}`.
+    // 4. Pass the devfs path to `chmod` with the `mode`.
     const path_fd: posix.fd_t = fd: {
         const syscall: Syscall = try .start();
         while (true) {
@@ -8632,11 +8840,11 @@ fn fchmodatFallback(
     if ((path_mode & posix.S.IFMT) == posix.S.IFLNK)
         return error.OperationUnsupported;
 
-    var procfs_buf: ["/proc/self/fd/-2147483648\x00".len]u8 = undefined;
-    const proc_path = std.mem.printSentinel(&procfs_buf, "/proc/self/fd/{d}", .{path_fd}, 0) catch unreachable;
+    var dev_buf: [std.fmt.count("/dev/fd/{d}\x00", .{std.math.minInt(posix.fd_t)})]u8 = undefined;
+    const dev_path = std.mem.printSentinel(&dev_buf, "/dev/fd/{d}", .{path_fd}, 0) catch unreachable;
     const syscall: Syscall = try .start();
     while (true) {
-        switch (posix.errno(posix.system.chmod(proc_path, mode))) {
+        switch (posix.errno(posix.system.chmod(dev_path, mode))) {
             .SUCCESS => return syscall.finish(),
             .INTR => {
                 try syscall.checkCancel();
@@ -8645,7 +8853,7 @@ fn fchmodatFallback(
             else => |e| {
                 syscall.finish();
                 switch (e) {
-                    .NOENT => return error.OperationUnsupported, // procfs not mounted.
+                    .NOENT => return error.OperationUnsupported, // devfs not mounted.
                     .BADF => |err| return errnoBug(err),
                     .FAULT => |err| return errnoBug(err),
                     .INVAL => |err| return errnoBug(err),
@@ -9886,6 +10094,7 @@ fn fileReadStreamingPosix(file: File, data: []const []u8) File.ReadStreamingErro
                 .NOBUFS => return syscall.fail(error.SystemResources),
                 .NOMEM => return syscall.fail(error.SystemResources),
                 .NOTCONN => return syscall.fail(error.SocketUnconnected),
+                .CONNREFUSED => return syscall.fail(error.ConnectionRefused),
                 .CONNRESET => return syscall.fail(error.ConnectionResetByPeer),
                 .NOTCAPABLE => return syscall.fail(error.AccessDenied),
                 .INVAL => |err| return syscall.errnoBug(err),
@@ -9913,12 +10122,14 @@ fn fileReadStreamingPosix(file: File, data: []const []u8) File.ReadStreamingErro
                 if (native_os == .wasi) return error.IsDir; // File operation on directory.
                 return error.NotOpenForReading;
             },
+            .ACCES => return syscall.fail(error.AccessDenied),
             .AGAIN => return syscall.fail(error.WouldBlock),
             .IO => return syscall.fail(error.InputOutput),
             .ISDIR => return syscall.fail(error.IsDir),
             .NOBUFS => return syscall.fail(error.SystemResources),
             .NOMEM => return syscall.fail(error.SystemResources),
             .NOTCONN => return syscall.fail(error.SocketUnconnected),
+            .CONNREFUSED => return syscall.fail(error.ConnectionRefused),
             .CONNRESET => return syscall.fail(error.ConnectionResetByPeer),
             .INVAL => |err| return syscall.errnoBug(err),
             .FAULT => |err| return syscall.errnoBug(err),
@@ -10002,7 +10213,7 @@ fn ntReadFileResult(io_status_block: *const windows.IO_STATUS_BLOCK) !usize {
         .PENDING => unreachable,
         .CANCELLED => unreachable,
         .SUCCESS => return io_status_block.Information,
-        .END_OF_FILE, .PIPE_BROKEN => return error.EndOfStream,
+        .END_OF_FILE, .PIPE_BROKEN, .PIPE_CLOSING => return error.EndOfStream,
         .INVALID_HANDLE => return error.NotOpenForReading,
         .INVALID_DEVICE_REQUEST => return error.IsDir,
         .FILE_LOCK_CONFLICT => return error.LockViolation,
@@ -10019,7 +10230,7 @@ fn ntWriteFileResult(io_status_block: *const windows.IO_STATUS_BLOCK) !usize {
         .INVALID_USER_BUFFER => return error.SystemResources,
         .NO_MEMORY => return error.SystemResources,
         .QUOTA_EXCEEDED => return error.SystemResources,
-        .PIPE_BROKEN => return error.BrokenPipe,
+        .PIPE_BROKEN, .PIPE_CLOSING => return error.BrokenPipe,
         .INVALID_HANDLE => return error.NotOpenForWriting,
         .FILE_LOCK_CONFLICT => return error.LockViolation,
         .ACCESS_DENIED => return error.AccessDenied,
@@ -10057,6 +10268,7 @@ fn fileReadPositionalPosix(file: File, data: []const []u8, offset: u64) File.Rea
                     continue;
                 },
                 .NOTCONN => |err| return syscall.errnoBug(err), // not a socket
+                .CONNREFUSED => |err| return syscall.errnoBug(err), // not a socket
                 .CONNRESET => |err| return syscall.errnoBug(err), // not a socket
                 .INVAL => |err| return syscall.errnoBug(err),
                 .FAULT => |err| return syscall.errnoBug(err), // segmentation fault
@@ -10091,6 +10303,7 @@ fn fileReadPositionalPosix(file: File, data: []const []u8, offset: u64) File.Rea
                     try syscall.checkCancel();
                     continue;
                 },
+                .ACCES => return syscall.fail(error.AccessDenied),
                 .NXIO => return syscall.fail(error.Unseekable),
                 .SPIPE => return syscall.fail(error.Unseekable),
                 .OVERFLOW => return syscall.fail(error.Unseekable),
@@ -10100,6 +10313,7 @@ fn fileReadPositionalPosix(file: File, data: []const []u8, offset: u64) File.Rea
                 .IO => return syscall.fail(error.InputOutput),
                 .ISDIR => return syscall.fail(error.IsDir),
                 .NOTCONN => |err| return syscall.errnoBug(err), // not a socket
+                .CONNREFUSED => |err| return syscall.errnoBug(err), // not a socket
                 .CONNRESET => |err| return syscall.errnoBug(err), // not a socket
                 .INVAL => |err| return syscall.errnoBug(err),
                 .FAULT => |err| return syscall.errnoBug(err),
@@ -10125,6 +10339,7 @@ fn fileReadPositionalPosix(file: File, data: []const []u8, offset: u64) File.Rea
                 try syscall.checkCancel();
                 continue;
             },
+            .ACCES => return syscall.fail(error.AccessDenied),
             .NXIO => return syscall.fail(error.Unseekable),
             .SPIPE => return syscall.fail(error.Unseekable),
             .OVERFLOW => return syscall.fail(error.Unseekable),
@@ -11706,7 +11921,7 @@ fn fileWriteFilePositional(
 }
 
 fn nowPosix(clock: Io.Clock) Io.Timestamp {
-    const clock_id: posix.clockid_t = clockToPosix(clock);
+    const clock_id: posix.clockid_t = clockToPosix(clock) orelse return .zero;
     var timespec: posix.timespec = undefined;
     switch (posix.errno(posix.system.clock_gettime(clock_id, &timespec))) {
         .SUCCESS => return timestampFromPosix(&timespec),
@@ -11765,7 +11980,7 @@ fn clockResolution(userdata: ?*anyopaque, clock: Io.Clock) Io.Clock.ResolutionEr
 }
 
 fn clockResolutionPosix(clock: Io.Clock) Io.Clock.ResolutionError!Io.Duration {
-    const clock_id: posix.clockid_t = clockToPosix(clock);
+    const clock_id: posix.clockid_t = clockToPosix(clock) orelse return error.ClockUnavailable;
     var timespec: posix.timespec = undefined;
     return switch (posix.errno(posix.system.clock_getres(clock_id, &timespec))) {
         .SUCCESS => .fromNanoseconds(nanosecondsFromPosix(&timespec)),
@@ -11861,11 +12076,14 @@ fn sleep(userdata: ?*anyopaque, timeout: Io.Timeout) Io.Cancelable!void {
 }
 
 fn sleepPosix(timeout: Io.Timeout) Io.Cancelable!void {
-    const clock_id: posix.clockid_t = clockToPosix(switch (timeout) {
+    const clock: Io.Clock = switch (timeout) {
         .none => .awake,
         .duration => |d| d.clock,
         .deadline => |d| d.clock,
-    });
+    };
+    // Unsupported clock is treated the same as clock_nanosleep returning EINVAL,
+    // i.e. asuming a resolution of 0.
+    const clock_id: posix.clockid_t = clockToPosix(clock) orelse return;
     const deadline_nanoseconds: i96 = switch (timeout) {
         .none => std.math.maxInt(i96),
         .duration => |duration| duration.raw.nanoseconds,
@@ -12031,7 +12249,7 @@ fn netListenUnixPosix(
     if (!net.has_unix_sockets) return error.AddressFamilyUnsupported;
     const t: *Threaded = @ptrCast(@alignCast(userdata));
     _ = t;
-    const socket_fd = openSocketPosix(posix.AF.UNIX, .{ .mode = .stream }) catch |err| switch (err) {
+    const socket_fd = openSocketPosix(AF.UNIX, .{ .mode = .stream }) catch |err| switch (err) {
         error.ProtocolUnsupportedBySystem => return error.AddressFamilyUnsupported,
         error.ProtocolUnsupportedByAddressFamily => return error.AddressFamilyUnsupported,
         error.SocketModeUnsupported => return error.AddressFamilyUnsupported,
@@ -12110,8 +12328,8 @@ fn netListenUnixWindows(
 
 fn posixBindUnix(
     fd: posix.socket_t,
-    addr: *const posix.sockaddr,
-    addr_len: posix.socklen_t,
+    addr: *const sockaddr,
+    addr_len: socklen_t,
 ) !void {
     const syscall: Syscall = try .start();
     while (true) {
@@ -12153,8 +12371,8 @@ fn posixBindUnix(
 
 fn posixBind(
     socket_fd: posix.socket_t,
-    addr: *const posix.sockaddr,
-    addr_len: posix.socklen_t,
+    addr: *const sockaddr,
+    addr_len: socklen_t,
 ) !void {
     const syscall: Syscall = try .start();
     while (true) {
@@ -12188,8 +12406,8 @@ fn posixBind(
 
 fn posixConnect(
     socket_fd: posix.socket_t,
-    addr: *const posix.sockaddr,
-    addr_len: posix.socklen_t,
+    addr: *const sockaddr,
+    addr_len: socklen_t,
 ) !void {
     const syscall: Syscall = try .start();
     while (true) switch (posix.errno(posix.system.connect(socket_fd, addr, addr_len))) {
@@ -12209,7 +12427,7 @@ fn posixConnect(
         .CONNRESET => return syscall.fail(error.ConnectionResetByPeer),
         .HOSTUNREACH => return syscall.fail(error.HostUnreachable),
         .NETUNREACH => return syscall.fail(error.NetworkUnreachable),
-        .TIMEDOUT => return syscall.fail(error.Timeout),
+        .TIMEDOUT => return syscall.fail(error.ConnectionTimedOut),
         .ACCES => return syscall.fail(error.AccessDenied),
         .NETDOWN => return syscall.fail(error.NetworkDown),
         .BADF => |err| return syscall.errnoBug(err), // File descriptor used after closed.
@@ -12226,8 +12444,8 @@ fn posixConnect(
 
 fn posixConnectUnix(
     fd: posix.socket_t,
-    addr: *const posix.sockaddr,
-    addr_len: posix.socklen_t,
+    addr: *const sockaddr,
+    addr_len: socklen_t,
 ) !void {
     const syscall: Syscall = try .start();
     while (true) {
@@ -12270,8 +12488,8 @@ fn posixConnectUnix(
 
 fn posixGetSockName(
     socket_fd: posix.fd_t,
-    addr: *posix.sockaddr,
-    addr_len: *posix.socklen_t,
+    addr: *sockaddr,
+    addr_len: *socklen_t,
 ) !void {
     const syscall: Syscall = try .start();
     while (true) {
@@ -12400,6 +12618,7 @@ fn netConnectIpWindows(
         .CANCELLED => unreachable,
         .INSUFFICIENT_RESOURCES => return error.SystemResources,
         .CONNECTION_REFUSED => return error.ConnectionRefused,
+        .IO_TIMEOUT => return error.ConnectionTimedOut,
         else => |status| return windows.unexpectedStatus(status),
     }
     return .{ .handle = socket_handle, .address = bound_address };
@@ -12412,7 +12631,7 @@ fn netConnectUnixPosix(
     if (!net.has_unix_sockets) return error.AddressFamilyUnsupported;
     const t: *Threaded = @ptrCast(@alignCast(userdata));
     _ = t;
-    const socket_fd = openSocketPosix(posix.AF.UNIX, .{ .mode = .stream }) catch |err| switch (err) {
+    const socket_fd = openSocketPosix(AF.UNIX, .{ .mode = .stream }) catch |err| switch (err) {
         error.ProtocolUnsupportedByAddressFamily => return error.AddressFamilyUnsupported,
         error.OptionUnsupported => return error.Unexpected,
         else => |e| return e,
@@ -12507,7 +12726,7 @@ fn netBindIpWindows(
 }
 
 fn openSocketPosix(
-    family: posix.sa_family_t,
+    family: sa_family_t,
     options: IpAddress.BindOptions,
 ) error{
     AddressFamilyUnsupported,
@@ -12522,7 +12741,7 @@ fn openSocketPosix(
     Canceled,
 }!posix.socket_t {
     const mode, const protocol = try posixSocketModeProtocol(family, options.mode, options.protocol);
-    const flags: u32 = mode | if (socket_flags_unsupported) 0 else posix.SOCK.CLOEXEC;
+    const flags: u32 = mode | if (socket_flags_unsupported) 0 else SOCK.CLOEXEC;
     const syscall: Syscall = try .start();
     const socket_fd = while (true) {
         const rc = posix.system.socket(family, flags, protocol);
@@ -12553,7 +12772,7 @@ fn openSocketPosix(
 
     if (options.ip6_only) |ip6_only| {
         if (posix.IPV6 == void) return error.OptionUnsupported;
-        try setSocketOptionPosix(socket_fd, posix.IPPROTO.IPV6, posix.IPV6.V6ONLY, @intFromBool(ip6_only));
+        try setSocketOptionPosix(socket_fd, IPPROTO.IPV6, posix.IPV6.V6ONLY, @intFromBool(ip6_only));
     }
 
     return socket_fd;
@@ -12578,15 +12797,15 @@ fn netSocketCreatePair(
     const t: *Threaded = @ptrCast(@alignCast(userdata));
     _ = t;
     if (!have_networking) return error.OperationUnsupported;
-    if (@TypeOf(posix.system.socketpair) == void) return error.OperationUnsupported;
+    if (is_windows or @TypeOf(posix.system.socketpair) == void) return error.OperationUnsupported;
     if (native_os == .haiku) @panic("TODO");
 
-    const family: posix.sa_family_t = switch (options.family) {
-        .ip4 => posix.AF.INET,
-        .ip6 => posix.AF.INET6,
+    const family: sa_family_t = switch (options.family) {
+        .ip4 => AF.INET,
+        .ip6 => AF.INET6,
     };
     const mode, const protocol = try posixSocketModeProtocol(family, options.mode, options.protocol);
-    const flags: u32 = mode | if (socket_flags_unsupported) 0 else posix.SOCK.CLOEXEC;
+    const flags: u32 = mode | if (socket_flags_unsupported) 0 else SOCK.CLOEXEC;
 
     var sockets: [2]posix.socket_t = undefined;
     const syscall: Syscall = try .start();
@@ -12602,7 +12821,7 @@ fn netSocketCreatePair(
                 try setCloexec(sockets[1]);
             }
             var storages: [2]PosixAddress = undefined;
-            var addr_lens: [2]posix.socklen_t = .{ @sizeOf(PosixAddress), @sizeOf(PosixAddress) };
+            var addr_lens: [2]socklen_t = .{ @sizeOf(PosixAddress), @sizeOf(PosixAddress) };
             try posixGetSockName(sockets[0], &storages[0].any, &addr_lens[0]);
             try posixGetSockName(sockets[1], &storages[1].any, &addr_lens[1]);
             return .{
@@ -12718,17 +12937,21 @@ fn bindSocketUnixAfd(socket_handle: net.Socket.Handle, address: *const net.UnixA
     }
 }
 
-fn netAcceptPosix(userdata: ?*anyopaque, listen_fd: net.Socket.Handle, options: net.Server.AcceptOptions) net.Server.AcceptError!net.Socket {
+fn netAccept(t: *Threaded, listen_fd: net.Socket.Handle, options: net.Server.AcceptOptions) net.Server.AcceptError!net.Socket {
     if (!have_networking) return error.NetworkDown;
-    const t: *Threaded = @ptrCast(@alignCast(userdata));
-    _ = t;
-    options;
+    return if (is_windows)
+        netAcceptWindows(t, listen_fd, options)
+    else
+        netAcceptPosix(listen_fd);
+}
+
+fn netAcceptPosix(listen_fd: net.Socket.Handle) net.Server.AcceptError!net.Socket {
     var storage: PosixAddress = undefined;
-    var addr_len: posix.socklen_t = @sizeOf(PosixAddress);
+    var addr_len: socklen_t = @sizeOf(PosixAddress);
     const syscall: Syscall = try .start();
     const fd = while (true) {
         const rc = if (have_accept4)
-            posix.system.accept4(listen_fd, &storage.any, &addr_len, posix.SOCK.CLOEXEC)
+            posix.system.accept4(listen_fd, &storage.any, &addr_len, SOCK.CLOEXEC)
         else
             posix.system.accept(listen_fd, &storage.any, &addr_len);
         switch (posix.errno(rc)) {
@@ -12767,9 +12990,7 @@ fn netAcceptPosix(userdata: ?*anyopaque, listen_fd: net.Socket.Handle, options: 
     return .{ .handle = fd, .address = addressFromPosix(&storage) };
 }
 
-fn netAcceptWindows(userdata: ?*anyopaque, listen_handle: net.Socket.Handle, options: net.Server.AcceptOptions) net.Server.AcceptError!net.Socket {
-    if (!have_networking) return error.NetworkDown;
-    const t: *Threaded = @ptrCast(@alignCast(userdata));
+fn netAcceptWindows(t: *Threaded, listen_handle: net.Socket.Handle, options: net.Server.AcceptOptions) net.Server.AcceptError!net.Socket {
     const Storage = extern struct {
         Info: windows.AFD.LISTEN_RESPONSE_INFO,
         RemoteAddress: extern union { posix: PosixAddress, unix: UnixAddress },
@@ -12831,14 +13052,14 @@ fn deferAcceptAfd(t: *Threaded, listen_handle: net.Socket.Handle, info: windows.
     }
 }
 
-fn netRead(socket_handle: net.Socket.Handle, data: [][]u8) net.Stream.Reader.Error!usize {
+fn netRead(socket_handle: net.Socket.Handle, data: [][]u8, control: []u8) net.Stream.Reader.Error!net.Stream.ReadResult {
     if (!have_networking) return error.NetworkDown;
 
-    if (is_windows) return netReadWindows(socket_handle, data);
-    return netReadPosix(socket_handle, data);
+    if (is_windows) return .{ .data_len = try netReadWindows(socket_handle, data) };
+    return netReadPosix(socket_handle, data, control);
 }
 
-fn netReadPosix(fd: net.Socket.Handle, data: [][]u8) net.Stream.Reader.Error!usize {
+fn netReadPosix(fd: net.Socket.Handle, data: [][]u8, control: []u8) net.Stream.Reader.Error!net.Stream.ReadResult {
     var iovecs_buffer: [max_iovecs_len]posix.iovec = undefined;
     var i: usize = 0;
     for (data) |buf| {
@@ -12858,7 +13079,7 @@ fn netReadPosix(fd: net.Socket.Handle, data: [][]u8) net.Stream.Reader.Error!usi
             switch (std.os.wasi.fd_read(fd, dest.ptr, dest.len, &n)) {
                 .SUCCESS => {
                     syscall.finish();
-                    return n;
+                    return .{ .data_len = n };
                 },
                 .INTR => {
                     try syscall.checkCancel();
@@ -12874,6 +13095,7 @@ fn netReadPosix(fd: net.Socket.Handle, data: [][]u8) net.Stream.Reader.Error!usi
                         .NOBUFS => return error.SystemResources,
                         .NOMEM => return error.SystemResources,
                         .NOTCONN => return error.SocketUnconnected,
+                        .CONNREFUSED => return error.ConnectionRefused,
                         .CONNRESET => return error.ConnectionResetByPeer,
                         .TIMEDOUT => return error.ConnectionTimedOut,
                         .NOTCAPABLE => return error.AccessDenied,
@@ -12884,13 +13106,31 @@ fn netReadPosix(fd: net.Socket.Handle, data: [][]u8) net.Stream.Reader.Error!usi
         }
     }
 
+    var msg: posix.msghdr = .{
+        .name = null,
+        .namelen = 0,
+        .iov = dest.ptr,
+        .iovlen = @intCast(dest.len),
+        .control = control.ptr,
+        .controllen = @intCast(control.len),
+        .flags = 0,
+    };
+
+    const flags: u32 =
+        @as(u32, if (@hasDecl(posix.MSG, "CMSG_CLOEXEC")) posix.MSG.CMSG_CLOEXEC else 0);
+
     const syscall: Syscall = try .start();
     while (true) {
-        const rc = posix.system.readv(fd, dest.ptr, @intCast(dest.len));
+        const rc = posix.system.recvmsg(fd, &msg, flags);
+        const rc_control = msg.controllen;
         switch (posix.errno(rc)) {
             .SUCCESS => {
                 syscall.finish();
-                return @intCast(rc);
+                return .{
+                    .data_len = @intCast(rc),
+                    .control_len = @intCast(rc_control),
+                    .control_truncated = (msg.flags & posix.MSG.CTRUNC) != 0,
+                };
             },
             .INTR => {
                 try syscall.checkCancel();
@@ -12906,6 +13146,7 @@ fn netReadPosix(fd: net.Socket.Handle, data: [][]u8) net.Stream.Reader.Error!usi
                     .NOBUFS => return error.SystemResources,
                     .NOMEM => return error.SystemResources,
                     .NOTCONN => return error.SocketUnconnected,
+                    .CONNREFUSED => return error.ConnectionRefused,
                     .CONNRESET => return error.ConnectionResetByPeer,
                     .TIMEDOUT => return error.ConnectionTimedOut,
                     .PIPE => return error.SocketUnconnected,
@@ -12939,7 +13180,7 @@ fn netReadWindows(socket_handle: net.Socket.Handle, data: [][]u8) net.Stream.Rea
         .SUCCESS => return iosb.Information,
         .CANCELLED => unreachable,
         .INSUFFICIENT_RESOURCES => return error.SystemResources,
-        .CONNECTION_RESET, .REMOTE_DISCONNECT => return error.ConnectionResetByPeer,
+        .CONNECTION_RESET, .REMOTE_DISCONNECT, .LOCAL_DISCONNECT => return error.ConnectionResetByPeer,
         .IO_TIMEOUT => return error.ConnectionTimedOut,
         else => |status| return windows.unexpectedStatus(status),
     }
@@ -13109,7 +13350,7 @@ fn netSendManyPosix(
                 .iov = iovec[0..1],
                 .iovlen = 1,
                 .control = @constCast(message.control.ptr),
-                .controllen = message.control.len,
+                .controllen = @intCast(message.control.len),
                 .flags = 0,
             },
             .len = undefined, // Populated by calling sendmmsg below.
@@ -13177,7 +13418,6 @@ fn netReceivePosix(
         @as(u32, if (flags.oob) posix.MSG.OOB else 0) |
         @as(u32, if (flags.peek) posix.MSG.PEEK else 0) |
         @as(u32, if (flags.trunc) posix.MSG.TRUNC else 0) |
-        posix.MSG.NOSIGNAL |
         @as(u32, if (nonblocking) posix.MSG.DONTWAIT else 0);
 
     var storage: PosixAddress = undefined;
@@ -13189,7 +13429,7 @@ fn netReceivePosix(
         .iovlen = 1,
         .control = message.control.ptr,
         .controllen = @intCast(message.control.len),
-        .flags = undefined,
+        .flags = 0,
     };
 
     const syscall = try Syscall.start();
@@ -13224,6 +13464,7 @@ fn netReceivePosix(
             .NOTCONN => return syscall.fail(error.SocketUnconnected),
             .MSGSIZE => return syscall.fail(error.MessageOversize),
             .PIPE => return syscall.fail(error.SocketUnconnected),
+            .CONNREFUSED => return syscall.fail(error.ConnectionRefused),
             .CONNRESET => return syscall.fail(error.ConnectionResetByPeer),
             .TIMEDOUT => return syscall.fail(error.ConnectionTimedOut),
             .NETDOWN => return syscall.fail(error.NetworkDown),
@@ -13300,7 +13541,7 @@ fn netReceiveOneWindows(
         .CANCELLED => unreachable,
         .INSUFFICIENT_RESOURCES => return error.SystemResources,
         .BUFFER_OVERFLOW => return error.MessageOversize,
-        .PORT_UNREACHABLE => return error.PortUnreachable,
+        .PORT_UNREACHABLE => return error.ConnectionRefused,
         else => |status| return windows.unexpectedStatus(status),
     }
 }
@@ -13310,6 +13551,7 @@ fn netWritePosix(
     header: []const u8,
     data: []const []const u8,
     splat: usize,
+    control: []const u8,
 ) net.Stream.Writer.Error!usize {
     if (!have_networking) return error.NetworkDown;
 
@@ -13319,8 +13561,8 @@ fn netWritePosix(
         .namelen = 0,
         .iov = &iovecs,
         .iovlen = 0,
-        .control = null,
-        .controllen = 0,
+        .control = if (control.len == 0) null else @constCast(control.ptr),
+        .controllen = @intCast(control.len),
         .flags = 0,
     };
     addBuf(&iovecs, &msg.iovlen, header);
@@ -13402,8 +13644,12 @@ fn netWriteWindows(
     header: []const u8,
     data: []const []const u8,
     splat: usize,
+    control: []const u8,
 ) net.Stream.Writer.Error!usize {
     if (!have_networking) return error.NetworkDown;
+
+    // Windows doesn't have the concept of control/ancillary data.
+    _ = control;
 
     var iovecs: [max_iovecs_len]windows.AFD.WSABUF(.@"const") = undefined;
     var len: u32 = 0;
@@ -13449,7 +13695,7 @@ fn netWriteWindows(
         .SUCCESS => return iosb.Information,
         .CANCELLED => unreachable,
         .INSUFFICIENT_RESOURCES => return error.SystemResources,
-        .CONNECTION_RESET, .REMOTE_DISCONNECT => return error.ConnectionResetByPeer,
+        .CONNECTION_RESET, .REMOTE_DISCONNECT, .LOCAL_DISCONNECT => return error.ConnectionResetByPeer,
         .IO_TIMEOUT => return error.ConnectionTimedOut,
         else => |status| return windows.unexpectedStatus(status),
     }
@@ -13566,7 +13812,7 @@ fn netInterfaceNameResolve(
     const t: *Threaded = @ptrCast(@alignCast(userdata));
 
     if (native_os == .linux) {
-        const sock_fd = openSocketPosix(posix.AF.UNIX, .{ .mode = .dgram }) catch |err| switch (err) {
+        const sock_fd = openSocketPosix(AF.UNIX, .{ .mode = .dgram }) catch |err| switch (err) {
             error.ProcessFdQuotaExceeded => return error.SystemResources,
             error.SystemFdQuotaExceeded => return error.SystemResources,
             error.AddressFamilyUnsupported => return error.Unexpected,
@@ -13728,7 +13974,7 @@ fn netInterfaceName(userdata: ?*anyopaque, interface: net.Interface) net.Interfa
             else => |err| return windows.unexpectedError(err),
         }
         var name_w: [net.Interface.Name.max_len:0]windows.WCHAR = undefined;
-        switch (ConvertInterfaceLuidToNameW.?(&luid, &name_w, name_w.len)) {
+        switch (ConvertInterfaceLuidToNameW.?(&luid, &name_w, name_w.len + 1)) {
             .SUCCESS => {},
             .INVALID_PARAMETER => unreachable,
             .NOT_ENOUGH_MEMORY => return error.NameTooLong,
@@ -14005,15 +14251,15 @@ fn netLookupFallible(
         const port_c = std.mem.printSentinel(&port_buffer, "{d}", .{options.port}, 0) catch unreachable;
 
         const family: i32 = if (options.family) |f| switch (f) {
-            .ip4 => posix.AF.INET,
-            .ip6 => posix.AF.INET6,
-        } else posix.AF.UNSPEC;
+            .ip4 => AF.INET,
+            .ip6 => AF.INET6,
+        } else AF.UNSPEC;
 
         const hints: posix.addrinfo = .{
             .flags = .{ .CANONNAME = options.canonical_name_buffer != null, .NUMERICSERV = true },
             .family = family,
-            .socktype = posix.SOCK.STREAM,
-            .protocol = posix.IPPROTO.TCP,
+            .socktype = SOCK.STREAM,
+            .protocol = IPPROTO.TCP,
             .canonname = null,
             .addr = null,
             .addrlen = 0,
@@ -14081,12 +14327,12 @@ fn lockStderr(userdata: ?*anyopaque, terminal_mode: ?Io.Terminal.Mode) Io.Cancel
     const t: *Threaded = @ptrCast(@alignCast(userdata));
     const current_thread_id = Thread.currentId();
 
-    if (@atomicLoad(std.Thread.Id, &t.stderr_mutex_locker, .unordered) != current_thread_id) {
-        mutexLock(&t.stderr_mutex);
-        assert(t.stderr_mutex_lock_count == 0);
-        @atomicStore(std.Thread.Id, &t.stderr_mutex_locker, current_thread_id, .unordered);
+    if (@atomicLoad(std.Thread.Id, &stderr_mutex_locker, .unordered) != current_thread_id) {
+        try mutexLock(&stderr_mutex);
+        assert(stderr_mutex_lock_count == 0);
+        @atomicStore(std.Thread.Id, &stderr_mutex_locker, current_thread_id, .unordered);
     }
-    t.stderr_mutex_lock_count += 1;
+    stderr_mutex_lock_count += 1;
 
     return initLockedStderr(t, terminal_mode);
 }
@@ -14095,12 +14341,12 @@ fn tryLockStderr(userdata: ?*anyopaque, terminal_mode: ?Io.Terminal.Mode) Io.Can
     const t: *Threaded = @ptrCast(@alignCast(userdata));
     const current_thread_id = Thread.currentId();
 
-    if (@atomicLoad(std.Thread.Id, &t.stderr_mutex_locker, .unordered) != current_thread_id) {
-        if (!t.stderr_mutex.tryLock()) return null;
-        assert(t.stderr_mutex_lock_count == 0);
-        @atomicStore(std.Thread.Id, &t.stderr_mutex_locker, current_thread_id, .unordered);
+    if (@atomicLoad(std.Thread.Id, &stderr_mutex_locker, .unordered) != current_thread_id) {
+        if (!stderr_mutex.tryLock()) return null;
+        assert(stderr_mutex_lock_count == 0);
+        @atomicStore(std.Thread.Id, &stderr_mutex_locker, current_thread_id, .unordered);
     }
-    t.stderr_mutex_lock_count += 1;
+    stderr_mutex_lock_count += 1;
 
     return try initLockedStderr(t, terminal_mode);
 }
@@ -14135,16 +14381,17 @@ fn unlockStderr(userdata: ?*anyopaque) void {
     t.stderr_writer.interface.end = 0;
     t.stderr_writer.interface.buffer = &.{};
 
-    t.stderr_mutex_lock_count -= 1;
-    if (t.stderr_mutex_lock_count == 0) {
-        @atomicStore(std.Thread.Id, &t.stderr_mutex_locker, Thread.invalid_id, .unordered);
-        mutexUnlock(&t.stderr_mutex);
+    stderr_mutex_lock_count -= 1;
+    if (stderr_mutex_lock_count == 0) {
+        @atomicStore(std.Thread.Id, &stderr_mutex_locker, Thread.invalid_id, .unordered);
+        mutexUnlock(&stderr_mutex);
     }
 }
 
 fn processCurrentPath(userdata: ?*anyopaque, buffer: []u8) process.CurrentPathError!usize {
     const t: *Threaded = @ptrCast(@alignCast(userdata));
     _ = t;
+
     if (is_windows) {
         var wtf16le_buf: [windows.PATH_MAX_WIDE:0]u16 = undefined;
         const n = windows.ntdll.RtlGetCurrentDirectory_U(wtf16le_buf.len * 2 + 2, &wtf16le_buf) / 2;
@@ -14160,12 +14407,18 @@ fn processCurrentPath(userdata: ?*anyopaque, buffer: []u8) process.CurrentPathEr
             end_index += std.unicode.wtf8Encode(codepoint, buffer[end_index..]) catch unreachable;
         }
         return end_index;
-    } else if (native_os == .wasi and !builtin.link_libc) {
+    }
+
+    if (native_os == .wasi and !builtin.link_libc) {
         if (buffer.len == 0) return error.NameTooLong;
         buffer[0] = '.';
         return 1;
     }
 
+    return processCurrentPathPosix(buffer);
+}
+
+fn processCurrentPathPosix(buffer: []u8) process.CurrentPathError!usize {
     const err: posix.E = if (builtin.link_libc) err: {
         const c_err = if (std.c.getcwd(buffer.ptr, buffer.len)) |_| 0 else std.c._errno().*;
         break :err @fromBackingInt(@intCast(c_err));
@@ -14176,6 +14429,16 @@ fn processCurrentPath(userdata: ?*anyopaque, buffer: []u8) process.CurrentPathEr
         .SUCCESS => return std.mem.findScalar(u8, buffer, 0).?,
         .NOENT => return error.CurrentDirUnlinked,
         .RANGE => return error.NameTooLong,
+        // On Linux, this indicates that the buffer may have been large enough, but the path
+        // is too long for the syscall to handle since it exceeds PATH_MAX.
+        // https://github.com/torvalds/linux/blob/e4b275531887fef7f7d8a7284bfc32f0fbbd4208/fs/d_path.c#L406-L407
+        //
+        // This is returned as a distinct error to differentiate it from RANGE, since
+        // this NAMETOOLONG return is never recoverable by increasing the buffer size.
+        // The way to recover from it would be to reconstruct the cwd piece-by-piece by e.g.
+        // walking the filesystem backwards starting from "." (many libc implementations
+        // of `getcwd` do this fallback-to-filesystem-walking automatically).
+        .NAMETOOLONG => return error.PathExceedsLimit,
         .FAULT => |e| return errnoBug(e),
         .INVAL => |e| return errnoBug(e),
         else => return posix.unexpectedErrno(err),
@@ -14250,47 +14513,54 @@ fn processSetCurrentPath(userdata: ?*anyopaque, path: []const u8) process.SetCur
     return chdir(path);
 }
 
+const sockaddr = if (is_windows) ws2_32.sockaddr else posix.sockaddr;
+const sa_family_t = if (is_windows) ws2_32.ADDRESS_FAMILY else posix.sa_family_t;
+const socklen_t = if (is_windows) ws2_32.socklen_t else posix.socklen_t;
+const AF = if (is_windows) ws2_32.AF else posix.AF;
+const SOCK = if (is_windows) ws2_32.SOCK else posix.SOCK;
+const IPPROTO = if (is_windows) ws2_32.IPPROTO else posix.IPPROTO;
+
 pub const PosixAddress = extern union {
-    any: posix.sockaddr,
-    in: posix.sockaddr.in,
-    in6: posix.sockaddr.in6,
+    any: sockaddr,
+    in: sockaddr.in,
+    in6: sockaddr.in6,
 };
 
 const UnixAddress = extern union {
-    any: posix.sockaddr,
-    un: posix.sockaddr.un,
+    any: sockaddr,
+    un: sockaddr.un,
 };
 
-pub fn posixAddressFamily(a: *const IpAddress) posix.sa_family_t {
+pub fn posixAddressFamily(a: *const IpAddress) sa_family_t {
     return switch (a.*) {
-        .ip4 => posix.AF.INET,
-        .ip6 => posix.AF.INET6,
+        .ip4 => AF.INET,
+        .ip6 => AF.INET6,
     };
 }
 
 pub fn addressFromPosix(posix_address: *const PosixAddress) IpAddress {
     return switch (posix_address.any.family) {
-        posix.AF.INET => .{ .ip4 = address4FromPosix(&posix_address.in) },
-        posix.AF.INET6 => .{ .ip6 = address6FromPosix(&posix_address.in6) },
+        AF.INET => .{ .ip4 = address4FromPosix(&posix_address.in) },
+        AF.INET6 => .{ .ip6 = address6FromPosix(&posix_address.in6) },
         else => .{ .ip4 = .loopback(0) },
     };
 }
 
-pub fn addressToPosix(a: *const IpAddress, storage: *PosixAddress) posix.socklen_t {
+pub fn addressToPosix(a: *const IpAddress, storage: *PosixAddress) socklen_t {
     return switch (a.*) {
         .ip4 => |ip4| {
             storage.in = address4ToPosix(ip4);
-            return @sizeOf(posix.sockaddr.in);
+            return @sizeOf(sockaddr.in);
         },
         .ip6 => |*ip6| {
             storage.in6 = address6ToPosix(ip6);
-            return @sizeOf(posix.sockaddr.in6);
+            return @sizeOf(sockaddr.in6);
         },
     };
 }
 
-fn addressUnixToPosix(a: *const net.UnixAddress, storage: *UnixAddress) posix.socklen_t {
-    storage.un.family = posix.AF.UNIX;
+fn addressUnixToPosix(a: *const net.UnixAddress, storage: *UnixAddress) socklen_t {
+    storage.un.family = AF.UNIX;
     var path_len = switch (native_os) {
         .windows => @min(a.path.len, storage.un.path.len),
         else => a.path.len,
@@ -14306,13 +14576,13 @@ fn addressUnixToPosix(a: *const net.UnixAddress, storage: *UnixAddress) posix.so
     switch (native_os) {
         .windows => {
             if (storage.un.path[0] == 0) @memset(storage.un.path[path_len..], 0);
-            return @sizeOf(posix.sockaddr.un);
+            return @sizeOf(sockaddr.un);
         },
-        else => return @intCast(@offsetOf(posix.sockaddr.un, "path") + path_len),
+        else => return @intCast(@offsetOf(sockaddr.un, "path") + path_len),
     }
 }
 
-fn address4FromPosix(in: *const posix.sockaddr.in) net.Ip4Address {
+fn address4FromPosix(in: *const sockaddr.in) net.Ip4Address {
     // The network byte order address in `in.addr` is already the byte order we want.
     const addr_bytes: *const [4]u8 = @ptrCast(&in.addr);
     return .{
@@ -14321,7 +14591,7 @@ fn address4FromPosix(in: *const posix.sockaddr.in) net.Ip4Address {
     };
 }
 
-fn address6FromPosix(in6: *const posix.sockaddr.in6) net.Ip6Address {
+fn address6FromPosix(in6: *const sockaddr.in6) net.Ip6Address {
     return .{
         .port = std.mem.bigToNative(u16, in6.port),
         .bytes = in6.addr,
@@ -14330,7 +14600,7 @@ fn address6FromPosix(in6: *const posix.sockaddr.in6) net.Ip6Address {
     };
 }
 
-fn address4ToPosix(a: net.Ip4Address) posix.sockaddr.in {
+fn address4ToPosix(a: net.Ip4Address) sockaddr.in {
     // The byte order of `a.bytes` is already equivalent to a network byte order address.
     const addr_raw: *align(1) const u32 = @ptrCast(&a.bytes);
     return .{
@@ -14339,7 +14609,7 @@ fn address4ToPosix(a: net.Ip4Address) posix.sockaddr.in {
     };
 }
 
-fn address6ToPosix(a: *const net.Ip6Address) posix.sockaddr.in6 {
+fn address6ToPosix(a: *const net.Ip6Address) sockaddr.in6 {
     return .{
         .port = std.mem.nativeToBig(u16, a.port),
         .flowinfo = a.flow,
@@ -14353,21 +14623,21 @@ pub fn errnoBug(err: posix.E) Io.UnexpectedError {
     return error.Unexpected;
 }
 
-pub fn posixSocketModeProtocol(family: posix.sa_family_t, mode: net.Socket.Mode, protocol: ?net.Protocol) !struct { u32, u32 } {
+pub fn posixSocketModeProtocol(family: sa_family_t, mode: net.Socket.Mode, protocol: ?net.Protocol) !struct { u32, u32 } {
     return .{
         switch (mode) {
-            .stream => posix.SOCK.STREAM,
-            .dgram => posix.SOCK.DGRAM,
-            .seqpacket => posix.SOCK.SEQPACKET,
-            .raw => posix.SOCK.RAW,
-            .rdm => if (@hasDecl(posix.SOCK, "RDM")) posix.SOCK.RDM else return error.OptionUnsupported,
+            .stream => SOCK.STREAM,
+            .dgram => SOCK.DGRAM,
+            .seqpacket => SOCK.SEQPACKET,
+            .raw => SOCK.RAW,
+            .rdm => if (@hasDecl(SOCK, "RDM")) SOCK.RDM else return error.OptionUnsupported,
         },
         if (protocol) |p| @backingInt(p) else if (is_windows) switch (family) {
-            posix.AF.UNIX => switch (mode) {
+            AF.UNIX => switch (mode) {
                 .stream => 0,
                 else => return error.ProtocolUnsupportedByAddressFamily,
             },
-            posix.AF.INET, posix.AF.INET6 => @backingInt(@as(net.Protocol, switch (mode) {
+            AF.INET, AF.INET6 => @backingInt(@as(net.Protocol, switch (mode) {
                 .stream => .tcp,
                 .dgram => .udp,
                 else => return error.ProtocolUnsupportedByAddressFamily,
@@ -14381,7 +14651,7 @@ pub fn recoverableOsBugDetected() void {
     if (is_debug) unreachable;
 }
 
-pub fn clockToPosix(clock: Io.Clock) posix.clockid_t {
+pub fn clockToPosix(clock: Io.Clock) ?posix.clockid_t {
     return switch (clock) {
         .real => posix.CLOCK.REALTIME,
         .awake => switch (native_os) {
@@ -14400,8 +14670,18 @@ pub fn clockToPosix(clock: Io.Clock) posix.clockid_t {
             // ticks while suspended.
             else => posix.CLOCK.MONOTONIC,
         },
-        .cpu_process => posix.CLOCK.PROCESS_CPUTIME_ID,
-        .cpu_thread => posix.CLOCK.THREAD_CPUTIME_ID,
+        .cpu_process => switch (native_os) {
+            // Support for PROCESS_CPUTIME_ID is optional, indicated by the
+            // _POSIX_CPUTIME macro being defined.
+            .serenity => null,
+            else => posix.CLOCK.PROCESS_CPUTIME_ID,
+        },
+        .cpu_thread => switch (native_os) {
+            // Support for THREAD_CPUTIME_ID is optional, indicated by the
+            // _POSIX_THREAD_CPUTIME macro being defined.
+            .serenity => null,
+            else => posix.CLOCK.THREAD_CPUTIME_ID,
+        },
     };
 }
 
@@ -14709,8 +14989,8 @@ fn lookupDns(
             const recv_err, const recv_n = socket.receiveManyTimeout(t_io, &message_buffer, buf, .{}, timeout);
             for (message_buffer[0..recv_n]) |*received_message| {
                 const reply = received_message.data;
-                // Ignore non-identifiable packets.
-                if (reply.len < 4) continue;
+                // Ignore non-identifiable or truncated packets.
+                if (reply.len < 4 or received_message.flags.trunc) continue;
 
                 // Ignore replies from addresses we didn't send to.
                 const ns = for (mapped_nameservers) |*ns| {
@@ -14731,7 +15011,9 @@ fn lookupDns(
                 // server failure, and ignore all other codes such as refusal.
                 switch (reply[3] & 15) {
                     0, 3 => {
-                        answer.* = reply;
+                        const saved = answer_buffer[answer_buffer_i..][0..reply.len];
+                        @memmove(saved, reply);
+                        answer.* = saved;
                         answer_buffer_i += reply.len;
                         answers_remaining -= 1;
                         if (answer_buffer.len - answer_buffer_i == 0) break :send;
@@ -15091,7 +15373,7 @@ const WindowsEnvironStrings = struct {
 };
 
 fn scanEnviron(t: *Threaded) void {
-    mutexLock(&t.mutex);
+    mutexLockUncancelable(&t.mutex);
     defer mutexUnlock(&t.mutex);
     if (t.environ_initialized) return;
     t.environ.scan(t.allocator);
@@ -15123,28 +15405,54 @@ fn processReplace(userdata: ?*anyopaque, options: process.ReplaceOptions) proces
         });
     };
 
-    return posixExecv(options.expand_arg0, argv_buf.ptr[0].?, argv_buf.ptr, env_block, PATH);
-}
-
-fn processReplacePath(userdata: ?*anyopaque, dir: Dir, options: process.ReplaceOptions) process.ReplaceError {
-    if (!process.can_replace) return error.OperationUnsupported;
-    _ = userdata;
-    _ = dir;
-    _ = options;
-    @panic("TODO processReplacePath");
-}
-
-fn processSpawnPath(userdata: ?*anyopaque, dir: Dir, options: process.SpawnOptions) process.SpawnError!process.Child {
-    if (!process.can_spawn) return error.OperationUnsupported;
-    _ = userdata;
-    _ = dir;
-    _ = options;
-    @panic("TODO processSpawnPath");
+    if (is_darwin) if (t.spawnDarwin(
+        .replace,
+        options.exe,
+        argv_buf.ptr,
+        options.cwd,
+        env_block,
+        options.expand_arg0,
+        .none,
+        .inherit,
+        .inherit,
+        .inherit,
+        options.inherit_dirs,
+        options.inherit_files,
+        null,
+        options.start_suspended,
+        PATH,
+    )) |_| unreachable else |err| switch (err) {
+        else => |e| return e,
+        error.WouldBlock => return error.SystemResources,
+        error.FileTooBig,
+        error.NoSpaceLeft,
+        error.PathAlreadyExists,
+        error.SymLinkLoop,
+        error.NetworkNotFound,
+        error.PipeBusy,
+        error.AntivirusInterference,
+        => return error.FileNotFound,
+        error.DeviceBusy,
+        error.NoDevice,
+        error.UnrecognizedVolume,
+        error.ReadOnlyFileSystem,
+        => return error.FileSystem,
+        error.ResourceLimitReached => return error.SystemResources,
+        error.FileLocksUnsupported => unreachable, // lock not requested
+        error.InvalidWtf8 => unreachable, // windows only
+        error.InvalidBatchScriptArg => unreachable, // windows only
+        error.InvalidUserId => unreachable, // not supported
+        error.InvalidProcessGroupId => unreachable, // passed null
+        error.InvalidName => unreachable, // windows only
+        error.ProcessAlreadyExec => unreachable, // linux only
+    };
+    return posixExec(options.exe, argv_buf.ptr, options.expand_arg0, env_block, PATH);
 }
 
 const processSpawn = switch (native_os) {
-    .wasi, .emscripten, .ios, .tvos, .visionos, .watchos => processSpawnUnsupported,
+    .wasi, .emscripten, .tvos, .watchos => processSpawnUnsupported,
     .windows => processSpawnWindows,
+    .driverkit, .ios, .maccatalyst, .macos, .visionos => processSpawnDarwin,
     else => processSpawnPosix,
 };
 
@@ -15220,16 +15528,12 @@ fn spawnPosix(t: *Threaded, options: process.SpawnOptions) process.SpawnError!Sp
     const argv_buf = try arena.allocSentinel(?[*:0]const u8, options.argv.len, null);
     for (options.argv, 0..) |arg, i| argv_buf[i] = (try arena.dupeSentinel(u8, arg, 0)).ptr;
 
-    const prog_fileno = 3;
-    comptime assert(@max(posix.STDIN_FILENO, posix.STDOUT_FILENO, posix.STDERR_FILENO) + 1 == prog_fileno);
-
     const env_block = env_block: {
-        const prog_fd: i32 = if (prog_pipe[1] == -1) -1 else prog_fileno;
         if (options.environ_map) |environ_map| break :env_block try environ_map.createPosixBlock(arena, .{
-            .zig_progress_fd = prog_fd,
+            .zig_progress_fd = prog_pipe[1],
         });
         break :env_block try t.environ.process_environ.createPosixBlock(arena, .{
-            .zig_progress_fd = prog_fd,
+            .zig_progress_fd = prog_pipe[1],
         });
     };
 
@@ -15257,23 +15561,42 @@ fn spawnPosix(t: *Threaded, options: process.SpawnOptions) process.SpawnError!Sp
         if (Thread.current) |current_thread| current_thread.cancel_protection = .blocked;
         const ep1 = err_pipe[1];
 
-        setUpChildIo(options.stdin, stdin_pipe[0], posix.STDIN_FILENO, dev_null_fd) catch |err| forkBail(ep1, err);
-        setUpChildIo(options.stdout, stdout_pipe[1], posix.STDOUT_FILENO, dev_null_fd) catch |err| forkBail(ep1, err);
-        setUpChildIo(options.stderr, stderr_pipe[1], posix.STDERR_FILENO, dev_null_fd) catch |err| forkBail(ep1, err);
-
+        // Must happen before clobbering fds below.
         switch (options.cwd) {
             .inherit => {},
-            .dir => |cwd| {
-                fchdir(cwd.handle) catch |err| forkBail(ep1, err);
-            },
-            .path => |cwd| {
-                chdir(cwd) catch |err| forkBail(ep1, err);
-            },
+            .dir => |cwd| fchdir(cwd.handle) catch |err| forkBail(ep1, err),
+            .path => |cwd| chdir(cwd) catch |err| forkBail(ep1, err),
         }
 
-        // Must happen after fchdir above, the cwd file descriptor might be
-        // equal to prog_fileno and be clobbered by this dup2 call.
-        if (prog_pipe[1] != -1) dup2(prog_pipe[1], prog_fileno) catch |err| forkBail(ep1, err);
+        for (options.inherit_dirs) |inherit_dir| switch (posix.errno(
+            posix.system.fcntl(inherit_dir.handle, posix.F.SETFD, @as(u32, 0)),
+        )) {
+            .SUCCESS => {},
+            else => |err| forkBail(ep1, posix.unexpectedErrno(err)),
+        };
+        for (options.inherit_files) |file| switch (posix.errno(
+            posix.system.fcntl(file.handle, posix.F.SETFD, @as(u32, 0)),
+        )) {
+            .SUCCESS => {},
+            else => |err| forkBail(ep1, posix.unexpectedErrno(err)),
+        };
+        if (prog_pipe[1] != -1) switch (posix.errno(
+            posix.system.fcntl(prog_pipe[1], posix.F.SETFD, @as(u32, 0)),
+        )) {
+            .SUCCESS => {},
+            else => |err| forkBail(ep1, posix.unexpectedErrno(err)),
+        };
+        for (
+            [_]process.SpawnOptions.StdIo{ options.stdin, options.stdout, options.stderr },
+            [_]posix.fd_t{ stdin_pipe[0], stdout_pipe[1], stderr_pipe[1] },
+            [_]posix.fd_t{ posix.STDIN_FILENO, posix.STDOUT_FILENO, posix.STDERR_FILENO },
+        ) |stdio, pipe_fd, std_fd| switch (stdio) {
+            .pipe => dup2(pipe_fd, std_fd) catch |err| forkBail(ep1, err),
+            .close => closeFd(std_fd),
+            .inherit => {},
+            .ignore => dup2(dev_null_fd, std_fd) catch |err| forkBail(ep1, err),
+            .file => |file| dup2(file.handle, std_fd) catch |err| forkBail(ep1, err),
+        };
 
         if (options.gid) |gid| {
             switch (posix.errno(posix.system.setregid(gid, gid))) {
@@ -15306,14 +15629,14 @@ fn spawnPosix(t: *Threaded, options: process.SpawnOptions) process.SpawnError!Sp
         }
 
         if (options.start_suspended) {
-            switch (posix.errno(posix.system.kill(0, .STOP))) {
+            switch (posix.errno(posix.system.kill(posix.system.getpid(), .STOP))) {
                 .SUCCESS => {},
                 .PERM => forkBail(ep1, error.PermissionDenied),
                 else => forkBail(ep1, error.Unexpected),
             }
         }
 
-        const err = posixExecv(options.expand_arg0, argv_buf.ptr[0].?, argv_buf.ptr, env_block, PATH);
+        const err = posixExec(options.exe, argv_buf.ptr, options.expand_arg0, env_block, PATH);
         forkBail(ep1, err);
     }
 
@@ -15349,19 +15672,19 @@ fn spawnPosix(t: *Threaded, options: process.SpawnOptions) process.SpawnError!Sp
 
 fn getDevNullFd(t: *Threaded) !posix.fd_t {
     {
-        mutexLock(&t.mutex);
+        try mutexLock(&t.mutex);
         defer mutexUnlock(&t.mutex);
         if (t.null_file.fd != -1) return t.null_file.fd;
     }
     const mode: u32 = 0;
     const syscall: Syscall = try .start();
     while (true) {
-        const rc = open_sym("/dev/null", .{ .ACCMODE = .RDWR }, mode);
+        const rc = openat_sym(-1, "/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, mode);
         switch (posix.errno(rc)) {
             .SUCCESS => {
                 syscall.finish();
                 const fresh_fd: posix.fd_t = @intCast(rc);
-                mutexLock(&t.mutex); // Another thread might have won the race.
+                mutexLockUncancelable(&t.mutex); // Another thread might have won the race.
                 defer mutexUnlock(&t.mutex);
                 if (t.null_file.fd != -1) {
                     closeFd(fresh_fd);
@@ -15531,8 +15854,6 @@ fn childCleanupWindows(child: *process.Child) void {
 }
 
 fn childWaitPosix(child: *process.Child) process.Child.WaitError!process.Child.Term {
-    defer childCleanupPosix(child);
-
     const pid = child.id.?;
 
     var ru: posix.rusage = undefined;
@@ -15544,6 +15865,7 @@ fn childWaitPosix(child: *process.Child) process.Child.WaitError!process.Child.T
         while (true) switch (posix.errno(posix.system.wait4(pid, &status, 0, ru_ptr))) {
             .SUCCESS => {
                 syscall.finish();
+                childCleanupPosix(child);
                 if (ru_ptr) |p| child.resource_usage_statistics.rusage = p.*;
                 return statusToTerm(@bitCast(status));
             },
@@ -15563,6 +15885,7 @@ fn childWaitPosix(child: *process.Child) process.Child.WaitError!process.Child.T
         while (true) switch (linux.errno(linux.waitid(.PID, pid, &info, linux.W.EXITED, ru_ptr))) {
             .SUCCESS => {
                 syscall.finish();
+                childCleanupPosix(child);
                 if (ru_ptr) |p| child.resource_usage_statistics.rusage = p.*;
                 const status: u32 = @bitCast(info.fields.common.second.sigchld.status);
                 const code: linux.CLD = @fromBackingInt(@intCast(info.code));
@@ -15587,6 +15910,7 @@ fn childWaitPosix(child: *process.Child) process.Child.WaitError!process.Child.T
     while (true) switch (posix.errno(posix.system.waitpid(pid, &status, 0))) {
         .SUCCESS => {
             syscall.finish();
+            childCleanupPosix(child);
             return statusToTerm(@bitCast(status));
         },
         .INTR => {
@@ -15614,7 +15938,7 @@ fn childKillPosix(child: *process.Child) !void {
 
     const pid = child.id.?;
 
-    while (true) switch (posix.errno(posix.system.kill(pid, .TERM))) {
+    while (true) switch (posix.errno(posix.system.kill(pid, .KILL))) {
         .SUCCESS => break,
         .INTR => continue,
         .PERM => return error.PermissionDenied,
@@ -15736,18 +16060,136 @@ fn destroyPipe(pipe: [2]posix.fd_t) void {
     if (pipe[0] != pipe[1]) closeFd(pipe[1]);
 }
 
-fn setUpChildIo(stdio: process.SpawnOptions.StdIo, pipe_fd: i32, std_fileno: i32, dev_null_fd: i32) !void {
-    switch (stdio) {
-        .pipe => try dup2(pipe_fd, std_fileno),
-        .close => closeFd(std_fileno),
-        .inherit => {},
-        .ignore => try dup2(dev_null_fd, std_fileno),
-        .file => |file| try dup2(file.handle, std_fileno),
-    }
+fn processSpawnDarwin(userdata: ?*anyopaque, options: process.SpawnOptions) process.SpawnError!process.Child {
+    const t: *Threaded = @ptrCast(@alignCast(userdata));
+
+    t.scanEnviron(); // for PATH
+    const PATH = t.environ.string.PATH orelse default_PATH;
+
+    var arena_allocator = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena_allocator.deinit();
+    const arena = arena_allocator.allocator();
+
+    const argv_buf = try arena.allocSentinel(?[*:0]const u8, options.argv.len, null);
+    for (options.argv, 0..) |arg, i| argv_buf[i] = (try arena.dupeSentinel(u8, arg, 0)).ptr;
+
+    const env_block = env_block: {
+        const prog_fd: i32 = -1;
+        if (options.environ_map) |environ_map| break :env_block try environ_map.createPosixBlock(arena, .{
+            .zig_progress_fd = prog_fd,
+        });
+        break :env_block try t.environ.process_environ.createPosixBlock(arena, .{
+            .zig_progress_fd = prog_fd,
+        });
+    };
+
+    const spawned = try t.spawnDarwin(
+        .spawn,
+        options.exe,
+        argv_buf.ptr,
+        options.cwd,
+        env_block,
+        options.expand_arg0,
+        options.progress_node,
+        options.stdin,
+        options.stdout,
+        options.stderr,
+        options.inherit_dirs,
+        options.inherit_files,
+        options.pgid,
+        options.start_suspended,
+        PATH,
+    );
+    return .{
+        .id = spawned.pid,
+        .thread_handle = {},
+        .stdin = spawned.stdin,
+        .stdout = spawned.stdout,
+        .stderr = spawned.stderr,
+        .request_resource_usage_statistics = options.request_resource_usage_statistics,
+    };
 }
 
 fn processSpawnWindows(userdata: ?*anyopaque, options: process.SpawnOptions) process.SpawnError!process.Child {
     const t: *Threaded = @ptrCast(@alignCast(userdata));
+
+    var arena_allocator = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena_allocator.deinit();
+    const arena = arena_allocator.allocator();
+
+    const cwd_w = cwd_w: {
+        switch (options.cwd) {
+            .inherit => break :cwd_w null,
+            .dir => |cwd_dir| {
+                var dir_path_buffer = try arena.alloc(u16, windows.PATH_MAX_WIDE + 1);
+                const dir_path = try GetFinalPathNameByHandle(
+                    cwd_dir.handle,
+                    .{},
+                    dir_path_buffer[0..windows.PATH_MAX_WIDE],
+                );
+                dir_path_buffer[dir_path.len] = 0;
+                // Shrink the allocation down to just the path buffer + sentinel
+                dir_path_buffer = try arena.realloc(dir_path_buffer, dir_path.len + 1);
+                break :cwd_w dir_path_buffer[0..dir_path.len :0];
+            },
+            .path => |cwd| {
+                break :cwd_w try std.unicode.wtf8ToWtf16LeAllocZ(arena, cwd);
+            },
+        }
+    };
+    const cwd_w_ptr = if (cwd_w) |cwd| cwd.ptr else null;
+
+    // If the app name has more than just a filename, then we need to separate
+    // that into the basename and dirname and use the dirname as an addition to
+    // the cwd path. This is because NtQueryDirectoryFile cannot accept
+    // FileName params with path separators.
+    var app_w_buf: [windows.PATH_MAX_WIDE]u16 = undefined;
+    // If the app name is absolute, then the cwd will already have the app's dirname in it,
+    // so only populate app_dir if app name is a relative path with > 0 path separators.
+    const app_path_w, const app_dir_w, const app_name_w = app: {
+        const path = switch (options.exe) {
+            .detect, .search, .path => options.argv[0],
+            .file => |file| {
+                const path_w = try GetFinalPathNameByHandle(file.handle, .{}, &app_w_buf);
+                var path_it: Dir.path.ComponentIterator(.windows, u16) = .init(path_w);
+                const base = path_it.last().?;
+                break :app .{
+                    null,
+                    if (path_it.previous()) |dir| dir.path else path_it.root(),
+                    base.name,
+                };
+            },
+            .explicit => |explicit| explicit.path,
+        };
+        break :app .{
+            if (Dir.path.isAbsolute(path)) null else switch (options.exe) {
+                // The cwd provided by options is in effect when choosing the executable
+                // path to match POSIX semantics.
+                .detect, .search => cwd_w,
+                .path => |dir| try GetFinalPathNameByHandle(dir.handle, .{}, &app_w_buf),
+                .file => unreachable,
+                .explicit => |explicit| try GetFinalPathNameByHandle(
+                    explicit.dir.handle,
+                    .{},
+                    &app_w_buf,
+                ),
+            },
+            if (Dir.path.dirname(path)) |app_dir|
+                try std.unicode.wtf8ToWtf16LeAllocZ(arena, app_dir)
+            else
+                null,
+            try std.unicode.wtf8ToWtf16LeAllocZ(arena, Dir.path.basename(path)),
+        };
+    };
+
+    const flags: windows.CreateProcessFlags = .{
+        .create_suspended = options.start_suspended,
+        .create_unicode_environment = true,
+        .create_no_window = options.create_no_window,
+    };
+
+    try mutexLock(&t.process_spawn_mutex);
+    defer mutexUnlock(&t.process_spawn_mutex);
 
     const any_ignore =
         options.stdin == .ignore or
@@ -15789,6 +16231,43 @@ fn processSpawnWindows(userdata: ?*anyopaque, options: process.SpawnOptions) pro
         .quota = std.Progress.max_packet_len * 2,
     }) else undefined;
     errdefer if (options.progress_node.index != .none) for (prog_pipe) |handle| windows.CloseHandle(handle);
+
+    defer for (options.inherit_dirs) |inherit_dir| switch (windows.ntdll.NtSetInformationObject(
+        inherit_dir.handle,
+        .HandleFlag,
+        &windows.OBJECT.HANDLE_FLAG{ .INHERIT = false },
+        @sizeOf(windows.OBJECT.HANDLE_FLAG),
+    )) {
+        .SUCCESS => {},
+        else => |status| windows.unexpectedStatus(status) catch {},
+    };
+    for (options.inherit_dirs) |inherit_dir| switch (windows.ntdll.NtSetInformationObject(
+        inherit_dir.handle,
+        .HandleFlag,
+        &windows.OBJECT.HANDLE_FLAG{ .INHERIT = true },
+        @sizeOf(windows.OBJECT.HANDLE_FLAG),
+    )) {
+        .SUCCESS => {},
+        else => |status| return windows.unexpectedStatus(status),
+    };
+    defer for (options.inherit_files) |inherit_file| switch (windows.ntdll.NtSetInformationObject(
+        inherit_file.handle,
+        .HandleFlag,
+        &windows.OBJECT.HANDLE_FLAG{ .INHERIT = false },
+        @sizeOf(windows.OBJECT.HANDLE_FLAG),
+    )) {
+        .SUCCESS => {},
+        else => |status| windows.unexpectedStatus(status) catch {},
+    };
+    for (options.inherit_files) |inherit_file| switch (windows.ntdll.NtSetInformationObject(
+        inherit_file.handle,
+        .HandleFlag,
+        &windows.OBJECT.HANDLE_FLAG{ .INHERIT = true },
+        @sizeOf(windows.OBJECT.HANDLE_FLAG),
+    )) {
+        .SUCCESS => {},
+        else => |status| return windows.unexpectedStatus(status),
+    };
 
     var siStartInfo: windows.STARTUPINFOW = .{
         .cb = @sizeOf(windows.STARTUPINFOW),
@@ -15867,32 +16346,6 @@ fn processSpawnWindows(userdata: ?*anyopaque, options: process.SpawnOptions) pro
     };
     var piProcInfo: windows.PROCESS.INFORMATION = undefined;
 
-    var arena_allocator = std.heap.ArenaAllocator.init(t.allocator);
-    defer arena_allocator.deinit();
-    const arena = arena_allocator.allocator();
-
-    const cwd_w = cwd_w: {
-        switch (options.cwd) {
-            .inherit => break :cwd_w null,
-            .dir => |cwd_dir| {
-                var dir_path_buffer = try arena.alloc(u16, windows.PATH_MAX_WIDE + 1);
-                const dir_path = try GetFinalPathNameByHandle(
-                    cwd_dir.handle,
-                    .{},
-                    dir_path_buffer[0..windows.PATH_MAX_WIDE],
-                );
-                dir_path_buffer[dir_path.len] = 0;
-                // Shrink the allocation down to just the path buffer + sentinel
-                dir_path_buffer = try arena.realloc(dir_path_buffer, dir_path.len + 1);
-                break :cwd_w dir_path_buffer[0..dir_path.len :0];
-            },
-            .path => |cwd| {
-                break :cwd_w try std.unicode.wtf8ToWtf16LeAllocZ(arena, cwd);
-            },
-        }
-    };
-    const cwd_w_ptr = if (cwd_w) |cwd| cwd.ptr else null;
-
     const env_block = env_block: {
         const prog_handle = if (options.progress_node.index != .none)
             prog_pipe[1]
@@ -15904,45 +16357,6 @@ fn processSpawnWindows(userdata: ?*anyopaque, options: process.SpawnOptions) pro
         break :env_block try t.environ.process_environ.createWindowsBlock(arena, .{
             .zig_progress_handle = if (options.progress_node.index != .none) prog_pipe[1] else windows.INVALID_HANDLE_VALUE,
         });
-    };
-
-    const app_name_wtf8 = options.argv[0];
-    const app_name_is_absolute = Dir.path.isAbsolute(app_name_wtf8);
-
-    // The cwd provided by options is in effect when choosing the executable
-    // path to match POSIX semantics.
-    const cwd_path_w = x: {
-        // If the app name is absolute, then we need to use its dirname as the cwd
-        if (app_name_is_absolute) {
-            const dir = Dir.path.dirname(app_name_wtf8).?;
-            break :x try std.unicode.wtf8ToWtf16LeAllocZ(arena, dir);
-        } else if (cwd_w) |cwd| {
-            break :x cwd;
-        } else {
-            break :x &[_:0]u16{}; // empty for cwd
-        }
-    };
-
-    // If the app name has more than just a filename, then we need to separate
-    // that into the basename and dirname and use the dirname as an addition to
-    // the cwd path. This is because NtQueryDirectoryFile cannot accept
-    // FileName params with path separators.
-    const app_basename_wtf8 = Dir.path.basename(app_name_wtf8);
-    // If the app name is absolute, then the cwd will already have the app's dirname in it,
-    // so only populate app_dirname if app name is a relative path with > 0 path separators.
-    const maybe_app_dirname_wtf8 = if (!app_name_is_absolute) Dir.path.dirname(app_name_wtf8) else null;
-    const app_dirname_w: ?[:0]u16 = x: {
-        if (maybe_app_dirname_wtf8) |app_dirname_wtf8| {
-            break :x try std.unicode.wtf8ToWtf16LeAllocZ(arena, app_dirname_wtf8);
-        }
-        break :x null;
-    };
-    const app_name_w = try std.unicode.wtf8ToWtf16LeAllocZ(arena, app_basename_wtf8);
-
-    const flags: windows.CreateProcessFlags = .{
-        .create_suspended = options.start_suspended,
-        .create_unicode_environment = true,
-        .create_no_window = options.create_no_window,
     };
 
     run: {
@@ -15965,10 +16379,8 @@ fn processSpawnWindows(userdata: ?*anyopaque, options: process.SpawnOptions) pro
 
         var dir_buf: std.ArrayList(u16) = .empty;
 
-        if (cwd_path_w.len > 0) {
-            try dir_buf.appendSlice(arena, cwd_path_w);
-        }
-        if (app_dirname_w) |app_dir| {
+        if (app_path_w) |app_path| try dir_buf.appendSlice(arena, app_path);
+        if (app_dir_w) |app_dir| {
             if (dir_buf.items.len > 0) try dir_buf.append(arena, Dir.path.sep);
             try dir_buf.appendSlice(arena, app_dir);
         }
@@ -15993,15 +16405,18 @@ fn processSpawnWindows(userdata: ?*anyopaque, options: process.SpawnOptions) pro
                 else => |e| return e,
             };
 
-            // If the app name had path separators, that disallows PATH searching,
-            // and there's no need to search the PATH if the app name is absolute.
             // We still search the path if the cwd is absolute because of the
             // "cwd provided by options is in effect when choosing the executable path
             // to match posix semantics" behavior--we don't want to skip searching
             // the PATH just because we were trying to set the cwd of the child process.
-            if (app_dirname_w != null or app_name_is_absolute) {
-                return original_err;
-            }
+            if (switch (options.exe) {
+                // If the app name had path separators, that disallows PATH searching.
+                .detect => app_dir_w != null,
+                // There's no need to search the PATH if the app name is absolute.
+                .search => app_path_w == null,
+                // PATH searching is disallowed.
+                .path, .file, .explicit => true,
+            }) return original_err;
 
             var it = std.mem.tokenizeScalar(u16, PATH, ';');
             while (it.next()) |search_path| {
@@ -16079,11 +16494,9 @@ fn processSpawnWindows(userdata: ?*anyopaque, options: process.SpawnOptions) pro
     };
 }
 
-fn inheritFile() windows.HANDLE {}
-
 fn getCngDevice(t: *Threaded) Io.RandomSecureError!windows.HANDLE {
     {
-        mutexLock(&t.mutex);
+        try mutexLock(&t.mutex);
         defer mutexUnlock(&t.mutex);
         if (t.random_file.handle) |handle| return handle;
     }
@@ -16106,7 +16519,7 @@ fn getCngDevice(t: *Threaded) Io.RandomSecureError!windows.HANDLE {
     )) {
         .SUCCESS => {
             syscall.finish();
-            mutexLock(&t.mutex); // Another thread might have won the race.
+            mutexLockUncancelable(&t.mutex); // Another thread might have won the race.
             defer mutexUnlock(&t.mutex);
             if (t.random_file.handle) |prev_handle| {
                 windows.CloseHandle(fresh_handle);
@@ -16127,7 +16540,7 @@ fn getCngDevice(t: *Threaded) Io.RandomSecureError!windows.HANDLE {
 
 fn getNulDevice(t: *Threaded) !windows.HANDLE {
     {
-        mutexLock(&t.mutex);
+        try mutexLock(&t.mutex);
         defer mutexUnlock(&t.mutex);
         if (t.null_file.handle) |handle| return handle;
     }
@@ -16153,7 +16566,7 @@ fn getNulDevice(t: *Threaded) !windows.HANDLE {
     )) {
         .SUCCESS => {
             syscall.finish();
-            mutexLock(&t.mutex); // Another thread might have won the race.
+            mutexLockUncancelable(&t.mutex); // Another thread might have won the race.
             defer mutexUnlock(&t.mutex);
             if (t.null_file.handle) |prev_handle| {
                 windows.CloseHandle(fresh_handle);
@@ -16186,7 +16599,7 @@ fn getNulDevice(t: *Threaded) !windows.HANDLE {
 
 fn getNamedPipeDevice(t: *Threaded) !windows.HANDLE {
     {
-        mutexLock(&t.mutex);
+        try mutexLock(&t.mutex);
         defer mutexUnlock(&t.mutex);
         if (t.pipe_file.handle) |handle| return handle;
     }
@@ -16208,7 +16621,7 @@ fn getNamedPipeDevice(t: *Threaded) !windows.HANDLE {
     )) {
         .SUCCESS => {
             syscall.finish();
-            mutexLock(&t.mutex); // Another thread might have won the race.
+            mutexLockUncancelable(&t.mutex); // Another thread might have won the race.
             defer mutexUnlock(&t.mutex);
             if (t.pipe_file.handle) |prev_handle| {
                 windows.CloseHandle(fresh_handle);
@@ -16493,7 +16906,15 @@ fn windowsCreateProcessPathExt(
         else
             full_app_name;
 
-        if (windowsCreateProcess(app_name_w.ptr, cmd_line_w.ptr, env_block, cwd_ptr, flags, lpStartupInfo, lpProcessInformation)) |_| {
+        if (windowsCreateProcess(
+            app_name_w.ptr,
+            cmd_line_w.ptr,
+            env_block,
+            cwd_ptr,
+            flags,
+            lpStartupInfo,
+            lpProcessInformation,
+        )) |_| {
             return;
         } else |err| switch (err) {
             error.FileNotFound => continue,
@@ -16757,8 +17178,8 @@ fn argvToScriptCommandLineWindows(
     /// Arguments, not including the script name itself. Expected to be encoded as WTF-8.
     script_args: []const []const u8,
 ) ArgvToScriptCommandLineError![:0]u16 {
-    var buf = try std.array_list.Managed(u8).initCapacity(allocator, 64);
-    defer buf.deinit();
+    var buf: std.ArrayList(u8) = try .initCapacity(allocator, 64);
+    defer buf.deinit(allocator);
 
     // `/d` disables execution of AutoRun commands.
     // `/e:ON` and `/v:OFF` are needed for BatBadBut mitigation:
@@ -16781,12 +17202,12 @@ fn argvToScriptCommandLineWindows(
     if (std.mem.findAny(u16, script_path, &[_]u16{
         std.mem.nativeToLittle(u16, '\\'), std.mem.nativeToLittle(u16, '/'),
     }) == null) {
-        try buf.appendSlice(".\\");
+        try buf.appendSlice(allocator, ".\\");
     }
     // Note that we don't do any escaping/mitigations for this argument, since the relevant
     // characters (", %, etc) are illegal in file paths and this function should only be called
     // with script paths that have been verified to exist.
-    try std.unicode.wtf16LeToWtf8ArrayList(&buf, script_path);
+    try std.unicode.wtf16LeToWtf8ArrayList(allocator, &buf, script_path);
     buf.appendAssumeCapacity('"');
 
     for (script_args) |arg| {
@@ -16800,7 +17221,7 @@ fn argvToScriptCommandLineWindows(
         }
 
         // Separate args with a space.
-        try buf.append(' ');
+        try buf.append(allocator, ' ');
 
         // Need to quote if the argument is empty (otherwise the arg would just be lost)
         // or if the last character is a `\`, since then something like "%~2" in a .bat
@@ -16820,7 +17241,7 @@ fn argvToScriptCommandLineWindows(
             }
         }
         if (needs_quotes) {
-            try buf.append('"');
+            try buf.append(allocator, '"');
         }
         var backslashes: usize = 0;
         for (arg) |c| {
@@ -16829,8 +17250,8 @@ fn argvToScriptCommandLineWindows(
                     backslashes += 1;
                 },
                 '"' => {
-                    try buf.appendNTimes('\\', backslashes);
-                    try buf.append('"');
+                    try buf.appendNTimes(allocator, '\\', backslashes);
+                    try buf.append(allocator, '"');
                     backslashes = 0;
                 },
                 // Replace `%` with `%%cd:~,%`.
@@ -16847,22 +17268,22 @@ fn argvToScriptCommandLineWindows(
                 // we'll still be left with `%foo%` (the literal string).
                 '%' => {
                     // the trailing `%` is appended outside the switch
-                    try buf.appendSlice("%%cd:~,");
+                    try buf.appendSlice(allocator, "%%cd:~,");
                     backslashes = 0;
                 },
                 else => {
                     backslashes = 0;
                 },
             }
-            try buf.append(c);
+            try buf.append(allocator, c);
         }
         if (needs_quotes) {
-            try buf.appendNTimes('\\', backslashes);
-            try buf.append('"');
+            try buf.appendNTimes(allocator, '\\', backslashes);
+            try buf.append(allocator, '"');
         }
     }
 
-    try buf.append('"');
+    try buf.append(allocator, '"');
 
     return try std.unicode.wtf8ToWtf16LeAllocZ(allocator, buf.items);
 }
@@ -16880,8 +17301,8 @@ fn argvToCommandLineWindows(
     allocator: Allocator,
     argv: []const []const u8,
 ) ArgvToCommandLineError![:0]u16 {
-    var buf = std.array_list.Managed(u8).init(allocator);
-    defer buf.deinit();
+    var buf: std.ArrayList(u8) = .empty;
+    defer buf.deinit(allocator);
 
     if (argv.len != 0) {
         const arg0 = argv[0];
@@ -16907,15 +17328,15 @@ fn argvToCommandLineWindows(
             }
         }
         if (needs_quotes) {
-            try buf.append('"');
-            try buf.appendSlice(arg0);
-            try buf.append('"');
+            try buf.append(allocator, '"');
+            try buf.appendSlice(allocator, arg0);
+            try buf.append(allocator, '"');
         } else {
-            try buf.appendSlice(arg0);
+            try buf.appendSlice(allocator, arg0);
         }
 
         for (argv[1..]) |arg| {
-            try buf.append(' ');
+            try buf.append(allocator, ' ');
 
             // Subsequent arguments must be quoted if they contain spaces, tabs or double quotes,
             // or if they are empty. For simplicity and for maximum compatibility with different
@@ -16927,11 +17348,11 @@ fn argvToCommandLineWindows(
                 }
             } else arg.len == 0;
             if (!needs_quotes) {
-                try buf.appendSlice(arg);
+                try buf.appendSlice(allocator, arg);
                 continue;
             }
 
-            try buf.append('"');
+            try buf.append(allocator, '"');
             var backslash_count: usize = 0;
             for (arg) |byte| {
                 switch (byte) {
@@ -16939,19 +17360,19 @@ fn argvToCommandLineWindows(
                         backslash_count += 1;
                     },
                     '"' => {
-                        try buf.appendNTimes('\\', backslash_count * 2 + 1);
-                        try buf.append('"');
+                        try buf.appendNTimes(allocator, '\\', backslash_count * 2 + 1);
+                        try buf.append(allocator, '"');
                         backslash_count = 0;
                     },
                     else => {
-                        try buf.appendNTimes('\\', backslash_count);
-                        try buf.append(byte);
+                        try buf.appendNTimes(allocator, '\\', backslash_count);
+                        try buf.append(allocator, byte);
                         backslash_count = 0;
                     },
                 }
             }
-            try buf.appendNTimes('\\', backslash_count * 2);
-            try buf.append('"');
+            try buf.appendNTimes(allocator, '\\', backslash_count * 2);
+            try buf.append(allocator, '"');
         }
     }
 
@@ -17027,61 +17448,132 @@ fn testArgvToCommandLineWindows(argv: []const []const u8, expected_cmd_line: []c
     try std.testing.expectEqualStrings(expected_cmd_line, cmd_line);
 }
 
-fn posixExecv(
-    arg0_expand: process.ArgExpansion,
-    file: [*:0]const u8,
-    child_argv: [*:null]?[*:0]const u8,
+fn posixExec(
+    exe: process.ReplaceOptions.Exe,
+    argv: [*:null]?[*:0]const u8,
+    expand_arg0: process.ArgExpansion,
     env_block: process.Environ.PosixBlock,
     PATH: []const u8,
 ) process.ReplaceError {
-    const file_slice = std.mem.sliceTo(file, 0);
-    if (std.mem.findScalar(u8, file_slice, '/') != null) return posixExecvPath(file, child_argv, env_block);
+    const arg0_slice = std.mem.span(argv[0].?);
+    exe: switch (exe) {
+        .detect => continue :exe if (std.mem.findScalar(u8, arg0_slice, '/')) |_| .{
+            .path = .cwd(),
+        } else .search,
+        .search => {
+            if (Dir.path.isAbsolute(arg0_slice)) continue :exe .{ .path = .cwd() };
+            // Use of PATH_MAX here is valid as the path_buf will be passed
+            // directly to the operating system in posixExecveat.
+            var path_buf: [posix.PATH_MAX]u8 = undefined;
+            var it = std.mem.tokenizeScalar(u8, PATH, ':');
+            var err: error{ AccessDenied, FileNotFound, NotDir } = error.FileNotFound;
 
-    // Use of PATH_MAX here is valid as the path_buf will be passed
-    // directly to the operating system in posixExecvPath.
-    var path_buf: [posix.PATH_MAX]u8 = undefined;
-    var it = std.mem.tokenizeScalar(u8, PATH, ':');
-    var seen_eacces = false;
-    var err: process.ReplaceError = error.FileNotFound;
-
-    // In case of expanding arg0 we must put it back if we return with an error.
-    const prev_arg0 = child_argv[0];
-    defer switch (arg0_expand) {
-        .expand => child_argv[0] = prev_arg0,
-        .no_expand => {},
-    };
-
-    while (it.next()) |search_path| {
-        const path_len = search_path.len + file_slice.len + 1;
-        if (path_buf.len < path_len + 1) return error.NameTooLong;
-        @memcpy(path_buf[0..search_path.len], search_path);
-        path_buf[search_path.len] = '/';
-        @memcpy(path_buf[search_path.len + 1 ..][0..file_slice.len], file_slice);
-        path_buf[path_len] = 0;
-        const full_path = path_buf[0..path_len :0].ptr;
-        switch (arg0_expand) {
-            .expand => child_argv[0] = full_path,
-            .no_expand => {},
-        }
-        err = posixExecvPath(full_path, child_argv, env_block);
-        switch (err) {
-            error.AccessDenied => seen_eacces = true,
-            error.FileNotFound, error.NotDir => {},
-            else => |e| return e,
-        }
+            while (it.next()) |search_path| {
+                const path_len = search_path.len + arg0_slice.len + 1;
+                if (path_buf.len < path_len + 1) return error.NameTooLong;
+                @memcpy(path_buf[0..search_path.len], search_path);
+                path_buf[search_path.len] = Dir.path.sep;
+                @memcpy(path_buf[search_path.len + 1 ..][0..arg0_slice.len], arg0_slice);
+                path_buf[path_len] = 0;
+                const full_path = path_buf[0..path_len :0].ptr;
+                switch (expand_arg0) {
+                    .expand => argv[0] = full_path,
+                    .no_expand => {},
+                }
+                switch (posixExecveat(posix.AT.FDCWD, full_path, argv, env_block)) {
+                    error.AccessDenied, error.FileNotFound, error.NotDir => |e| switch (err) {
+                        error.AccessDenied => {},
+                        error.FileNotFound, error.NotDir => err = e,
+                    },
+                    else => |e| return e,
+                }
+            }
+            return err;
+        },
+        .path => |path| return posixExecveat(path.handle, arg0_slice, argv, env_block),
+        .file => |file| return posixExecveat(file.handle, null, argv, env_block),
+        .explicit => |explicit| {
+            var path_buffer: [posix.PATH_MAX]u8 = undefined;
+            const path_posix = try pathToPosix(explicit.path, &path_buffer);
+            return posixExecveat(explicit.dir.handle, path_posix, argv, env_block);
+        },
     }
-    if (seen_eacces) return error.AccessDenied;
-    return err;
 }
 
 /// This function ignores PATH environment variable.
-pub fn posixExecvPath(
-    path: [*:0]const u8,
-    child_argv: [*:null]const ?[*:0]const u8,
+pub fn posixExecveat(
+    dir: posix.fd_t,
+    path: ?[*:0]const u8,
+    argv: [*:null]const ?[*:0]const u8,
     env_block: process.Environ.PosixBlock,
 ) process.ReplaceError {
     try Thread.checkCancel();
-    switch (posix.errno(posix.system.execve(path, child_argv, env_block.slice.ptr))) {
+    switch (err: {
+        if (comptime native_os == .linux and (!builtin.link_libc or
+            (builtin.target.isGnuLibC() and builtin.target.os.version_range.linux.glibc.order(
+                .{ .major = 2, .minor = 34, .patch = 0 },
+            ).compare(.gte))))
+        {
+            switch (posix.errno(posix.system.execveat(dir, path orelse "", argv, env_block.slice.ptr, .{
+                .EMPTY_PATH = path == null,
+                .SYMLINK_NOFOLLOW = false,
+            }))) {
+                else => |err| break :err err,
+                .NOSYS => {},
+            }
+        }
+        if (path) |p| if (dir == posix.AT.FDCWD or Dir.path.isAbsoluteZ(p)) {
+            break :err posix.errno(posix.system.execve(p, argv, env_block.slice.ptr));
+        };
+        const exe: posix.fd_t = if (path) |p| exe: {
+            var flags: posix.O = .{};
+            if (@hasField(posix.O, "CLOEXEC")) flags.CLOEXEC = true;
+            if (@hasField(posix.O, "LARGEFILE")) flags.LARGEFILE = true;
+            if (@hasField(posix.O, "NOCTTY")) flags.NOCTTY = true;
+            if (@hasField(posix.O, "PATH")) flags.PATH = true;
+            if (@hasField(posix.O, "EXEC")) flags.EXEC = true;
+            const rc = openat_sym(dir, p, flags, @as(posix.mode_t, 0));
+            while (true) switch (posix.errno(rc)) {
+                .SUCCESS => break :exe @intCast(rc),
+                .INTR, .AGAIN => {},
+                .FAULT => |err| return errnoBug(err),
+                .INVAL => return error.BadPathName,
+                .BADF => |err| return errnoBug(err), // File descriptor used after closed.
+                .ACCES => return error.AccessDenied,
+                .FBIG => return error.InvalidExe,
+                .OVERFLOW => return error.InvalidExe,
+                .ISDIR => return error.IsDir,
+                .LOOP => return error.InvalidExe,
+                .MFILE => return error.ProcessFdQuotaExceeded,
+                .NAMETOOLONG => return error.NameTooLong,
+                .NFILE => return error.SystemFdQuotaExceeded,
+                .NODEV => return error.FileSystem,
+                .NOENT => return error.FileNotFound,
+                .SRCH => return error.FileNotFound, // Linux when opening procfs files.
+                .NOMEM => return error.SystemResources,
+                .NOTDIR => return error.NotDir,
+                .PERM => return error.PermissionDenied,
+                .BUSY => return error.FileSystem,
+                .TXTBSY => return error.FileBusy,
+                .NXIO => return error.FileSystem,
+                .ILSEQ => return error.BadPathName,
+                else => |err| return posix.unexpectedErrno(err),
+            };
+        } else dir;
+        defer closeFd(exe);
+        if (builtin.link_libc and @TypeOf(posix.system.fexecve) != void) {
+            break :err posix.errno(posix.system.fexecve(exe, argv, env_block.slice.ptr));
+        }
+        switch (native_os) {
+            else => return error.OperationUnsupported,
+            .linux, .serenity, .illumos => {
+                var proc_buf: [std.fmt.count("/proc/self/path/{d}\x00", .{std.math.minInt(posix.fd_t)})]u8 = undefined;
+                const template = if (native_os == .illumos) "/proc/self/path/{d}" else "/proc/self/fd/{d}";
+                const proc_path = std.mem.printSentinel(&proc_buf, template, .{exe}, 0) catch unreachable;
+                break :err posix.errno(posix.system.execve(proc_path, argv, env_block.slice.ptr));
+            },
+        }
+    }) {
         .FAULT => |err| return errnoBug(err), // Bad pointer parameter.
         .@"2BIG" => return error.SystemResources,
         .MFILE => return error.ProcessFdQuotaExceeded,
@@ -17113,6 +17605,334 @@ pub fn posixExecvPath(
     }
 }
 
+fn spawnDarwin(
+    t: *Threaded,
+    mode: enum { spawn, replace },
+    exe: process.ReplaceOptions.Exe,
+    argv: [*:null]?[*:0]const u8,
+    cwd: process.Child.Cwd,
+    env_block: process.Environ.PosixBlock,
+    expand_arg0: process.ArgExpansion,
+    progress_node: std.Progress.Node,
+    stdin: process.SpawnOptions.StdIo,
+    stdout: process.SpawnOptions.StdIo,
+    stderr: process.SpawnOptions.StdIo,
+    inherit_dirs: []const Dir,
+    inherit_files: []const File,
+    pgid: ?posix.pid_t,
+    start_suspended: bool,
+    PATH: []const u8,
+) (process.SpawnError || process.ReplaceError)!Spawned {
+    var fa: std.c.posix_spawn_file_actions_t = undefined;
+    switch (@as(std.c.E, @fromBackingInt(@intCast(std.c.posix_spawn_file_actions_init(&fa))))) {
+        .SUCCESS => {},
+        .NOMEM => return error.SystemResources,
+        else => |err| return posix.unexpectedErrno(err),
+    }
+    defer switch (@as(std.c.E, @fromBackingInt(@intCast(
+        std.c.posix_spawn_file_actions_destroy(&fa),
+    )))) {
+        .SUCCESS => {},
+        .INVAL => recoverableOsBugDetected(),
+        else => recoverableOsBugDetected(),
+    };
+
+    var attr: std.c.posix_spawnattr_t = undefined;
+    switch (@as(std.c.E, @fromBackingInt(@intCast(std.c.posix_spawnattr_init(&attr))))) {
+        .SUCCESS => {},
+        .NOMEM => return error.SystemResources,
+        else => |err| return posix.unexpectedErrno(err),
+    }
+    defer switch (@as(std.c.E, @fromBackingInt(@intCast(std.c.posix_spawnattr_destroy(&attr))))) {
+        .SUCCESS => {},
+        .INVAL => recoverableOsBugDetected(),
+        else => recoverableOsBugDetected(),
+    };
+
+    // The child process does need to access (one end of) these pipes. However,
+    // we must initially set CLOEXEC to avoid a race condition. If another thread
+    // is racing to spawn a different child process, we don't want it to inherit
+    // these FDs in any scenario; that would mean that, for instance, calls to
+    // `poll` from the parent would not report the child's stdout as closing when
+    // expected, since the other child may retain a reference to the write end of
+    // the pipe. So, we create the pipes with CLOEXEC initially. After fork, we
+    // need to do something in the new child to make sure we preserve the reference
+    // we want. We could use `fcntl` to remove CLOEXEC from the FD, but as it
+    // turns out, we `dup2` everything anyway, so there's no need!
+    const pipe_flags: posix.O = .{ .CLOEXEC = true };
+
+    const stdin_pipe = if (stdin == .pipe) try pipe2(pipe_flags) else undefined;
+    errdefer if (stdin == .pipe) {
+        destroyPipe(stdin_pipe);
+    };
+
+    const stdout_pipe = if (stdout == .pipe) try pipe2(pipe_flags) else undefined;
+    errdefer if (stdout == .pipe) {
+        destroyPipe(stdout_pipe);
+    };
+
+    const stderr_pipe = if (stderr == .pipe) try pipe2(pipe_flags) else undefined;
+    errdefer if (stderr == .pipe) {
+        destroyPipe(stderr_pipe);
+    };
+
+    const any_ignore = (stdin == .ignore or stdout == .ignore or stderr == .ignore);
+    const dev_null_fd = if (any_ignore) try t.getDevNullFd() else undefined;
+
+    const prog_pipe: [2]posix.fd_t = if (progress_node.index != .none) pipe: {
+        // We use CLOEXEC for the same reason as in `pipe_flags`.
+        break :pipe try pipe2(.{ .NONBLOCK = true, .CLOEXEC = true });
+    } else .{ -1, -1 };
+    errdefer destroyPipe(prog_pipe);
+
+    var cwd_buffer: [posix.PATH_MAX]u8 = undefined;
+    switch (cwd) {
+        .inherit => {},
+        .dir => |dir| switch (@as(std.c.E, @fromBackingInt(@intCast(
+            std.c.posix_spawn_file_actions_addfchdir_np(&fa, dir.handle),
+        )))) {
+            .SUCCESS => {},
+            .BADF => |err| return errnoBug(err),
+            .INVAL => |err| return errnoBug(err),
+            .NOMEM => return error.SystemResources,
+            else => |err| return posix.unexpectedErrno(err),
+        },
+        .path => |path| switch (@as(std.c.E, @fromBackingInt(@intCast(
+            std.c.posix_spawn_file_actions_addchdir_np(&fa, try pathToPosix(path, &cwd_buffer)),
+        )))) {
+            .SUCCESS => {},
+            .BADF => |err| return errnoBug(err),
+            .INVAL => |err| return errnoBug(err),
+            .NAMETOOLONG => return error.NameTooLong,
+            .NOMEM => return error.SystemResources,
+            else => |err| return posix.unexpectedErrno(err),
+        },
+    }
+
+    for (inherit_dirs) |inherit_dir| switch (@as(std.c.E, @fromBackingInt(@intCast(
+        std.c.posix_spawn_file_actions_addinherit_np(&fa, inherit_dir.handle),
+    )))) {
+        .SUCCESS => {},
+        .BADF => |err| return errnoBug(err),
+        .INVAL => |err| return errnoBug(err),
+        .NOMEM => return error.SystemResources,
+        else => |err| return posix.unexpectedErrno(err),
+    };
+    for (inherit_files) |inherit_file| switch (@as(std.c.E, @fromBackingInt(@intCast(
+        std.c.posix_spawn_file_actions_addinherit_np(&fa, inherit_file.handle),
+    )))) {
+        .SUCCESS => {},
+        .BADF => |err| return errnoBug(err),
+        .INVAL => |err| return errnoBug(err),
+        .NOMEM => return error.SystemResources,
+        else => |err| return posix.unexpectedErrno(err),
+    };
+    if (prog_pipe[1] != -1) switch (@as(std.c.E, @fromBackingInt(@intCast(
+        std.c.posix_spawn_file_actions_addinherit_np(&fa, prog_pipe[1]),
+    )))) {
+        .SUCCESS => {},
+        .BADF => |err| return errnoBug(err),
+        .INVAL => |err| return errnoBug(err),
+        .NOMEM => return error.SystemResources,
+        else => |err| return posix.unexpectedErrno(err),
+    };
+    for (
+        [_]process.SpawnOptions.StdIo{ stdin, stdout, stderr },
+        [_]posix.fd_t{ stdin_pipe[0], stdout_pipe[1], stderr_pipe[1] },
+        [_]posix.fd_t{ posix.STDIN_FILENO, posix.STDOUT_FILENO, posix.STDERR_FILENO },
+    ) |stdio, pipe_fd, std_fd| switch (@as(std.c.E, @fromBackingInt(@intCast(switch (stdio) {
+        .pipe => std.c.posix_spawn_file_actions_adddup2(&fa, pipe_fd, std_fd),
+        .close => std.c.posix_spawn_file_actions_addclose(&fa, std_fd),
+        .inherit => std.c.posix_spawn_file_actions_addinherit_np(&fa, std_fd),
+        .ignore => std.c.posix_spawn_file_actions_adddup2(&fa, dev_null_fd, std_fd),
+        .file => |file| std.c.posix_spawn_file_actions_adddup2(&fa, file.handle, std_fd),
+    })))) {
+        .SUCCESS => {},
+        .BADF => |err| return errnoBug(err),
+        .INVAL => |err| return errnoBug(err),
+        .NOMEM => return error.SystemResources,
+        else => |err| return posix.unexpectedErrno(err),
+    };
+
+    if (pgid) |pid| switch (@as(std.c.E, @fromBackingInt(@intCast(
+        std.c.posix_spawnattr_setpgroup(&attr, pid),
+    )))) {
+        .SUCCESS => {},
+        .INVAL => return error.InvalidProcessGroupId,
+        else => |err| return posix.unexpectedErrno(err),
+    };
+
+    switch (@as(std.c.E, @fromBackingInt(@intCast(std.c.posix_spawnattr_setflags(&attr, .{
+        .SETPGROUP = pgid != null,
+        .SETEXEC = switch (mode) {
+            .spawn => false,
+            .replace => true,
+        },
+        .START_SUSPENDED = start_suspended,
+    }))))) {
+        .SUCCESS => {},
+        .INVAL => |err| return errnoBug(err),
+        else => |err| return posix.unexpectedErrno(err),
+    }
+
+    var pid: posix.pid_t = undefined;
+    const arg0_slice = std.mem.span(argv[0].?);
+    var path_buffer: [posix.PATH_MAX]u8 = undefined;
+    switch (err: {
+        break :err @as(std.c.E, @fromBackingInt(@intCast(exe: switch (exe) {
+            .detect => if (std.mem.findScalar(u8, arg0_slice, '/')) |_|
+                std.c.posix_spawn(&pid, arg0_slice, &fa, &attr, argv, env_block.slice.ptr)
+            else
+                continue :exe .search,
+            .search => if (!Dir.path.isAbsolute(arg0_slice)) {
+                // Use of PATH_MAX here is valid as the path_buf will be passed
+                // directly to the operating system in posixExecveat.
+                var path_buf: [posix.PATH_MAX]u8 = undefined;
+                var it = std.mem.tokenizeScalar(u8, PATH, ':');
+                var err: error{ AccessDenied, FileNotFound, NotDir } = error.FileNotFound;
+
+                while (it.next()) |search_path| {
+                    const path_len = search_path.len + arg0_slice.len + 1;
+                    if (path_buf.len < path_len + 1) return error.NameTooLong;
+                    @memcpy(path_buf[0..search_path.len], search_path);
+                    path_buf[search_path.len] = Dir.path.sep;
+                    @memcpy(path_buf[search_path.len + 1 ..][0..arg0_slice.len], arg0_slice);
+                    path_buf[path_len] = 0;
+                    const full_path = path_buf[0..path_len :0].ptr;
+                    switch (expand_arg0) {
+                        .expand => argv[0] = full_path,
+                        .no_expand => {},
+                    }
+                    switch (@as(std.c.E, @fromBackingInt(@intCast(
+                        std.c.posix_spawn(&pid, full_path, &fa, &attr, argv, env_block.slice.ptr),
+                    )))) {
+                        else => |e| break :err e,
+                        .ACCES, .NOENT, .NOTDIR => |e| switch (err) {
+                            error.AccessDenied => {},
+                            error.FileNotFound, error.NotDir => err = switch (e) {
+                                else => unreachable,
+                                .ACCES => error.AccessDenied,
+                                .NOENT => error.FileNotFound,
+                                .NOTDIR => error.NotDir,
+                            },
+                        },
+                    }
+                }
+                return err;
+            } else std.c.posix_spawn(&pid, arg0_slice, &fa, &attr, argv, env_block.slice.ptr),
+            .path => |path| if (path.handle != posix.AT.FDCWD and !Dir.path.isAbsolute(arg0_slice)) {
+                var path_len = realPathPosix(path.handle, &path_buffer) catch |err| switch (err) {
+                    else => |e| return e,
+                    error.InputOutput => return error.FileNotFound,
+                };
+                path_buffer[path_len] = Dir.path.sep;
+                path_len += 1;
+                @memcpy(path_buffer[path_len..][0..arg0_slice.len], arg0_slice);
+                path_len += arg0_slice.len;
+                path_buffer[path_len] = 0;
+                break :exe std.c.posix_spawn(
+                    &pid,
+                    path_buffer[0..path_len :0],
+                    &fa,
+                    &attr,
+                    argv,
+                    env_block.slice.ptr,
+                );
+            } else std.c.posix_spawn(&pid, arg0_slice, &fa, &attr, argv, env_block.slice.ptr),
+            .file => |file| {
+                const path_len = realPathPosix(file.handle, &path_buffer) catch |err| switch (err) {
+                    else => |e| return e,
+                    error.InputOutput => return error.FileNotFound,
+                };
+                path_buffer[path_len] = 0;
+                break :exe std.c.posix_spawn(
+                    &pid,
+                    path_buffer[0..path_len :0],
+                    &fa,
+                    &attr,
+                    argv,
+                    env_block.slice.ptr,
+                );
+            },
+            .explicit => |explicit| if (explicit.dir.handle != posix.AT.FDCWD and
+                !Dir.path.isAbsolute(explicit.path))
+            {
+                var path_len = realPathPosix(
+                    explicit.dir.handle,
+                    &path_buffer,
+                ) catch |err| switch (err) {
+                    else => |e| return e,
+                    error.InputOutput => return error.FileNotFound,
+                };
+                path_buffer[path_len] = Dir.path.sep;
+                path_len += 1;
+                @memcpy(path_buffer[path_len..][0..explicit.path.len], explicit.path);
+                path_len += explicit.path.len;
+                path_buffer[path_len] = 0;
+                break :exe std.c.posix_spawn(
+                    &pid,
+                    path_buffer[0..path_len :0],
+                    &fa,
+                    &attr,
+                    argv,
+                    env_block.slice.ptr,
+                );
+            } else std.c.posix_spawn(
+                &pid,
+                try pathToPosix(explicit.path, &path_buffer),
+                &fa,
+                &attr,
+                argv,
+                env_block.slice.ptr,
+            ),
+        })));
+    }) {
+        .SUCCESS => {},
+        .AGAIN => return error.SystemResources,
+        .INVAL => |err| return errnoBug(err),
+        .@"2BIG" => return error.SystemResources,
+        .ACCES => return error.AccessDenied,
+        .FAULT => |err| return errnoBug(err),
+        .IO => return error.FileSystem,
+        .LOOP => return error.FileSystem,
+        .NAMETOOLONG => return error.NameTooLong,
+        .NOENT => return error.FileNotFound,
+        .NOEXEC => return error.InvalidExe,
+        .NOMEM => return error.SystemResources,
+        .NOTDIR => return error.NotDir,
+        .TXTBSY => return error.FileBusy,
+        .BADARCH => return error.InvalidExe,
+        .BADF => |err| return errnoBug(err),
+        else => |err| return posix.unexpectedErrno(err),
+    }
+
+    errdefer comptime unreachable; // The child is spawned; we must not error from now on
+
+    if (stdin == .pipe) closeFd(stdin_pipe[0]);
+    if (stdout == .pipe) closeFd(stdout_pipe[1]);
+    if (stderr == .pipe) closeFd(stderr_pipe[1]);
+
+    if (prog_pipe[1] != -1) closeFd(prog_pipe[1]);
+    progress_node.setIpcFile(t, .{ .handle = prog_pipe[0], .flags = .{ .nonblocking = true } });
+
+    return .{
+        .pid = pid,
+        .err_fd = -1,
+        .stdin = switch (stdin) {
+            .pipe => .{ .handle = stdin_pipe[1], .flags = .{ .nonblocking = false } },
+            else => null,
+        },
+        .stdout = switch (stdout) {
+            .pipe => .{ .handle = stdout_pipe[0], .flags = .{ .nonblocking = false } },
+            else => null,
+        },
+        .stderr = switch (stderr) {
+            .pipe => .{ .handle = stderr_pipe[0], .flags = .{ .nonblocking = false } },
+            else => null,
+        },
+    };
+}
+
 pub const CreatePipeOptions = struct {
     server: End,
     client: End,
@@ -17140,6 +17960,7 @@ pub fn windowsCreatePipe(t: *Threaded, options: CreatePipeOptions) ![2]windows.H
                     .READ_DATA = options.inbound,
                     .WRITE_DATA = options.outbound,
                     .WRITE_ATTRIBUTES = true,
+                    .READ_ATTRIBUTES = true,
                 } },
                 .STANDARD = .{ .SYNCHRONIZE = true },
             },
@@ -17182,6 +18003,7 @@ pub fn windowsCreatePipe(t: *Threaded, options: CreatePipeOptions) ![2]windows.H
                     .READ_DATA = options.outbound,
                     .WRITE_DATA = options.inbound,
                     .WRITE_ATTRIBUTES = true,
+                    .READ_ATTRIBUTES = true,
                 } },
                 .STANDARD = .{ .SYNCHRONIZE = true },
             },
@@ -17214,6 +18036,53 @@ fn progressParentFile(userdata: ?*anyopaque) std.Progress.ParentFileError!File {
     return t.environ.zig_progress_file;
 }
 
+fn inheritParentHandle(handle: File.Handle) Io.InheritParentHandleError!void {
+    switch (native_os) {
+        .linux,
+        .dragonfly,
+        .freebsd,
+        .netbsd,
+        .openbsd,
+        .illumos,
+        .driverkit,
+        .ios,
+        .maccatalyst,
+        .macos,
+        .tvos,
+        .visionos,
+        .watchos,
+        => return setCloexec(handle),
+        .windows => switch (windows.ntdll.NtSetInformationObject(
+            handle,
+            .HandleFlag,
+            &windows.OBJECT.HANDLE_FLAG{ .INHERIT = false },
+            @sizeOf(windows.OBJECT.HANDLE_FLAG),
+        )) {
+            .SUCCESS => return,
+            else => |status| return windows.unexpectedStatus(status),
+        },
+        else => return error.UnsupportedOperation,
+    }
+}
+
+fn inheritParentDir(userdata: ?*anyopaque, handle: Dir.Handle) Io.InheritParentHandleError!Dir {
+    const t: *Threaded = @ptrCast(@alignCast(userdata));
+    _ = t;
+    try inheritParentHandle(handle);
+    return .{ .handle = handle };
+}
+
+fn inheritParentFile(
+    userdata: ?*anyopaque,
+    handle: File.Handle,
+    flags: File.Flags,
+) Io.InheritParentHandleError!File {
+    const t: *Threaded = @ptrCast(@alignCast(userdata));
+    _ = t;
+    try inheritParentHandle(handle);
+    return .{ .handle = handle, .flags = flags };
+}
+
 pub fn environString(t: *Threaded, comptime name: []const u8) ?[:0]const u8 {
     t.scanEnviron();
     return @field(t.environ.string, name);
@@ -17232,7 +18101,7 @@ fn random(userdata: ?*anyopaque, buffer: []u8) void {
 }
 
 fn randomMainThread(t: *Threaded, buffer: []u8) void {
-    mutexLock(&t.mutex);
+    mutexLockUncancelable(&t.mutex);
     defer mutexUnlock(&t.mutex);
 
     if (!t.csprng.isInitialized()) {
@@ -17240,7 +18109,7 @@ fn randomMainThread(t: *Threaded, buffer: []u8) void {
         var seed: [Csprng.seed_len]u8 = undefined;
         {
             mutexUnlock(&t.mutex);
-            defer mutexLock(&t.mutex);
+            defer mutexLockUncancelable(&t.mutex);
 
             const prev = swapCancelProtection(t, .blocked);
             defer _ = swapCancelProtection(t, prev);
@@ -17427,7 +18296,7 @@ fn randomSecure(userdata: ?*anyopaque, buffer: []u8) Io.RandomSecureError!void {
 
 fn getRandomFd(t: *Threaded) Io.RandomSecureError!posix.fd_t {
     {
-        mutexLock(&t.mutex);
+        try mutexLock(&t.mutex);
         defer mutexUnlock(&t.mutex);
 
         if (t.random_file.fd == -2) return error.EntropyUnavailable;
@@ -17468,7 +18337,7 @@ fn getRandomFd(t: *Threaded) Io.RandomSecureError!posix.fd_t {
                     .SUCCESS => {
                         syscall.finish();
                         if (!statx.mask.TYPE) return error.EntropyUnavailable;
-                        mutexLock(&t.mutex); // Another thread might have won the race.
+                        mutexLockUncancelable(&t.mutex); // Another thread might have won the race.
                         defer mutexUnlock(&t.mutex);
                         if (t.random_file.fd >= 0) {
                             closeFd(fd);
@@ -17496,7 +18365,7 @@ fn getRandomFd(t: *Threaded) Io.RandomSecureError!posix.fd_t {
                 switch (posix.errno(fstat_sym(fd, &stat))) {
                     .SUCCESS => {
                         syscall.finish();
-                        mutexLock(&t.mutex); // Another thread might have won the race.
+                        mutexLockUncancelable(&t.mutex); // Another thread might have won the race.
                         defer mutexUnlock(&t.mutex);
                         if (t.random_file.fd >= 0) {
                             closeFd(fd);
@@ -18177,7 +19046,7 @@ fn unpark(tids: []const UnparkTid, addr_hint: ?*const anyopaque) void {
         .windows => {
             // TODO: this condition is currently disabled because mingw-w64 does not contain this
             // symbol. Once it's added, enable this check to use the new bulk API where possible.
-            if (false and (builtin.os.version_range.windows.isAtLeast(.win11_dt) orelse false)) {
+            if (false and (builtin.os.version_range.windows.isAtLeast(.win11_ge) orelse false)) {
                 _ = windows.ntdll.NtAlertMultipleThreadByThreadId(tids.ptr, @intCast(tids.len), null, null);
             } else {
                 for (tids) |tid| {
@@ -18424,7 +19293,7 @@ const CreateFileMapError = error{
 
 fn createFileMap(
     file: File,
-    protection: std.process.MemoryProtection,
+    protection: process.MemoryProtection,
     offset: u64,
     populate: bool,
     len: usize,
@@ -18450,7 +19319,13 @@ fn createFileMap(
             null,
             &section_size,
             page,
-            .{ .COMMIT = populate },
+            .{
+                // Required when calling NtCreateSection with a file handle, otherwise
+                // this call will fail with INVALID_PARAMETER_6. The higher level
+                // `CreateFileMapping` function will set this bit for you when it
+                // calls NtCreateSection.
+                .COMMIT = true,
+            },
             file.handle,
         )) {
             .SUCCESS => {},
@@ -18485,6 +19360,36 @@ fn createFileMap(
             const page_size = std.heap.pageSize();
             const alignment: Alignment = .fromByteUnits(page_size);
             assert(contents_len == alignment.forward(len));
+        }
+        if (populate) {
+            const addresses = [_]windows.MEMORY_RANGE_ENTRY{
+                .{ .VirtualAddress = contents_ptr.?, .NumberOfBytes = len },
+            };
+            var info: windows.VIRTUAL_MEMORY.MEMORY_PREFETCH_INFORMATION = .{
+                .Flags = .{
+                    // This flag requires Windows 11 >= 24H4. On earlier versions, this being set
+                    // will cause NtSetInformationVirtualMemory to fail with INVALID_PARAMETER_5.
+                    .TO_WORKING_SET = false,
+                },
+            };
+            // There has been some doubt about the efficacy of this function:
+            // https://github.com/microsoft/Windows-Dev-Performance/issues/108
+            //
+            // However, through testing it has been shown that, if the mapped file is not
+            // in the cache, calling this function can turn what might otherwise be hard
+            // faults into soft faults. Either way, it's still good to call it in order to
+            // accurately reflect our intent.
+            switch (windows.ntdll.NtSetInformationVirtualMemory(
+                windows.current_process,
+                .Prefetch,
+                1,
+                &addresses,
+                &info,
+                @sizeOf(windows.VIRTUAL_MEMORY.MEMORY_PREFETCH_INFORMATION),
+            )) {
+                .SUCCESS => {},
+                else => |status| return windows.unexpectedStatus(status),
+            }
         }
         return .{
             .file = file,
@@ -19052,7 +19957,7 @@ fn condWait(cond: *Io.Condition, mutex: *Io.Mutex) void {
     }
 
     mutexUnlock(mutex);
-    defer mutexLock(mutex);
+    defer mutexLockUncancelable(mutex);
 
     while (true) {
         Thread.futexWaitUncancelable(&cond.epoch.raw, epoch, null);
@@ -19072,8 +19977,27 @@ fn condWait(cond: *Io.Condition, mutex: *Io.Mutex) void {
     }
 }
 
+/// Same as `Io.Mutex.lock` but avoids the VTable.
+pub fn mutexLock(m: *Io.Mutex) Io.Cancelable!void {
+    const initial_state = m.state.cmpxchgStrong(
+        .unlocked,
+        .locked_once,
+        .acquire,
+        .monotonic,
+    ) orelse {
+        @branchHint(.likely);
+        return;
+    };
+    if (initial_state == .contended) {
+        try Thread.futexWait(@ptrCast(&m.state.raw), @backingInt(Io.Mutex.State.contended), null);
+    }
+    while (m.state.swap(.contended, .acquire) != .unlocked) {
+        try Thread.futexWait(@ptrCast(&m.state.raw), @backingInt(Io.Mutex.State.contended), null);
+    }
+}
+
 /// Same as `Io.Mutex.lockUncancelable` but avoids the VTable.
-pub fn mutexLock(m: *Io.Mutex) void {
+pub fn mutexLockUncancelable(m: *Io.Mutex) void {
     const initial_state = m.state.cmpxchgStrong(
         .unlocked,
         .locked_once,

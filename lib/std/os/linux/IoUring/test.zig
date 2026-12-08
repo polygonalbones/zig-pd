@@ -11,8 +11,8 @@ const IoUring = std.os.linux.IoUring;
 const BufferGroup = IoUring.BufferGroup;
 
 const posix = std.posix;
-const iovec = posix.iovec;
-const iovec_const = posix.iovec_const;
+const iovec = linux.iovec;
+const iovec_const = linux.iovec_const;
 
 comptime {
     assert(builtin.os.tag == .linux);
@@ -2406,8 +2406,6 @@ test "copy_cqes with wrapping sq.cqes buffer" {
 }
 
 test "bind/listen/connect" {
-    if (builtin.cpu.arch == .s390x) return error.SkipZigTest; // https://github.com/ziglang/zig/issues/25956
-
     var ring = IoUring.init(4, 0) catch |err| switch (err) {
         error.SystemOutdated => return error.SkipZigTest,
         error.PermissionDenied => return error.SkipZigTest,

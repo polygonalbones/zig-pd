@@ -3,7 +3,7 @@ const builtin = @import("builtin");
 
 pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Test it");
-    b.default_step = test_step;
+    b.setDefaultStep(test_step);
 
     const optimize: std.builtin.Optimize = .debug;
     const target = b.graph.host;
@@ -28,16 +28,16 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const run = b.addRunArtifact(main);
-    run.addArtifactArg(child);
+    run.addArtifactArg2(child, .{});
     run.expectExitCode(0);
 
     // Use a temporary directory within the cache as the CWD to test
     // spawning the child using a path that contains a leading `..` component.
     const run_relative = b.addRunArtifact(main);
-    run_relative.addArtifactArg(child);
+    run_relative.addArtifactArg2(child, .{});
     const write_tmp_dir = b.addWriteFiles();
     const tmp_cwd = write_tmp_dir.getDirectory();
-    run_relative.addDirectoryArg(tmp_cwd);
+    run_relative.addDirectoryArg2(tmp_cwd, .{});
     run_relative.setCwd(tmp_cwd);
     run_relative.expectExitCode(0);
 

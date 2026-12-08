@@ -1547,9 +1547,6 @@ pub const Inst = struct {
         /// Uses `none` payload.
         pseudo_dbg_end_none,
         /// Local argument.
-        /// Uses `none` payload.
-        pseudo_dbg_arg_none,
-        /// Local argument.
         /// Uses `i` payload.
         pseudo_dbg_arg_i_s,
         /// Local argument.
@@ -1572,9 +1569,6 @@ pub const Inst = struct {
         pseudo_dbg_arg_val,
         /// Remaining arguments are varargs.
         pseudo_dbg_var_args_none,
-        /// Local variable.
-        /// Uses `none` payload.
-        pseudo_dbg_var_none,
         /// Local variable.
         /// Uses `i` payload.
         pseudo_dbg_var_i_s,
@@ -1813,7 +1807,7 @@ pub const RegisterList = struct {
     pub fn size(self: Self, target: *const std.Target) i32 {
         return @intCast(self.bitset.count() * @as(u4, switch (target.cpu.arch) {
             else => unreachable,
-            .x86 => 4,
+            .x86, .x86c16 => 4,
             .x86_64 => 8,
         }));
     }
@@ -1864,7 +1858,7 @@ pub const Memory = struct {
     off: u32,
     extra: u32,
 
-    pub const Info = packed struct(u32) {
+    pub const Info = bitpack struct(u32) {
         base: @typeInfo(bits.Memory.Base).@"union".tag_type.?,
         mod: @typeInfo(bits.Memory.Mod).@"union".tag_type.?,
         size: bits.Memory.Size,
@@ -1955,7 +1949,7 @@ pub const Memory = struct {
                 assert(mem.info.base == .reg);
                 return encoder.Instruction.Memory.initMoffs(
                     @fromBackingInt(@intCast(mem.base)),
-                    @as(u64, mem.extra) << 32 | mem.off,
+                    (@as(u64, mem.extra) << 32) | mem.off,
                 );
             },
         }
@@ -1999,7 +1993,6 @@ pub fn emit(
         },
         .bin_file = lf,
         .pt = pt,
-        .pic = mod.pic,
         .atom_id = atom_id,
         .debug_output = debug_output,
         .w = w,
@@ -2051,7 +2044,6 @@ pub fn emitLazy(
         },
         .bin_file = lf,
         .pt = pt,
-        .pic = mod.pic,
         .atom_id = atom_id,
         .debug_output = debug_output,
         .w = w,

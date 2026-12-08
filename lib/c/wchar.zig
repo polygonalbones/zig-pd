@@ -8,13 +8,12 @@ const symbol = @import("../c.zig").symbol;
 const c = std.c;
 
 comptime {
-    if (builtin.target.isMuslLibC() or builtin.target.isWasiLibC()) {
+    if (builtin.target.isMuslLibC()) {
         symbol(&wmemchr, "wmemchr");
         symbol(&wmemcmp, "wmemcmp");
         symbol(&wmemcpy, "wmemcpy");
         symbol(&wmemmove, "wmemmove");
         symbol(&wmemset, "wmemset");
-        symbol(&wcslen, "wcslen");
         symbol(&wcsnlen, "wcsnlen");
         symbol(&wcscmp, "wcscmp");
         symbol(&wcsncmp, "wcsncmp");
@@ -79,10 +78,6 @@ fn wmemmove(dest: [*]wchar_t, src: [*]const wchar_t, len: usize) callconv(.c) [*
 fn wmemset(dest: [*]wchar_t, elem: wchar_t, len: usize) callconv(.c) [*]wchar_t {
     @memset(dest[0..len], elem);
     return dest;
-}
-
-fn wcslen(str: [*:0]const wchar_t) callconv(.c) usize {
-    return std.mem.len(str);
 }
 
 fn wcsnlen(str: [*:0]const wchar_t, max: usize) callconv(.c) usize {
@@ -159,13 +154,13 @@ fn wcsspn(dst: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) usiz
     return std.mem.findNone(wchar_t, dst_slice, std.mem.span(values)) orelse dst_slice.len;
 }
 
-fn wcscspn(dst: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) usize {
-    const dst_slice = std.mem.span(dst);
-    return std.mem.findAny(wchar_t, dst_slice, std.mem.span(values)) orelse dst_slice.len;
+fn wcscspn(p: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) usize {
+    return std.mem.findAnySentinel(wchar_t, 0, @ptrCast(p), @ptrCast(values));
 }
 
-fn wcspbrk(haystack: [*:0]const wchar_t, needle: [*:0]const wchar_t) callconv(.c) ?[*:0]wchar_t {
-    return @constCast(haystack[std.mem.findAny(wchar_t, std.mem.span(haystack), std.mem.span(needle)) orelse return null ..]);
+fn wcspbrk(p: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) ?[*:0]wchar_t {
+    const index = std.c.wcscspn(p, values);
+    return if (p[index] == 0) null else @constCast(p[index..]);
 }
 
 fn wcstok(noalias maybe_str: ?[*:0]wchar_t, noalias values: [*:0]const wchar_t, noalias state: *?[*:0]wchar_t) callconv(.c) ?[*:0]wchar_t {
@@ -199,7 +194,7 @@ fn wcswcs(noalias haystack: [*:0]const wchar_t, noalias needle: [*:0]const wchar
 }
 
 fn wcsdup(str: [*:0]const wchar_t) callconv(.c) ?[*:0]wchar_t {
-    const len = wcslen(str);
+    const len = c.wcslen(str);
     const size = (len + 1) * @sizeOf(wchar_t);
     const d_opaque = c.malloc(size) orelse return null;
     const d: [*]wchar_t = @ptrCast(@alignCast(d_opaque));

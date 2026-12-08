@@ -1191,13 +1191,73 @@ test len {
 pub const indexOfSentinel = findSentinel;
 
 /// Returns the index of the sentinel value in a sentinel-terminated pointer.
+///
 /// Linear search through memory until the sentinel is found.
+///
+/// https://codeberg.org/ziglang/zig/issues/31630
 pub fn findSentinel(comptime T: type, comptime sentinel: T, p: [*:sentinel]const T) usize {
+    var r = p;
+    while (r[0] != sentinel) : (r += 1) {}
+    return r - p;
+}
+
+/// Returns the index of a particular value in a sentinel-terminated pointer, or the index of the
+/// sentinel, if the searched for value is not found.
+///
+/// To distinguish between these two scenarios, make an equality check of the element at the
+/// returned index.
+///
+/// https://codeberg.org/ziglang/zig/issues/31630
+pub fn findScalarSentinel(comptime T: type, comptime sentinel: T, p: [*:sentinel]const T, value: T) usize {
+    if (value == sentinel) return findSentinel(T, sentinel, p);
     var i: usize = 0;
-    while (p[i] != sentinel) {
-        i += 1;
-    }
+    while (p[i] != sentinel and p[i] != value) : (i += 1) {}
     return i;
+}
+
+test findScalarSentinel {
+    try testing.expectEqual(3, findScalarSentinel(u8, 0, "foo bar", ' '));
+    try testing.expectEqual(7, findScalarSentinel(u8, 0, "foo bar", 'x'));
+    try testing.expectEqual(7, findScalarSentinel(u8, 0, "foo bar", 0));
+}
+
+/// Returns the index of of any value in the provided list in a sentinel-terminated pointer, or the index of the
+/// sentinel, if no value is found.
+///
+/// To distinguish between these two scenarios, make an equality check to the sentinel at the
+/// returned index.
+///
+/// https://codeberg.org/ziglang/zig/issues/31630
+pub fn findAnySentinel(comptime T: type, comptime sentinel: T, p: [*:sentinel]const T, values: [*:sentinel]const T) usize {
+    if (values[0] == sentinel or values[1] == sentinel) return findScalarSentinel(T, sentinel, p, values[0]);
+    if (@bitSizeOf(T) > 12) return findAnySentinelLinear(T, sentinel, p, values);
+
+    const Int = @Int(.unsigned, @bitSizeOf(T));
+    const Lookup = std.bit_set.Static(std.math.maxInt(Int));
+
+    const lut: Lookup = blk: {
+        var lut: Lookup = .empty;
+        var i: usize = 0;
+        while (values[i] != sentinel) : (i += 1) lut.set(@as(Int, @bitCast(values[i])));
+        break :blk lut;
+    };
+
+    var i: usize = 0;
+    while (p[i] != sentinel and !lut.isSet(@as(Int, @bitCast(p[i])))) : (i += 1) {}
+    return i;
+}
+
+pub fn findAnySentinelLinear(comptime T: type, comptime sentinel: T, p: [*:sentinel]const T, values: [*:sentinel]const T) usize {
+    var i: usize = 0;
+    while (p[i] != sentinel and values[findScalarSentinel(T, sentinel, values, p[i])] == sentinel) : (i += 1) {}
+    return i;
+}
+
+test findAnySentinel {
+    try testing.expectEqual(5, findAnySentinel(u8, 0, "foo bar", "a"));
+    try testing.expectEqual(1, findAnySentinel(u8, 0, "foo bar", "oa"));
+    try testing.expectEqual(0, findAnySentinel(u8, 0, "foo bar", "fb"));
+    try testing.expectEqual(4, findAnySentinel(u8, 0, "foo bar", "bar"));
 }
 
 test "findSentinel vector paths" {
@@ -1459,6 +1519,21 @@ pub fn findLastNone(comptime T: type, slice: []const T, values: []const T) ?usiz
         return i;
     }
     return null;
+}
+
+/// Return the index of the final occurrence of `value`.
+pub fn findLastScalar(comptime T: type, slice: []const T, value: T) ?usize {
+    var i: usize = slice.len;
+    while (i != 0) {
+        i -= 1;
+        if (slice[i] == value) return i;
+    }
+    return null;
+}
+
+test findLastScalar {
+    try testing.expectEqual(15, findLastScalar(u8, "catch me if you can", ' '));
+    try testing.expectEqual(null, findLastScalar(u8, "catch me if you can", 'x'));
 }
 
 pub const indexOfNonePos = findNonePos;
@@ -1945,7 +2020,7 @@ pub fn readVarPackedInt(
 }
 
 test readVarPackedInt {
-    const T = packed struct(u16) { a: u3, b: u7, c: u6 };
+    const T = bitpack struct(u16) { a: u3, b: u7, c: u6 };
     var st = T{ .a = 1, .b = 2, .c = 4 };
     const b_field = readVarPackedInt(u64, std.mem.asBytes(&st), @bitOffsetOf(T, "b"), 7, builtin.cpu.arch.endian(), .unsigned);
     try std.testing.expectEqual(st.b, b_field);
@@ -2054,7 +2129,7 @@ pub fn readPackedInt(comptime T: type, bytes: []const u8, bit_offset: usize, end
 }
 
 test readPackedInt {
-    const T = packed struct(u16) { a: u3, b: u7, c: u6 };
+    const T = bitpack struct(u16) { a: u3, b: u7, c: u6 };
     var st = T{ .a = 1, .b = 2, .c = 4 };
     const b_field = readPackedInt(u7, std.mem.asBytes(&st), @bitOffsetOf(T, "b"), builtin.cpu.arch.endian());
     try std.testing.expectEqual(st.b, b_field);
@@ -2202,7 +2277,7 @@ pub fn writePackedInt(comptime T: type, bytes: []u8, bit_offset: usize, value: T
 }
 
 test writePackedInt {
-    const T = packed struct(u16) { a: u3, b: u7, c: u6 };
+    const T = bitpack struct(u16) { a: u3, b: u7, c: u6 };
     var st = T{ .a = 1, .b = 2, .c = 4 };
     writePackedInt(u7, std.mem.asBytes(&st), @bitOffsetOf(T, "b"), 0x7f, builtin.cpu.arch.endian());
     try std.testing.expectEqual(T{ .a = 1, .b = 0x7f, .c = 4 }, st);
@@ -2265,7 +2340,7 @@ pub fn writeVarPackedInt(bytes: []u8, bit_offset: usize, bit_count: usize, value
 }
 
 test writeVarPackedInt {
-    const T = packed struct(u16) { a: u3, b: u7, c: u6 };
+    const T = bitpack struct(u16) { a: u3, b: u7, c: u6 };
     var st = T{ .a = 1, .b = 2, .c = 4 };
     const value: u64 = 0x7f;
     writeVarPackedInt(std.mem.asBytes(&st), @bitOffsetOf(T, "b"), 7, value, builtin.cpu.arch.endian());
@@ -2303,7 +2378,7 @@ pub fn byteSwapAligned(
                 ptr.* = @bitCast(@byteSwap(@as(Int, @bitCast(ptr.*))));
             } else {
                 if (@"struct".layout != .@"extern") {
-                    @compileError("byteSwapAligned expects a packed or extern struct");
+                    @compileError("byteSwapAligned expects a bitpack or extern struct");
                 }
                 inline for (@"struct".field_types, @"struct".field_names, @"struct".field_attrs) |f_type, f_name, f_attr| {
                     switch (@typeInfo(f_type)) {
@@ -2327,7 +2402,7 @@ pub fn byteSwapAligned(
             ptr.* = @bitCast(@byteSwap(@as(Int, @bitCast(ptr.*))));
         } else {
             if (@"union".layout != .@"extern") {
-                @compileError("byteSwapAligned expects a packed or extern union");
+                @compileError("byteSwapAligned expects a bitpack or extern union");
             }
 
             const first_size = @bitSizeOf(@"union".field_types[0]);
@@ -2376,7 +2451,7 @@ test byteSwap {
         f4: bool,
         f5: f32,
     };
-    const P = packed struct(u32) {
+    const P = bitpack struct(u32) {
         f0: u1,
         f1: u7,
         f2: u4,
@@ -4354,7 +4429,7 @@ pub fn alignPointerOffset(ptr: anytype, align_to: usize) ?usize {
         @compileError("expected many item pointer, got " ++ @typeName(T));
 
     // Do nothing if the pointer is already well-aligned.
-    if (align_to <= info.pointer.attrs.@"align" orelse @alignOf(info.pointer.child))
+    if (align_to <= (info.pointer.attrs.@"align" orelse @alignOf(info.pointer.child)))
         return 0;
 
     // Calculate the aligned base address with an eye out for overflow.
@@ -4444,7 +4519,7 @@ test asBytes {
         b.* = 0;
     try testing.expect(codeface == 0);
 
-    const S = packed struct {
+    const S = bitpack struct {
         a: u8,
         b: u8,
         c: u8,
@@ -4536,7 +4611,7 @@ test bytesAsValue {
     for (codeface_bytes) |b|
         try testing.expect(b == 0);
 
-    const S = packed struct {
+    const S = bitpack struct {
         a: u8,
         b: u8,
         c: u8,
@@ -4639,8 +4714,8 @@ test "bytesAsSlice keeps pointer alignment" {
     }
 }
 
-test "bytesAsSlice on a packed struct" {
-    const F = packed struct {
+test "bytesAsSlice on a bitpack struct" {
+    const F = bitpack struct {
         a: u8,
     };
 
@@ -4729,8 +4804,8 @@ test "sliceAsBytes with zero-bit element type" {
     try testing.expect(bytes.len == 0);
 }
 
-test "sliceAsBytes packed struct at runtime and comptime" {
-    const Foo = packed struct {
+test "sliceAsBytes bitpack struct at runtime and comptime" {
+    const Foo = bitpack struct {
         a: u4,
         b: u4,
     };
@@ -4889,7 +4964,7 @@ pub fn doNotOptimizeAway(val: anytype) void {
             // tied to IDs that can be passed to valid instructions. Some
             // SPIR-V targets do not define c_long, so we just allow any sized
             // integer on these targets
-            const val_fits_in_gp_register = builtin.target.cpu.arch.isSpirV() or fits: {
+            const val_fits_in_gp_register = builtin.target.cpu.arch.isSpirv() or fits: {
                 const max_gp_register_bits = @bitSizeOf(c_long);
                 break :fits int.bits <= max_gp_register_bits;
             };

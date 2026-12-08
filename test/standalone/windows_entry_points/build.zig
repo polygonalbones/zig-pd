@@ -1,14 +1,20 @@
 const std = @import("std");
 
+pub const supports_skip_non_native = true;
+
 pub fn build(b: *std.Build) void {
+    const skip_non_native = b.option(bool, "skip_non_native", "Skip non-native targets") orelse false;
+
     const test_step = b.step("test", "Test it");
-    b.default_step = test_step;
+    b.setDefaultStep(test_step);
 
     const target = b.resolveTargetQuery(.{
         .cpu_arch = .x86_64,
         .os_tag = .windows,
         .abi = .gnu,
     });
+
+    if (skip_non_native and !std.zig.target.isNative(&target.query, &target.result, &b.graph.host.result)) return;
 
     {
         const exe = b.addExecutable(.{
@@ -158,7 +164,7 @@ pub fn build(b: *std.Build) void {
         });
 
         const run = b.addRunArtifact(load_dll_exe);
-        run.addArtifactArg(dll);
+        run.addArtifactArg2(dll, .{});
         run.expectStdErrEqual("hello from DllMain");
         run.expectStdOutEqual("");
         run.expectExitCode(0);
@@ -180,7 +186,7 @@ pub fn build(b: *std.Build) void {
         });
 
         const run = b.addRunArtifact(load_dll_exe);
-        run.addArtifactArg(dll);
+        run.addArtifactArg2(dll, .{});
         run.expectStdErrEqual("hello from DllMain");
         run.expectStdOutEqual("");
         run.expectExitCode(0);
@@ -202,7 +208,7 @@ pub fn build(b: *std.Build) void {
         dll.root_module.addCSourceFile(.{ .file = b.path("dllmain.c") });
 
         const run = b.addRunArtifact(load_dll_exe);
-        run.addArtifactArg(dll);
+        run.addArtifactArg2(dll, .{});
         run.expectStdErrEqual("hello from DllMain");
         run.expectStdOutEqual("");
         run.expectExitCode(0);

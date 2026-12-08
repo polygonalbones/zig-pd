@@ -1,6 +1,7 @@
 pub const AutoHashMap = hash_map.AutoHashMap;
 pub const AutoHashMapUnmanaged = hash_map.AutoHashMapUnmanaged;
 pub const BitStack = @import("BitStack.zig");
+pub const BitStackUnmanaged = BitStack.Unmanaged;
 pub const Build = @import("Build.zig");
 pub const BufMap = @import("buf_map.zig").BufMap;
 pub const BufSet = @import("buf_set.zig").BufSet;
@@ -53,13 +54,6 @@ pub fn ArrayList(comptime T: type) type {
     return array_list.Aligned(T, null);
 }
 pub const array_list = @import("array_list.zig");
-
-/// Deprecated; use `array_list.Aligned`.
-pub const ArrayListAligned = array_list.Aligned;
-/// Deprecated; use `array_list.Aligned`.
-pub const ArrayListAlignedUnmanaged = array_list.Aligned;
-/// Deprecated; use `ArrayList`.
-pub const ArrayListUnmanaged = ArrayList;
 
 pub const array_hash_map = @import("array_hash_map.zig");
 pub const atomic = @import("atomic.zig");
@@ -178,7 +172,7 @@ pub const Options = struct {
     /// Stack traces can generally be collected and printed when debug info is stripped, but are
     /// often less useful since they usually cannot be mapped to source locations and/or have bad
     /// source locations. The stack tracing logic can also be quite large, which may be undesirable,
-    /// particularly in ReleaseSmall.
+    /// particularly in -Osmall mode.
     ///
     /// If this is `false`, then captured stack traces will always be empty, and attempts to write
     /// stack traces will just print an error to the relevant `Io.Writer` and return.

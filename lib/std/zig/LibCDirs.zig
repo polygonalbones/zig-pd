@@ -11,15 +11,6 @@ libc_include_dir_list: []const []const u8,
 libc_installation: ?*const LibCInstallation,
 libc_framework_dir_list: []const []const u8,
 sysroot: ?[]const u8,
-darwin_sdk_layout: ?DarwinSdkLayout,
-
-/// The filesystem layout of darwin SDK elements.
-pub const DarwinSdkLayout = enum {
-    /// macOS SDK layout: TOP { /usr/include, /usr/lib, /System/Library/Frameworks }.
-    sdk,
-    /// Shipped libc layout: TOP { /lib/libc/include,  /lib/libc/darwin, <NONE> }.
-    vendored,
-};
 
 pub fn detect(
     arena: Allocator,
@@ -37,7 +28,6 @@ pub fn detect(
             .libc_installation = null,
             .libc_framework_dir_list = &.{},
             .sysroot = null,
-            .darwin_sdk_layout = null,
         };
     }
 
@@ -83,7 +73,7 @@ pub fn detect(
     // On windows, instead of the native (mingw) abi, we want to check
     // for the MSVC abi as a fallback.
     const use_system_abi = if (builtin.os.tag == .windows)
-        target.abi == .msvc or target.abi == .itanium
+        target.abi == .msvc
     else
         is_native_abi;
 
@@ -102,13 +92,11 @@ pub fn detect(
         .libc_installation = null,
         .libc_framework_dir_list = &.{},
         .sysroot = null,
-        .darwin_sdk_layout = null,
     };
 }
 
 fn detectFromInstallation(arena: Allocator, target: *const std.Target, lci: *const LibCInstallation) !LibCDirs {
-    var list = try std.array_list.Managed([]const u8).initCapacity(arena, 5);
-    var framework_list = std.array_list.Managed([]const u8).init(arena);
+    var list: std.ArrayList([]const u8) = try .initCapacity(arena, 5);
 
     list.appendAssumeCapacity(lci.include_dir.?);
 
@@ -145,25 +133,19 @@ fn detectFromInstallation(arena: Allocator, target: *const std.Target, lci: *con
         };
         for (subdirs) |subdir| {
             const path = try std.fs.path.join(arena, &[_][]const u8{ include_dir_path, subdir });
-            try list.append(path);
+            try list.append(arena, path);
         }
     }
 
-    var sysroot: ?[]const u8 = null;
-
-    if (target.os.tag.isDarwin()) d: {
-        const down1 = std.fs.path.dirname(lci.sys_include_dir.?) orelse break :d;
-        const down2 = std.fs.path.dirname(down1) orelse break :d;
-        try framework_list.append(try std.fs.path.join(arena, &.{ down2, "System", "Library", "Frameworks" }));
-        sysroot = down2;
-    }
+    const frameworks: []const []const u8 = if (target.os.tag.isDarwin()) try arena.dupe([]const u8, &.{
+        try std.fs.path.join(arena, &.{ lci.darwin_sdk_dir.?, "System", "Library", "Frameworks" }),
+    }) else &.{};
 
     return .{
         .libc_include_dir_list = list.items,
         .libc_installation = lci,
-        .libc_framework_dir_list = framework_list.items,
-        .sysroot = sysroot,
-        .darwin_sdk_layout = if (sysroot == null) null else .sdk,
+        .libc_framework_dir_list = frameworks,
+        .sysroot = if (target.os.tag.isDarwin()) lci.darwin_sdk_dir.? else null,
     };
 }
 
@@ -178,13 +160,12 @@ pub fn detectFromBuilding(arena: Allocator, zig_lib_dir: Path, target: *const st
             .libc_installation = null,
             .libc_framework_dir_list = &.{},
             .sysroot = null,
-            .darwin_sdk_layout = .vendored,
         };
     }
 
     const generic_name = libCGenericName(target);
     // Some architecture families are handled by the same set of headers.
-    const arch_name = if (target.isMuslLibC() or target.isWasiLibC())
+    const arch_name = if (target.isMuslLibC())
         std.zig.target.muslArchNameHeaders(target.cpu.arch)
     else if (target.isGnuLibC())
         std.zig.target.glibcArchNameHeaders(target.cpu.arch)
@@ -201,8 +182,12 @@ pub fn detectFromBuilding(arena: Allocator, zig_lib_dir: Path, target: *const st
         std.zig.target.muslAbiNameHeaders(target.abi)
     else if (target.isGnuLibC())
         std.zig.target.glibcAbiNameHeaders(target.abi)
+    else if (target.isFreeBSDLibC())
+        std.zig.target.freebsdAbiNameHeaders(target.abi)
     else if (target.isNetBSDLibC())
         std.zig.target.netbsdAbiNameHeaders(target.abi)
+    else if (target.isOpenBSDLibC())
+        std.zig.target.openbsdAbiNameHeaders(target.abi)
     else
         @tagName(target.abi);
     const arch_include_dir = try arena.print("{f}" ++ s ++ "libc" ++ s ++ "include" ++ s ++ "{s}-{s}-{s}", .{
@@ -230,7 +215,6 @@ pub fn detectFromBuilding(arena: Allocator, zig_lib_dir: Path, target: *const st
         .libc_installation = null,
         .libc_framework_dir_list = &.{},
         .sysroot = null,
-        .darwin_sdk_layout = .vendored,
     };
 }
 
@@ -243,39 +227,7 @@ fn libCGenericName(target: *const std.Target) [:0]const u8 {
         .openbsd => return "openbsd",
         else => {},
     }
-    switch (target.abi) {
-        .gnu,
-        .gnuabin32,
-        .gnuabi64,
-        .gnueabi,
-        .gnueabihf,
-        .gnuf32,
-        .gnusf,
-        .gnux32,
-        => return "glibc",
-        .musl,
-        .muslabin32,
-        .muslabi64,
-        .musleabi,
-        .musleabihf,
-        .muslf32,
-        .muslsf,
-        .muslx32,
-        .none,
-        .ohos,
-        .ohoseabi,
-        => return "musl",
-        .eabi,
-        .eabihf,
-        .abin32,
-        .x32,
-        .ilp32,
-        .android,
-        .androideabi,
-        .msvc,
-        .itanium,
-        .simulator,
-        .call0,
-        => unreachable,
-    }
+    if (target.abi.isGnu()) return "glibc";
+    if (target.abi.isMusl()) return "musl";
+    return "zig";
 }

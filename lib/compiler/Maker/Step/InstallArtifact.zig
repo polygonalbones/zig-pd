@@ -50,7 +50,7 @@ pub fn make(
             });
             const dest_dir = try maker.resolveInstallDir(arena, bin_dir);
             const dest_path = try dest_dir.join(arena, bin_sub_path);
-            const src_path = maker.generatedPath(generated_bin).*;
+            const src_path = maker.generatedPath(generated_bin);
             const p = try maker.installPath(arena, src_path, dest_path, step_index);
             all_cached = all_cached and p == .fresh;
 
@@ -102,7 +102,7 @@ pub fn make(
                 defer src_dir.close(io);
 
                 var it = try src_dir.walk(gpa);
-                defer it.deinit();
+                defer it.deinit(io);
                 next_entry: while (it.next(io) catch |err| switch (err) {
                     error.Canceled, error.OutOfMemory => |e| return e,
                     else => |e| return step.fail(maker, "failed to iterate directory {f}: {t}", .{ src_dir_path, e }),
@@ -137,5 +137,7 @@ pub fn make(
         };
     }
 
-    step.result_cached = all_cached;
+    // TODO instead of a bool, make this a proper Step.ResultCacheStatus that tracks the file path that caused
+    // a miss for better reporting.
+    step.result_cache_status = if (all_cached) .hit else .incomplete_manifest;
 }

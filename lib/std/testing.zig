@@ -36,6 +36,7 @@ pub const backend_can_print = switch (builtin.zig_backend) {
     .stage2_riscv64,
     .stage2_spirv,
     => false,
+    .stage2_llvm => !builtin.cpu.arch.isSpirv(),
     else => true,
 };
 
@@ -132,7 +133,7 @@ fn expectEqualInner(comptime T: type, expected: T, actual: T) !void {
         .@"union" => |@"union"| if (@"union".backing_integer) |Int| {
             try expectEqual(@as(Int, @bitCast(expected)), @as(Int, @bitCast(actual)));
         } else switch (@"union".layout) {
-            .@"packed" => {
+            .@"bitpack" => {
                 const Int = @Int(.unsigned, @bitSizeOf(T));
                 try expectEqual(@as(Int, @bitCast(expected)), @as(Int, @bitCast(actual)));
             },
@@ -152,7 +153,7 @@ fn expectEqualInner(comptime T: type, expected: T, actual: T) !void {
                 );
             },
             .auto => {
-                const Tag = @"union".tag_type orelse @compileError("byteSwapAllFields expects packed, extern, or tagged union");
+                const Tag = @"union".tag_type orelse @compileError("expectEqual expects bitpack, extern, or tagged union");
 
                 try expectEqual(@as(Tag, expected), @as(Tag, actual));
                 switch (expected) {
@@ -661,7 +662,7 @@ pub fn expectFmt(expected: []const u8, comptime template: []const u8, args: anyt
         var buffer: [std.fmt.count(template, args)]u8 = undefined;
         return expectEqualStrings(expected, try std.mem.print(&buffer, template, args));
     }
-    const actual = try std.fmt.allocPrint(allocator, template, args);
+    const actual = try allocator.print(template, args);
     defer allocator.free(actual);
     return expectEqualStrings(expected, actual);
 }
@@ -681,10 +682,7 @@ pub fn expectEqualStrings(expected: []const u8, actual: []const u8) !void {
         failPrintWithVisibleNewlines(actual);
         failPrint("\n======================================\n", .{});
 
-        var diff_line_number: usize = 1;
-        for (expected[0..diff_index]) |value| {
-            if (value == '\n') diff_line_number += 1;
-        }
+        const diff_line_number = 1 + std.mem.countScalar(u8, expected[0..diff_index], '\n');
         failPrint("First difference occurs on line {d}:\n", .{diff_line_number});
 
         failPrint("expected:\n", .{});
@@ -1149,7 +1147,9 @@ pub fn checkAllAllocationFailures(
 ) !void {
     // Try it once with unlimited memory, make sure it works
     const needed_alloc_count = x: {
-        var failing_allocator_inst = std.testing.FailingAllocator.init(backing_allocator, .{});
+        var failing_allocator_inst = std.testing.FailingAllocator.init(backing_allocator, .{
+            .resize_fail_index = 0,
+        });
 
         try @call(.auto, test_fn, .{failing_allocator_inst.allocator()} ++ extra_args);
         break :x failing_allocator_inst.alloc_index;
@@ -1158,6 +1158,7 @@ pub fn checkAllAllocationFailures(
     for (0..needed_alloc_count) |fail_index| {
         var failing_allocator_inst = std.testing.FailingAllocator.init(backing_allocator, .{
             .fail_index = fail_index,
+            .resize_fail_index = 0,
         });
 
         if (@call(.auto, test_fn, .{failing_allocator_inst.allocator()} ++ extra_args)) |_| {
@@ -1239,6 +1240,24 @@ test "checkAllAllocationFailures provide result type to 'extra_args' argument" {
     );
 }
 
+test "checkAllAllocationFailures does not depend on in-place resizes" {
+    // `std.testing.allocator` never reuses memory, so whether a list can grow in place depends
+    // on where in its bucket it landed, which differs from one run to the next.
+    const S = struct {
+        fn f(gpa: std.mem.Allocator) !void {
+            var a: std.ArrayList(u8) = .empty;
+            defer a.deinit(gpa);
+            var b: std.ArrayList(u8) = .empty;
+            defer b.deinit(gpa);
+            for (0..2000) |i| {
+                try a.append(gpa, @truncate(i));
+                try b.append(gpa, @truncate(i));
+            }
+        }
+    };
+    try checkAllAllocationFailures(std.testing.allocator, S.f, .{});
+}
+
 /// Given a type, references all the declarations inside, so that the semantic analyzer sees them.
 pub fn refAllDecls(comptime T: type) void {
     if (!builtin.is_test) return;
@@ -1306,11 +1325,14 @@ pub const Reader = struct {
 
 /// A `Io.Reader` that gets its data from another `Io.Reader`, and always
 /// writes to its own buffer (and returns 0) during `stream` and `readVec`.
+/// Note: zero length buffers are not supported.
 pub const ReaderIndirect = struct {
     in: *Io.Reader,
     interface: Io.Reader,
 
     pub fn init(in: *Io.Reader, buffer: []u8) ReaderIndirect {
+        assert(buffer.len > 0);
+
         return .{
             .in = in,
             .interface = .{
@@ -1366,11 +1388,14 @@ pub const ReaderIndirect = struct {
 
 /// A `Io.Writer` that writes its data to another `Io.Writer`, and only
 /// writes new data to its own buffer during `drain`.
+/// Note: zero length buffers are not supported.
 pub const WriterIndirect = struct {
     out: *Io.Writer,
     interface: Io.Writer,
 
     pub fn init(out: *Io.Writer, buffer: []u8) WriterIndirect {
+        assert(buffer.len > 0);
+
         return .{
             .out = out,
             .interface = .{

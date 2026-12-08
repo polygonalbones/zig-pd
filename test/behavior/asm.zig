@@ -18,7 +18,7 @@ comptime {
             \\.type this_is_my_alias, @function;
             \\.set this_is_my_alias, derp;
         );
-    } else if (builtin.zig_backend == .stage2_spirv) {
+    } else if (builtin.cpu.arch.isSpirv()) {
         asm (
             \\%a = OpString "hello there"
         );
@@ -38,12 +38,32 @@ test "module level assembly" {
     }
 }
 
+test "discarded volatile asm register output" {
+    if (builtin.zig_backend != .stage2_x86_64) return error.SkipZigTest;
+
+    const X = extern struct { x: u64 };
+    const obj = X{ .x = 1 };
+    _ = asm volatile ("movq %[obj], %[ret]"
+        : [ret] "={rbx}" (-> u64),
+        : [obj] "{rcx}" (obj),
+    );
+    _ = asm volatile ("movq %[obj], %[ret]"
+        : [ret] "=r" (-> u64),
+        : [obj] "{rcx}" (obj),
+    );
+    const result = asm volatile ("movq %[obj], %[ret]"
+        : [ret] "={rbx}" (-> u64),
+        : [obj] "{rcx}" (obj),
+    );
+    try expectEqual(@as(u64, 1), result);
+}
+
 test "output constraint modifiers" {
     if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_wasm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
 
     if (builtin.zig_backend == .stage2_c and builtin.os.tag == .windows) return error.SkipZigTest; // MSVC doesn't support inline assembly
@@ -65,7 +85,7 @@ test "alternative constraints" {
     if (builtin.zig_backend == .stage2_wasm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
 
     if (builtin.zig_backend == .stage2_c and builtin.os.tag == .windows) return error.SkipZigTest; // MSVC doesn't support inline assembly
@@ -157,11 +177,24 @@ test "rw constraint (x86_64)" {
         : [a] "+r" (res),
         : [b] "r" (@as(i32, 13)),
         : .{ .flags = true });
-    try expectEqual(@as(i32, 18), res);
+    try expect(@as(i32, 18) == res);
+}
+
+test "float equality as register input (x86_64)" {
+    if (builtin.target.cpu.arch != .x86_64) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_c and builtin.os.tag == .windows) return error.SkipZigTest; // MSVC doesn't support inline assembly
+
+    var x: f32 = 2.0;
+    _ = &x;
+    const eq = asm ("movb %[in], %[out]"
+        : [out] "=r" (-> u8),
+        : [in] "r" (x == 1.0),
+    );
+    try expectEqual(0, eq);
 }
 
 test "asm modifiers (AArch64)" {
-    if (!builtin.target.cpu.arch.isAARCH64()) return error.SkipZigTest;
+    if (!builtin.target.cpu.arch.isAarch64()) return error.SkipZigTest;
 
     if (builtin.zig_backend == .stage2_c and builtin.os.tag == .windows) return error.SkipZigTest; // MSVC doesn't support inline assembly
 
@@ -171,14 +204,14 @@ test "asm modifiers (AArch64)" {
         : [ret] "=r" (-> u32),
         : [in] "r" (x),
     );
-    try expectEqual(2 * x, double);
+    try expect(2 * x == double);
 }
 
-test "packed output types (x86_64)" {
+test "bitpack output types (x86_64)" {
     if (builtin.target.cpu.arch != .x86_64) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_c and builtin.os.tag == .windows) return error.SkipZigTest; // MSVC doesn't support inline assembly
 
-    const S = packed struct(u32) { x: u32 };
+    const S = bitpack struct(u32) { x: u32 };
     {
         const s: S = asm volatile ("mov $123, %[ret]"
             : [ret] "=r" (-> S),
@@ -193,7 +226,7 @@ test "packed output types (x86_64)" {
         try expect(s.x == 123);
     }
 
-    const U = packed union(u32) { x: u32 };
+    const U = bitpack union(u32) { x: u32 };
     {
         const u: U = asm volatile ("mov $123, %[ret]"
             : [ret] "=r" (-> U),
@@ -210,7 +243,7 @@ test "packed output types (x86_64)" {
 }
 
 test "abi register aliases as clobbers (RISC-V)" {
-    if (!builtin.target.cpu.arch.isRISCV()) return error.SkipZigTest;
+    if (!builtin.target.cpu.arch.isRiscv()) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
 
     // Verify that ABI alias names are accepted as clobbers for RISC-V.

@@ -3,7 +3,7 @@ const builtin = @import("builtin");
 
 pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Test it");
-    b.default_step = test_step;
+    b.setDefaultStep(test_step);
 
     const optimize: std.builtin.Optimize = .debug;
     const target = b.graph.host;
@@ -36,7 +36,7 @@ pub fn build(b: *std.Build) void {
     });
 
     const run = b.addRunArtifact(main);
-    run.addArtifactArg(lib);
+    run.addArtifactArg2(lib, .{});
     run.skip_foreign_checks = true;
     run.expectExitCode(0);
 
