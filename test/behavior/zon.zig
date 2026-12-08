@@ -355,7 +355,7 @@ test "floats" {
         f32,
         f32,
         f32,
-        f128,
+        f32,
         f32,
         f32,
         f32,
@@ -379,11 +379,13 @@ test "floats" {
         'a',
         'z',
 
-        // Test big integers
-        36893488147419103232,
-        -36893488147419103232,
-        0x1ffffffffffffffff,
-        0x20000000000000000,
+        // Test inexact big whole number floats
+        340282346638528859811704183484516925440,
+        -340282346638528859811704183484516925440,
+
+        // Test float max/float min as rounded floats
+        340282346638528859811704183484516925440.0,
+        -340282346638528859811704183484516925440.0,
 
         // Exponents, underscores
         123.0E+77,

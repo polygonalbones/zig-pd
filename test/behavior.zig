@@ -110,6 +110,7 @@ test {
     _ = @import("behavior/while.zig");
     _ = @import("behavior/widening.zig");
     _ = @import("behavior/wrapping_arithmetic.zig");
+    _ = @import("behavior/abs.zig");
     _ = @import("behavior/zon.zig");
 
     _ = @import("behavior/x86_64.zig");
