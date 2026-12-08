@@ -2,6 +2,7 @@ const builtin = @import("builtin");
 
 const std = @import("std");
 const math = std.math;
+const float = std.math.float;
 
 const symbol = @import("../c.zig").symbol;
 
@@ -14,20 +15,20 @@ comptime {
         symbol(&isnanl, "isnanl");
         symbol(&isnanl, "__isnanl");
 
-        symbol(&math.floatTrueMin(f64), "__DENORM");
-        symbol(&math.inf(f64), "__INF");
-        symbol(&math.nan(f64), "__QNAN");
-        symbol(&math.snan(f64), "__SNAN");
+        symbol(&float.trueMin(f64), "__DENORM");
+        symbol(&float.inf(f64), "__INF");
+        symbol(&float.nan(f64), "__QNAN");
+        symbol(&float.snan(f64), "__SNAN");
 
-        symbol(&math.floatTrueMin(f32), "__DENORMF");
-        symbol(&math.inf(f32), "__INFF");
-        symbol(&math.nan(f32), "__QNANF");
-        symbol(&math.snan(f32), "__SNANF");
+        symbol(&float.trueMin(f32), "__DENORMF");
+        symbol(&float.inf(f32), "__INFF");
+        symbol(&float.nan(f32), "__QNANF");
+        symbol(&float.snan(f32), "__SNANF");
 
-        symbol(&math.floatTrueMin(c_longdouble), "__DENORML");
-        symbol(&math.inf(c_longdouble), "__INFL");
-        symbol(&math.nan(c_longdouble), "__QNANL");
-        symbol(&math.snan(c_longdouble), "__SNANL");
+        symbol(&float.trueMin(c_longdouble), "__DENORML");
+        symbol(&float.inf(c_longdouble), "__INFL");
+        symbol(&float.nan(c_longdouble), "__QNANL");
+        symbol(&float.snan(c_longdouble), "__SNANL");
     }
 
     if (builtin.target.isMinGW() or builtin.target.isMuslLibC()) {
@@ -168,10 +169,10 @@ fn exp10f(x: f32) callconv(.c) f32 {
 }
 
 fn fdimGeneric(comptime T: type, x: T, y: T) T {
-    if (math.isNan(x))
+    if (float.isNan(x))
         return x;
 
-    if (math.isNan(y))
+    if (float.isNan(y))
         return y;
 
     if (x > y)
@@ -195,11 +196,11 @@ fn fdiml(x: c_longdouble, y: c_longdouble) callconv(.c) c_longdouble {
 }
 
 fn finite(x: f64) callconv(.c) c_int {
-    return @intFromBool(math.isFinite(x));
+    return @intFromBool(float.isFinite(x));
 }
 
 fn finitef(x: f32) callconv(.c) c_int {
-    return @intFromBool(math.isFinite(x));
+    return @intFromBool(float.isFinite(x));
 }
 
 fn frexpGeneric(comptime T: type, x: T, e: *c_int) T {
@@ -211,7 +212,7 @@ fn frexpGeneric(comptime T: type, x: T, e: *c_int) T {
     //
     // This mirrors the handling of infinities, where libc also expects
     // unspecified for the value of `*e` and Zig std sets it to a zero.
-    if (math.isNan(x)) {
+    if (float.isNan(x)) {
         e.* = 0;
         return x;
     }
@@ -252,15 +253,15 @@ fn hypotl(x: c_longdouble, y: c_longdouble) callconv(.c) c_longdouble {
 }
 
 fn isnan(x: f64) callconv(.c) c_int {
-    return @intFromBool(math.isNan(x));
+    return @intFromBool(float.isNan(x));
 }
 
 fn isnanf(x: f32) callconv(.c) c_int {
-    return @intFromBool(math.isNan(x));
+    return @intFromBool(float.isNan(x));
 }
 
 fn isnanl(x: c_longdouble) callconv(.c) c_int {
-    return @intFromBool(math.isNan(x));
+    return @intFromBool(float.isNan(x));
 }
 
 fn log1p(x: f64) callconv(.c) f64 {
@@ -296,31 +297,41 @@ fn lroundl(x: c_longdouble) callconv(.c) c_long {
 }
 
 fn llround(x: f64) callconv(.c) c_longlong {
-    return @round(x);
+    return lroundGeneric(f64, x, c_longlong);
 }
 
 fn llroundf(x: f32) callconv(.c) c_longlong {
-    return @round(x);
+    return lroundGeneric(f32, x, c_longlong);
 }
 
 fn llroundl(x: c_longdouble) callconv(.c) c_longlong {
-    return @round(x);
+    return lroundGeneric(c_longdouble, x, c_longlong);
+}
+
+fn lroundGeneric(comptime F: type, x: F, comptime Result: type) Result {
+    return switch (float.categorize(x)) {
+        .normal => @round(x),
+        .inf, .nan_quiet, .nan_signal => {
+            _ = float.invalid(F);
+            return 0; // Returned value is unspecified but not undefined.
+        },
+    };
 }
 
 fn modfGeneric(comptime T: type, x: T, iptr: *T) T {
-    if (math.isNegativeInf(x)) {
-        iptr.* = -math.inf(T);
+    if (float.isNegativeInf(x)) {
+        iptr.* = -float.inf(T);
         return -0.0;
     }
 
-    if (math.isPositiveInf(x)) {
-        iptr.* = math.inf(T);
+    if (float.isPositiveInf(x)) {
+        iptr.* = float.inf(T);
         return 0.0;
     }
 
-    if (math.isNan(x)) {
-        iptr.* = math.nan(T);
-        return math.nan(T);
+    if (float.isNan(x)) {
+        iptr.* = float.nan(T);
+        return float.nan(T);
     }
 
     const r = math.modf(x);
@@ -328,7 +339,7 @@ fn modfGeneric(comptime T: type, x: T, iptr: *T) T {
 
     // If the result is a negative zero, we must be explicit about
     // returning a negative zero.
-    return if (math.isNegativeZero(x) or (x < 0.0 and x == r.ipart)) -0.0 else r.fpart;
+    return if (float.isNegativeZero(x) or (x < 0.0 and x == r.ipart)) -0.0 else r.fpart;
 }
 
 fn modf(x: f64, iptr: *f64) callconv(.c) f64 {
@@ -347,15 +358,15 @@ fn modfl(x: c_longdouble, iptr: *c_longdouble) callconv(.c) c_longdouble {
 }
 
 fn nan(_: [*:0]const c_char) callconv(.c) f64 {
-    return math.nan(f64);
+    return float.nan(f64);
 }
 
 fn nanf(_: [*:0]const c_char) callconv(.c) f32 {
-    return math.nan(f32);
+    return float.nan(f32);
 }
 
 fn nanl(_: [*:0]const c_char) callconv(.c) c_longdouble {
-    return math.nan(c_longdouble);
+    return float.nan(c_longdouble);
 }
 
 fn pow10(x: f64) callconv(.c) f64 {
@@ -367,7 +378,7 @@ fn pow10f(x: f32) callconv(.c) f32 {
 }
 
 fn rint(x: f64) callconv(.c) f64 {
-    const toint: f64 = 1.0 / math.floatEps(f64);
+    const toint: f64 = 1.0 / float.epsilon(f64);
     const a: u64 = @bitCast(x);
     const e = (a >> 52) & 0x7ff;
     const s = a >> 63;
@@ -388,7 +399,7 @@ fn rint(x: f64) callconv(.c) f64 {
 }
 
 fn rintf(x: f32) callconv(.c) f32 {
-    const toint: f32 = 1.0 / math.floatEps(f32);
+    const toint: f32 = 1.0 / float.epsilon(f32);
     const a: u32 = @bitCast(x);
     const e = (a >> 23) & 0xff;
     const s = a >> 31;
@@ -414,10 +425,10 @@ fn rintl(x: c_longdouble) callconv(.c) c_longdouble {
     if (@typeInfo(c_longdouble).float.bits == 64)
         return rint(x);
 
-    const toint: c_longdouble = 1 << math.floatFractionalBits(c_longdouble);
+    const toint: c_longdouble = 1 << float.fractionalBits(c_longdouble);
     const se = signExponent(x);
 
-    if (se & 0x7fff >= 0x3fff + math.floatFractionalBits(c_longdouble))
+    if (se & 0x7fff >= 0x3fff + float.fractionalBits(c_longdouble))
         return x;
 
     var y: c_longdouble = undefined;
